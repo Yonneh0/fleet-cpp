@@ -44,7 +44,7 @@ namespace push {
 // ---------------- exact log lines (shared with tests) ----------------
 std::string line_offline() { return "nuc offline, spooling"; }
 std::string line_auth_fault() {
-  return "HTTP 401 â€” AUTH FAULT, run aborted (check memoryd token)";
+  return "HTTP 401 — AUTH FAULT, run aborted (check memoryd token)";
 }
 int run_exit_for(Reply r) { return r == Reply::AuthFault ? 1 : 0; }
 
@@ -445,7 +445,7 @@ static void walk_rec(const std::string& dir, const std::string& root, int depth,
   if (depth > max_depth) { nf.push_back("skip: depth cap hit, not descended: " + dir); return; }
   std::error_code ec;
   std::filesystem::directory_iterator it(dir, ec);
-  if (ec) { nf.push_back("skip: unreadable dir (offsets NOT advanced): " + dir + " â€” " + ec.message()); return; }
+  if (ec) { nf.push_back("skip: unreadable dir (offsets NOT advanced): " + dir + " — " + ec.message()); return; }
   for (const auto& e : it) {
     const std::filesystem::path& p = e.path();
     std::string name = p.filename().string();  // char-based: V0 keys are ASCII paths

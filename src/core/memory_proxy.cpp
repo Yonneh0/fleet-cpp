@@ -155,7 +155,7 @@ OpBuild op_request(const std::string& body, std::size_t cap_bytes) {
   if (body.size() > cap_bytes) {
     ob.outcome = fleet::Result::fail(
         fleet::Code::BadArgs,
-        "request body is " + u64(body.size()) + " bytes â€” over the " + u64(cap_bytes) +
+        "request body is " + u64(body.size()) + " bytes — over the " + u64(cap_bytes) +
             " byte forward cap",
         "keep the lifecycle body under the cap; memoryd enforces the store's own limits");
     return ob;
@@ -288,7 +288,7 @@ fleet::Result post(const Endpoint& ep, const Forward& req,
   }
   if (req.body.size() > ep.max_body) {
     return refuse(fleet::Code::BadArgs,
-                  "request body is " + u64(req.body.size()) + " bytes â€” over the cap",
+                  "request body is " + u64(req.body.size()) + " bytes — over the cap",
                   "the forward cap is the existing body limit; refuse before sending");
   }
   for (const auto& hd : headers) {
@@ -389,7 +389,7 @@ fleet::Result post(const Endpoint& ep, const Forward& req,
     }
     return make_result(fleet::Code::HostUnreachable,
                        "memoryd refused the connect at '" + target + "': " + std::strerror(why),
-                       "memoryd is not listening here â€” start it or fix the endpoint",
+                       "memoryd is not listening here — start it or fix the endpoint",
                        kSlowHint);
   }
 
