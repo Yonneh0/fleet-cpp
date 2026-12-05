@@ -21,7 +21,7 @@ write all of it under a token.
 | binary | what it does | default |
 |---|---|---|
 | `build/memoryd` | the memory server: claims, recall, trace, lifecycle | `127.0.0.1:9121` |
-| `build/fleet-control` | the board: collects host state, serves `web/`, gates `/api/` + `/mcp` | `127.0.0.1:9120` |
+| `build/fleet-control` | the board: collects host state, serves `web/`, gates `/api/` + `/git/` + `/mcp` | `127.0.0.1:9120` |
 | `build/fleet-probe` | one self-contained TU, copied to a host and run there; no fleet headers | — |
 | `build/fleet-push` | pushes agent session transcripts to the ingest endpoint | — |
 | `build/memoryctl` | claim read/write/lint/fold from the CLI; also runs as a git hook (dispatched by its own basename) | — |
@@ -87,8 +87,7 @@ cp config/memoryd.example.toml config/memoryd.toml    # store root, queue, token
 
 The strict loader refuses any key it does not know, so a typo stops boot instead of
 half-loading a table. Read the comment block at the top of each example first: three
-parser behaviours in it are measured against `src/core/toml.cpp`, and two of them contradict
-advice the loader itself prints.
+parser behaviours in it are measured against `src/core/toml.cpp`.
 
 The live `config/board.toml` and `config/memoryd.toml` are not tracked (`.gitignore:8-9`) —
 they carry real addresses, usernames, and the location of a secret. `config/nuc-board.toml` is
@@ -96,8 +95,10 @@ different by design: published deployment state — tracked, every claim in it d
 
 ## Tokens
 
-`/mcp` and every `/api/` path require a bearer token. Token files must be **mode 0600**: a
-group or world bit makes the server refuse to start, which is a feature.
+Exact `/mcp`, every `/api/` path and every `/git/` path require a bearer token (the gate is
+`needs_token`, `src/core/auth.cpp:187-191`); everything else — the static pages — is exempt.
+Token files must be **mode 0600**: a group or world bit makes the server refuse to start,
+which is a feature.
 
 ```sh
 install -m 600 /dev/null /srv/fleet/.secrets/memoryd.token
@@ -150,9 +151,10 @@ CUDA path and no stable-diffusion dependency.
 
 ## Not done, and known to not be done
 
-See [PROGRESS.md](PROGRESS.md). The short version: the image studio's implementation has
-landed, green inside the recorded 751/751 run-04 (`0c867c4`); the project studio's doors are built
-and suite-exercised, but no daemon hosts them, so its page has never been served against a server;
-the git library's transport speaks POST now, but an end-to-end `fetch` is not yet proven
-witnessed; the Vulkan backend compiles on the NUC but has yet to carry a consumer; and the
-fleet CA work has not started.
+See [PROGRESS.md](PROGRESS.md). The short version: the image studio's server is implemented
+and suite-exercised but hosts nothing on the wire — `imagesvc::register_doors` has no
+production caller; the project studio's doors are built and suite-exercised, and `make webd`
+links a daemon for them, but that binary is opt-in and **not deployed**, and the studio pages
+(`web/project.html`, `web/imagegen.html`) are not in the tree at all; the git library's
+transport speaks POST now, but an end-to-end `fetch` is not yet proven witnessed; the Vulkan
+target exists but has yet to carry a consumer; and the fleet CA work has not started.
