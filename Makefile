@@ -18,7 +18,7 @@ CONTROL_SRC   := src/servers/control_server.cpp
 MEMORYD_SRC     := src/servers/memoryd.cpp
 MEMORYD_SVC_SRC := src/servers/memoryd_svc.cpp
 # after memoryd lines — session-push successor (X1 fleet binary replacing the
-# PS V0 push-sessions.ps1; laws: memory\pusher\notes.md + memoryd named caps,
+# PS V0 push-sessions.ps1; laws: memoryd named caps,
 # max_text_bytes = 16384 at store.hpp:84). session_push_svc.cpp carries NO main()
 # and MUST join fleet-test explicitly (the memoryd_svc precedent above: without
 # it the chunker/state/zstd-decode cases never register — silent suite-count gap).
@@ -33,7 +33,7 @@ SESSIONPUSH_HDR  := src/servers/session_push_svc.hpp
 # of the collector trap at :10-12, and the correct outcome either way: an input outside the
 # wildcards that is not named is silently absent or openly missing, never half-present.
 # imagesvc.cpp carries NO main(), so it joins fleet-test. The daemon that will host the
-# image doors names it too, when that wiring lands (V33: the doors mount on the same server
+# image doors names it too, when that wiring lands (the doors mount on the same server
 # as /api/board, so it goes into the fleet-control input set — not yet true, so not written).
 IMAGESVC_SRC := src/servers/imagesvc.cpp
 # P16-D project service. src/servers/projectsvc.cpp is the third input outside both
@@ -123,7 +123,7 @@ memoryd: $(BUILD)/memoryd
 # main() law: src/servers/memoryctl.cpp is inside NEITHER wildcard and is NEVER a fleet-test
 # input (the Makefile:14-15 precedent above; the :16-19 reverse trap is why the control link
 # filters test.cpp, and memoryctl must not appear in fleet-test's line either). Named-TU
-# rule per OQ-52 ruling (a)+(c): binary EXACTLY $(BUILD)/memoryctl — name from PLAN.md:116 (§3); PLAN gives no build path.
+# rule per OQ-52 ruling (a)+(c): binary EXACTLY $(BUILD)/memoryctl.
 MEMORYCTL_SRC := src/servers/memoryctl.cpp
 
 $(BUILD)/memoryctl: $(MEMORYCTL_SRC) $(LIB_SRCS) src/core/store.hpp src/core/json.hpp src/core/honesty.hpp
@@ -132,7 +132,7 @@ $(BUILD)/memoryctl: $(MEMORYCTL_SRC) $(LIB_SRCS) src/core/store.hpp src/core/jso
 
 memoryctl: $(BUILD)/memoryctl
 
-# --- fleet-webd: the project-door host (port 9122; design-5 OQ-C1 RULED 2026-12-04) ---
+# --- fleet-webd: the project-door host (port 9122) ---
 # THE FIRST DAEMON TO LINK ANY GITCORE OBJECT. Makefile:70-72 said it in front of everyone
 # ("No daemon links any gitcore object yet — that is P16-D's move") and src/servers/webd.cpp:15-24
 # is the move, stated by its own author before anyone built it: projectsvc.cpp calls `gc::`
@@ -283,13 +283,13 @@ zstdcat: $(BUILD)/zstdcat
 # file third_party/llama.cpp/.pin carries the hash next to the sources.
 # SHAPE: a static archive on purpose. No shared lib, no -rpath, no loader search:
 # nothing here can resolve to a ggml installed outside this tree.
-# TRANSFER (re-measured 2026-12-04 on the fcb-e run-03 extract — it bit once, and my first
+# TRANSFER (re-measured 2026-12-04 — it bit once, and my first
 # published numbers here did not reproduce): these targets need a SECOND tar of
 # third_party/llama.cpp, because the fleet-test transfer excludes that path (excludes:
 # build, .git, third_party/llama.cpp, third_party/libssh2). A lane that only gets the
 # fleet-test tar cannot build ANY ggml target: make answers "No rule to make target" for
-# the sources — it does not skip the rule. WHAT TRAVELS: 7,571,858 B gzipped
-# (llama-r03.tar.gz). WHAT LANDS, du -sb on the extract: third_party/llama.cpp whole
+# the sources — it does not skip the rule. WHAT TRAVELS: 7,571,858 B gzipped.
+# WHAT LANDS, du -sb on the extract: third_party/llama.cpp whole
 # 27,592,695 B; excluding its nested .git 23,055,566 B; ggml/ 23,054,423 B; .pin 41 B —
 # so the subset these rules actually read is 23,054,464 B. The 4,537,129 B difference is a
 # NESTED .git WORKTREE (38 files: config, config.worktree, HEAD, index, shallow, hooks/)
@@ -299,11 +299,11 @@ zstdcat: $(BUILD)/zstdcat
 # so that number was neither the whole subtree nor the subset, and it was stated as if it
 # were the first. Method that reproduces: du -sb on the extract, -Force on X1, and quote
 # the gz size when the claim is about what crosses the wire.
-# ENCODING + SCOPE (r05 forensics, build2, 2026-12-04): 7,571,858 B is BSDTAR's encoding —
+# ENCODING + SCOPE: 7,571,858 B is BSDTAR's encoding —
 # GNU tar 1.35 yields 7,743,847 B for byte-identical content (1,551 entries both ways,
 # sum_bytes 27,592,695 both ways); the invariant is sum_bytes, never the gz size. Scope,
-# measured on the same run: the r05 gate built 777/777 with ZERO llama entries in the main
-# tar — fleet-test needs none of this subtree. The second tar exists for the OPT-IN ggml
+# read off the target graph: fleet-test needs none of this subtree — the main tar carries
+# ZERO llama entries. The second tar exists for the OPT-IN ggml
 # targets only, which plain `make -j8` never reaches (all: is fleet-test); exercising those
 # is a separate pass on the extract, reported apart from the suite totals.
 CC ?= gcc
@@ -314,18 +314,18 @@ GGML_SRC  := $(GGML_ROOT)/src
 # `target_include_directories(${GGML_CPU_NAME} PRIVATE . ggml-cpu)`, where the two entries
 # resolve to ggml/src and ggml/src/ggml-cpu). Without it the NUC compile stops at
 # "ggml-cpu/amx/amx.h:2:10: fatal error: ggml-cpu-impl.h: No such file or directory"
-# (measured in ggml-04.log; 14 objects had compiled before it, so this was the next wall,
+# (measured: 14 objects had compiled before it, so this was the next wall,
 # not the first).
 GGML_INC  := -I$(GGML_ROOT)/include -I$(GGML_SRC) -I$(GGML_SRC)/ggml-cpu -I$(BUILD)/ggml/gen
-# NUC (docs/hardware/NUC.md) is a Kaby Lake i7-8809G: AVX2 only, NO AVX-512.
+# The NUC is a Kaby Lake i7-8809G: AVX2 only, NO AVX-512.
 # x86-64-v3 is therefore the floor for both boxes; -march=native is forbidden in
 # any rule that is meant to run on the fleet, because the build box is not the
 # run box.
 GGML_ARCH     := -march=x86-64-v3
 # _GNU_SOURCE is not decoration and it is not my invention: the vendored tree's own build
 # sets it for this directory (third_party/llama.cpp/ggml/src/CMakeLists.txt:154
-# `add_compile_definitions(_GNU_SOURCE)`). Without it the NUC compile fails, measured in
-# ggml-02.log: implicit declarations of CPU_ALLOC/CPU_ALLOC_SIZE/CPU_ZERO/CPU_ZERO_S/
+# `add_compile_definitions(_GNU_SOURCE)`). Without it the NUC compile fails, measured:
+# implicit declarations of CPU_ALLOC/CPU_ALLOC_SIZE/CPU_ZERO/CPU_ZERO_S/
 # CPU_SET_S/CPU_FREE/CPU_SET/pthread_getaffinity_np/pthread_setaffinity_np/getcpu,
 # "'SCHED_BATCH' undeclared", and "unknown type name 'uint'" - all glibc extensions that
 # -std=c11 keeps hidden until the feature macro is asked for.
@@ -349,7 +349,7 @@ GGML_GEN_DIR  := $(BUILD)/ggml/gen
 GGML_VERSION  := 0.27.0
 # One variable for the pin path so the prerequisite and the read can never disagree. It is
 # $(GGML_ROOT)/../.pin, i.e. third_party/llama.cpp/.pin - NOT under ggml/ (my first spelling
-# said $(GGML_ROOT)/.pin and make answered, measured in ggml-03.log line 1: "No rule to make
+# said $(GGML_ROOT)/.pin and make answered, measured: "No rule to make
 # target 'third_party/llama.cpp/ggml/.pin', needed by 'build/ggml/gen/ggml-version.h'").
 GGML_PIN      := $(GGML_ROOT)/../.pin
 GGML_COMMIT   := $(shell cat $(GGML_PIN) 2>/dev/null || echo unknown)
@@ -387,7 +387,7 @@ GGML_CPP_SRCS := $(wildcard $(GGML_SRC)/*.cpp) $(wildcard $(GGML_SRC)/ggml-cpu/*
 # $(patsubst $(GGML_SRC)/%,build/ggml/%.c.o,...), which leaves the stem as "ggml-alloc.c"
 # and so asks for build/ggml/ggml-alloc.c.c.o; the pattern rule below then looks for a
 # prerequisite named .../ggml/src/ggml-alloc.c.c and make answers, measured on the NUC
-# (ggml-01.log, line 1, zero objects built): "No rule to make target
+# (first refusal, zero objects built): "No rule to make target
 # 'build/ggml/ggml-alloc.c.c.o', needed by 'build/libggml.a'. Stop." Matching %.c -> %.c.o
 # (and %.cpp -> %.cpp.o) keeps the intended build/ggml/<relpath>.c.o naming and is the only
 # change here.
@@ -436,7 +436,7 @@ GGML_VK_GEN   := $(GGML_VK_DIR)/vulkan-shaders/vulkan-shaders-gen.cpp
 # out doubled - build/ggml-vulkan/gen/acc.comp.comp.cpp - which no pattern rule can match,
 # because the rule at the bottom of this block is gen/%.comp.cpp with the prerequisite
 # vulkan-shaders/%.comp, so a stem of "acc.comp" asks for a source named acc.comp.comp.
-# Measured, ggmvulkan-01.log line 1: "No rule to make target
+# Measured, make's first answer: "No rule to make target
 # 'build/ggml-vulkan/gen/acc.comp.comp.cpp', needed by
 # 'build/ggml-vulkan/obj/acc.comp.comp.cpp.o'. Stop." (the generator itself had already
 # compiled clean by then, so this was the next wall, not the first). Same defect class as

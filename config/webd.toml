@@ -1,6 +1,6 @@
 # webd.toml — fleet-cpp fleet-webd config (the browser-facing daemon).
 #
-# RATIFIED PATHS (lead, 2026-12-04, design-5 OQ-C1 + OQ-C3):
+# RATIFIED PATHS (lead, 2026-12-04):
 #   * port default 9122 — the third of the series: fleet-control 9120
 #     (control_server.cpp:96), memoryd 9121 (memoryd.cpp:79), fleet-webd 9122.
 #   * file location `config/webd.toml`, memoryd's `config/memoryd.toml` pattern:
@@ -17,7 +17,7 @@
 #                   {"projects":[{"id":"<id>","dir":"<abs path>","name":"<shown>"}]}
 #                 A MISSING file is not an error: it is the empty registry, stated as a
 #                 fact (projectsvc.cpp:553, "no file yet: the registry is empty"), which
-#                 is what design-4's empty-vs-broken law needs on a first boot.
+#                 is what the empty-vs-broken law needs on a first boot.
 #                 Every read re-loads it (list_json at projectsvc.cpp:936-940), so a
 #                 row the operator adds by hand appears on the next page refresh with no
 #                 restart. There is NO door that registers a project — see that as a
@@ -40,9 +40,8 @@
 # (/home/yonneh/.fleet/queue, config/memoryd.toml:41); this is that precedent.
 #
 # THE SCOPE OF THIS DAEMON, IN THE CONFIG TOO: the IMAGE doors are not registered.
-# `/api/image*` answers the server's unrouted 404 and imagegen.html renders
-# "the machine has not been given a door to answer here yet" (project.js:51) — the
-# studio's own name-the-missing-door law (projectsvc.hpp:112-118). The image half
+# `/api/image*` answers the server's unrouted 404; studio pages: not yet shipped.
+# The name-the-missing-door law is projectsvc.hpp:112-118. The image half
 # joins when its Store AND Engine wiring are real, not before.
 
 registry   = "/home/yonneh/.fleet/projects.json"

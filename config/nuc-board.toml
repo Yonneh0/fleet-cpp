@@ -26,9 +26,8 @@
 # transport clause is quoted at :658-:659) so no edit here removes them.
 #
 # EVERY MEASUREMENT BEHIND THIS FILE IS DATED 2026-12-03, taken FROM THE NUC (yonneh@10.255.0.9,
-# hostname `nuc`, id -un `yonneh`), and recorded beside it in
-# C:\Projects\memory\fleet-cpp-work\coder\notes\2026-12-03-nuc-board-measurements.md. Where a
-# path does not exist yet, this file says so; the config precedes the secrets.
+# hostname `nuc`, id -un `yonneh`). Where a path does not exist yet, this file says so; the
+# config precedes the secrets.
 
 # ─── 10.255.0.9 ─ THIS box. transport = "none" is the honest choice, not a simplification:
 #     measured from here, `ssh -o BatchMode=yes -o IdentityFile=/home/yonneh/.ssh/id_ai
@@ -41,9 +40,9 @@
 #     (collector.cpp:1281 if (rt.cfg.host == memoryd_host()) scrape_memory(rt, e);) compares the
 #     host STRING below with the [memory] endpoint at the bottom of this file. Keep those two
 #     strings identical; a mismatch is a silent un-polled memoryd, not an error.
-#     The NUC serves nothing: "Nothing serves here: no :8080" (docs/hardware/NUC.md). Its GPU row
+#     The NUC serves nothing: "Nothing serves here: no :8080". Its GPU row
 #     is therefore never synthesised (collector::synthesize_serve_gpu needs the scrape); gpu = true
-#     below is a fact about the chassis (docs/hardware/NUC.md: the RX Vega M GH, 4 GB HBM2), not a
+#     below is a fact about the chassis (the RX Vega M GH, 4 GB HBM2), not a
 #     claim that the board can read it. To make this box self-observable, register its own host key
 #     and flip transport to "ssh" — one command, and this row says which part was measured false.
 [[hosts]]
@@ -132,11 +131,11 @@ destructive = true
 # mcp-bundles/ ships no default). The token's bytes live in that file only: never here, never in
 # a log, never in a Result message.
 token_file = "/home/yonneh/.config/fleet/control.token"
-interval_s = 2                     # collector poll period; age > 3 * interval_s is stale (docs/PLAN.md:142)
+interval_s = 2                     # collector poll period; age > 3 * interval_s is stale
 
 [memory]
 # The ruled NUC endpoint, byte-for-byte: 10.255.0.9:9121 (the compiled default is
-# collector.hpp:125 inline constexpr const char* kMemorydHost = "10.255.0.9";). The gate at
+# collector.hpp:129 inline constexpr const char* kMemorydHost = "10.255.0.9";). The gate at
 # collector.cpp:1281 compares a host row's `host` string with this value, so the `nuc` row above
 # and these two lines are ONE fact — change one and you have silently stopped polling memoryd.
 # Its token file is the one real token measured on this box:
