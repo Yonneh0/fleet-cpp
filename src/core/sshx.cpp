@@ -1,4 +1,4 @@
-// fleet::sshx â€” implementation. See sshx.hpp for the contract.
+// fleet::sshx — implementation. See sshx.hpp for the contract.
 //
 // Reminder of the two hard rules implemented here:
 //   1. Raw TCP is proven (PLAN rule) BEFORE any SSH handshake; the state
@@ -47,15 +47,15 @@ Code map_libssh2_rc(ssize_t rc) {
   return Code::Internal;
 }
 
-// X10: the libssh2-documented non-blocking read pattern â€” poll the fd with the
+// X10: the libssh2-documented non-blocking read pattern — poll the fd with the
 // remaining budget, the same shape this file already uses for connect (the
 // ::poll retry at tcp_connect). X9 SO_RCVTIMEO proven inert on the O_NONBLOCK
 // fd born in tcp_connect (2 live measurements: 4812 ms and 4886 ms observed vs
 // a 1500 ms armed timeout; libssh2's blocking-mode internal EAGAIN loop also
-// ignored set_timeout) â€” that dead machinery is removed below. RAII: the ctor
+// ignored set_timeout) — that dead machinery is removed below. RAII: the ctor
 // puts the shared session into non-blocking mode for the exec read loop; the
 // dtor restores blocking mode on every exit because the other libssh2 call
-// sites (sftp, later execs) share this session â€” non-negotiable.
+// sites (sftp, later execs) share this session — non-negotiable.
 class NonBlockingSession {
  public:
   explicit NonBlockingSession(LIBSSH2_SESSION* s) : s_(s) {
@@ -252,7 +252,7 @@ Result Session::connect(const Endpoint& ep, int connect_timeout_ms, int hand_tim
   }
   libssh2_session_set_timeout(sess, hand_timeout_ms);
 
-  // NO host-key verification by design (LAN trust) â€” see sshx.hpp header.
+  // NO host-key verification by design (LAN trust) — see sshx.hpp header.
   const int hrc = libssh2_session_handshake(sess, fd);
   if (hrc != 0) {
     const std::string text = ssh_error_text(sess);
@@ -337,7 +337,7 @@ Result Session::exec(std::string_view cmd, int timeout_ms, std::string& stdout_o
   libssh2_session_set_timeout(impl_->sess, timeout_ms);
   // LIVE arm, kept: the session is still blocking here, so this timeout bounds
   // the channel_open_session/exec calls below. The read loop is bounded by the
-  // aggregate deadline + X10 poll, not by any socket timeout (X9 inert â€” see
+  // aggregate deadline + X10 poll, not by any socket timeout (X9 inert — see
   // the X10 class note and the read-loop comment).
 
   LIBSSH2_CHANNEL* ch = libssh2_channel_open_session(impl_->sess);
@@ -362,15 +362,15 @@ Result Session::exec(std::string_view cmd, int timeout_ms, std::string& stdout_o
   // Read ALL stdout to EOF; partial output already appended is kept and
   // reported honestly on every error path.
   // X7 (ruled): the aggregate wall-clock deadline (start + timeout_ms) bounds
-  // the read loop itself â€” a continuously-producing command cannot overrun.
-  // X9 SO_RCVTIMEO was proven inert on this module's socket fd â€” 2 live
+  // the read loop itself — a continuously-producing command cannot overrun.
+  // X9 SO_RCVTIMEO was proven inert on this module's socket fd — 2 live
   // measurements: stalls ran 4812 ms / 4886 ms against a 1500 ms armed
   // timeout; the fd is born O_NONBLOCK in tcp_connect, recv returns EAGAIN
   // immediately, and SO_RCVTIMEO never fires. X10 replaces the re-arming
   // machinery with the non-blocking pattern already used for connect: the
   // session runs non-blocking (RAII below; its dtor restores blocking on
   // EVERY return path), a stalled channel_read returns EAGAIN, and poll
-  // waits on the fd with the remaining budget â€” chunked to <=1000 ms so
+  // waits on the fd with the remaining budget — chunked to <=1000 ms so
   // the top-of-loop deadline check re-asserts even on a half-alive socket.
   NonBlockingSession non_blocking(impl_->sess);
   // Constructed after channel_exec succeeded: scope = rest of exec(), so the
@@ -409,7 +409,7 @@ Result Session::exec(std::string_view cmd, int timeout_ms, std::string& stdout_o
       // any poll success, poll timeout, or EINTR interrupt is retried through
       // the loop (the top-of-loop deadline check bounds it). Simplification,
       // disclosed: POLLOUT is OR-ed in when a send direction is flagged; a
-      // send-only case keeps POLLIN in the mask too â€” a needlessly-satisfied
+      // send-only case keeps POLLIN in the mask too — a needlessly-satisfied
       // POLLIN just re-enters the bounded read, it cannot overrun rem_ms.
       const unsigned dirs = libssh2_session_block_directions(impl_->sess);
       short ev = POLLIN;

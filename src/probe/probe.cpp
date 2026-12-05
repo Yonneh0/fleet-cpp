@@ -1,57 +1,57 @@
-// fleet-probe â€” MODULE 2: one-shot Linux host metrics probe.
+// fleet-probe — MODULE 2: one-shot Linux host metrics probe.
 // Contract: prints EXACTLY ONE compact JSON line to stdout (no pretty-print, no trailing
-// junk) and exits 0 â€” always. A metric that could not be observed is `null`; it is NEVER
+// junk) and exits 0 — always. A metric that could not be observed is `null`; it is NEVER
 // 0 and NEVER -1 (honesty: null = unobserved, a number = observed).
-// Self-contained by design: no fleet headers, no fleet libs â€” only libstdc++/libc â€” because
+// Self-contained by design: no fleet headers, no fleet libs — only libstdc++/libc — because
 // the binary is copied to remote hosts and executed there.
 // Build (Linux only; reads /proc and /sys):
 //   g++ -std=c++23 -O2 -Wall -Wextra -o fleet-probe src/probe/probe.cpp
 //
-// ---- MODULE 2b extension (ctrl-srv staging, 2026-12-01; see staging notes.md) ----------
+// ---- MODULE 2b extension (ctrl-srv staging, 2026-12-01) --------------------------
 // THREE new top-level keys, appended after "gpu" so every existing key keeps its exact
-// position and text (docs/PLAN.md:320 for the elided board schema, cpu{model,cores}):
+// position and text:
 //   "cpu_model"  first model name from /proc/cpuinfo ("model name" on x86, "Model" on ARM);
 //                unobserved -> null, never a guessed vendor string.
 //   "cpu_cores"  nproc-equivalent: count of "processor" records in /proc/cpuinfo (>=1);
 //                unreadable cpuinfo -> null, never 0.
 //   "hostname"   gethostname(); any failure or empty result is the sentinel "unknown".
-// TWO audit hardening fixes in this same file (disclosed in notes.md Â§A/Â§B):
+// TWO audit hardening fixes in this same file (disclosed in notes.md §A/§B):
 //   (A) the nvidia-smi CSV row is now parsed quote-aware (RFC 4180 quoting) and must split
 //       into EXACTLY the 7 queried columns. The old `f.size() < 7` guard accepted a GPU
-//       name containing a comma and shifted all six numeric fields left â€” plausible-wrong
+//       name containing a comma and shifted all six numeric fields left — plausible-wrong
 //       numbers with no refusal. Such a row is now dropped (unobserved).
 //   (B) j_esc now validates UTF-8: bytes >= 0x80 that are not part of a well-formed
 //       sequence become U+FFFD instead of being emitted raw. /proc/mounts octal escapes can
 //       decode to raw non-UTF-8 bytes, and those emitted raw produce strictly-invalid JSON
 //       that the project's own strict parser rejects (core/json.hpp:55-56).
-// Everything else â€” every other key, every collector, the nulls discipline, one line,
-// one write, exit 0 â€” is byte-identical to the committed probe (d363d9c9).
+// Everything else — every other key, every collector, the nulls discipline, one line,
+// one write, exit 0 — is byte-identical to the committed probe (d363d9c9).
 //
 // ---- MODULE 2c extension (P13-A monitor parity, 2026-12-02; see p13probe notes.md) -------
 // ADDITIVE ONLY, and it holds on the wire, not just in intent: no existing key is renamed,
 // retargeted, moved or deleted, and every existing key keeps its exact byte position. New
 // keys are appended LAST inside their own object, the same rule the 2b block above follows.
 // The collector reads probe JSON by named path (collector.cpp:466-559) and never enumerates
-// keys, which is why this is safe â€” it already ignores two keys the schema does not carry
+// keys, which is why this is safe — it already ignores two keys the schema does not carry
 // ("source" at :547-549, top-level "hostname" at :554-556).
 // gpu[] (AMD path; every number below is read from sysfs, unobserved stays null):
-//   "clock_mhz"          current graphics clock â€” <dev>/hwmon/hwmonN/freq1_input, the one
+//   "clock_mhz"          current graphics clock — <dev>/hwmon/hwmonN/freq1_input, the one
 //                        freq1_label calls "sclk".
 //   "clock_max_mhz"      highest clock level the driver advertises in <dev>/pp_dpm_sclk.
-//   "mem_clock_mhz"      current memory (HBM) clock â€” freq2_input, labelled "mclk".
+//   "mem_clock_mhz"      current memory (HBM) clock — freq2_input, labelled "mclk".
 //   "mem_clock_max_mhz"  highest level in <dev>/pp_dpm_mclk.
 //   "fan_rpm"            the raw fanN_input revolution count. It is NOT "fan_pct": that one
 //                        only exists where a fanN_max lets the count be normalized, so a
 //                        card with a bare fan1_input reports nothing today. On the NUC's
-//                        Vega M both stay null â€” measured, there is no fan*_input and no pwm*
+//                        Vega M both stay null — measured, there is no fan*_input and no pwm*
 //                        anywhere under /sys/class/hwmon on this box.
 //   "power_max_w"        the power limit the driver is enforcing, from <dev>/hwmon/hwmonN/
 //                        power1_cap. Beside "power_w" that is the shape the monitor card shows
 //                        ("5.0 W max 75.0 W" here). A cap of 0 is NOT a limit (power1_cap_min
 //                        is literally 0 on this card), so 0 stays unobserved.
 // AMENDED by ruling 2026-12-02 (the one existing-field exception, granted because the source
-// was MEASURED live â€” see notes.md Â§11): the AMD row's `"power_w"` is no longer hardcoded
-// null. Same key, same position (between temp_c and fan_pct), same type â€” the source is now
+// was MEASURED live — see notes.md §11): the AMD row's `"power_w"` is no longer hardcoded
+// null. Same key, same position (between temp_c and fan_pct), same type — the source is now
 // <dev>/hwmon/hwmonN/power1_input (label "PPT" = package power tracking on this card), read
 // 5008000 uW = 5.0 W idle as yonneh. Null only when the read fails; never zero-filled.
 // net[]:
@@ -59,7 +59,7 @@
 //                        down answers "-1" and a driver that does not implement the attribute
 //                        fails the read (wlp6s0 here: "Invalid argument"). iv() rejects
 //                        negatives, so both cases are unobserved and -1 never reaches the
-//                        wire. eno1 measures 1000 (docs/hardware/NUC.md:38 â€” 1 GbE, not 2.5).
+//                        wire. eno1 measures 1000 (1 GbE, not 2.5).
 // disk[]:
 //   "rd_mibs", "wr_mibs" read/write throughput over the SAME ~500 ms window the net rates
 //                        already use, from /proc/diskstats (512-byte sectors, kernel ABI),
@@ -67,11 +67,11 @@
 //                        calls this box's root "/dev/mapper/ubuntu--vg-ubuntu--lv" while
 //                        /proc/diskstats calls the same device "dm-0".
 // NOT touched, deliberately:
-//   (1) the nvidia path's query string and its 7-column guard â€” no Linux+nvidia host exists
+//   (1) the nvidia path's query string and its 7-column guard — no Linux+nvidia host exists
 //       in config/board.toml to measure against (x1/n100/msi are Windows and never run this
 //       probe), and that guard is audit fix (A) above. Widening it on a box that cannot be
 //       checked is how plausible-wrong numbers get shipped.
-//   (2) the AMD row's existing `"power_w": null` hardcode â€” RESOLVED BY RULING, see the
+//   (2) the AMD row's existing `"power_w": null` hardcode — RESOLVED BY RULING, see the
 //       AMENDED block above: it now carries power1_input. Everything ELSE in this file that
 //       hardcodes null (the nvidia path's fields, the CPU power_w RAPL chain) stays as it
 //       was: an additive lane may only change an existing field it has measured at the
@@ -216,7 +216,7 @@ std::string unescape_oct(const std::string& s) {
 // Length of the well-formed UTF-8 sequence starting at s[i] (1..4), or 0 when the bytes
 // there are not valid UTF-8. Rejects continuation bytes as leads (0x80-0xBF), the overlong
 // leads 0xC0/0xC1, surrogates U+D800..U+DFFF (0xED + 0xA0..0xBF), and >U+10FFFF (0xF5-0xFF)
-// â€” exactly the set core/json.hpp rejects (json.hpp:55-56: "invalid UTF-8 anywhere in
+// — exactly the set core/json.hpp rejects (json.hpp:55-56: "invalid UTF-8 anywhere in
 // text"), so nothing this probe prints can fail to re-parse with our own parser.
 std::size_t utf8_len(const std::string& s, std::size_t i) {
   const unsigned char c0 = static_cast<unsigned char>(s[i]);
@@ -263,7 +263,7 @@ void j_esc(const std::string& in, std::string& out) {
           // Audit fix (B): valid UTF-8 sequences pass through byte-for-byte, so ordinary
           // non-ASCII names stay readable. A byte that is NOT part of a valid sequence
           // (typical after unescape_oct() turns \271 into a raw Latin-1 byte) becomes
-          // U+FFFD â€” one replacement character per bad byte. Exotic mount names therefore
+          // U+FFFD — one replacement character per bad byte. Exotic mount names therefore
           // show as U+FFFD rather than corrupting the whole line for strict parsers.
           const std::size_t len = utf8_len(in, i);
           if (len == 0) {
@@ -387,8 +387,8 @@ std::optional<double> probe_load_pct() {
 #endif
 }
 
-// First CPU model name in /proc/cpuinfo: "model name\t: AMD Ryzen 7 â€¦" on x86 (first
-// record wins â€” all records of one socket are identical), "Model\t: â€¦" on ARM boards.
+// First CPU model name in /proc/cpuinfo: "model name\t: AMD Ryzen 7 …" on x86 (first
+// record wins — all records of one socket are identical), "Model\t: …" on ARM boards.
 // Neither present (or both empty) -> unobserved; the probe never invents a vendor string.
 std::optional<std::string> probe_cpu_model() {
 #if defined(_WIN32)
@@ -629,7 +629,7 @@ std::string disk_stat_name(const std::string& dev) {
   return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
-// MiB/s across the sampling window. Equal counters are an OBSERVED ZERO â€” an idle disk is a
+// MiB/s across the sampling window. Equal counters are an OBSERVED ZERO — an idle disk is a
 // measurement, not a gap, and the Strata card shows 0 B/s for exactly this. A counter that
 // went backwards (device removed and re-added between the samples) or a window that was never
 // measured is unobserved, and a negative rate is never emitted.
@@ -668,7 +668,7 @@ void probe_disk(const std::vector<DiskSample>& sa, const std::vector<DiskSample>
     kv_i(o, g, "pct", std::llround(used * 100.0 / total));
     // P13-A: this mount's own read/write throughput, appended after "pct" so the existing
     // four keys of the row keep their exact bytes. Both are null when this device has no row
-    // in /proc/diskstats or the shared window was never measured â€” never 0 by default.
+    // in /proc/diskstats or the shared window was never measured — never 0 by default.
     const std::string dname = disk_stat_name(unescape_oct(f[0]));
     const DiskSample* s0 = disk_find(sa, dname);
     const DiskSample* s1 = disk_find(sb, dname);
@@ -711,7 +711,7 @@ std::vector<NetSample> net_sample() {
 // Negotiated link rate of one interface in Mbps, from /sys/class/net/<if>/speed (P13-A).
 // Two kinds of non-value arrive here and one rule rejects both. An interface that is DOWN
 // answers "-1" (enp5s0 here, carrier 0). A driver that does not implement the attribute fails
-// the read, so slurp() comes back empty â€” wlp6s0 answers "Invalid argument", the wireless
+// the read, so slurp() comes back empty — wlp6s0 answers "Invalid argument", the wireless
 // driver publishing its rate somewhere else entirely. iv() with its default allow_neg=false
 // rejects both spellings, so the board sees null and "-1" never reaches the wire as if it
 // were a speed. The '/' guard is belt-and-braces: kernel interface names carry no slash, and
@@ -739,7 +739,7 @@ void probe_net(const std::vector<NetSample>& a, const std::vector<NetSample>& b,
           kv_d<2>(o, g, "rx_mibs", (static_cast<double>(s1.rx) - static_cast<double>(s0.rx)) / mib / dt_s);
           kv_d<2>(o, g, "tx_mibs", (static_cast<double>(s1.tx) - static_cast<double>(s0.tx)) / mib / dt_s);
           // P13-A: appended last, so "if"/"rx_mibs"/"tx_mibs" keep their exact bytes. Null on
-          // a down link and on a driver that publishes no rate â€” the honest answer either way.
+          // a down link and on a driver that publishes no rate — the honest answer either way.
           kv_i(o, g, "link_mbps", probe_link_mbps(s0.name));
           o += '}';
           if (!first) out += ',';
@@ -757,7 +757,7 @@ void probe_net(const std::vector<NetSample>& a, const std::vector<NetSample>& b,
 // CSV split with RFC 4180 quoting: a field wrapped in "..." may contain commas, and ""
 // inside it is one literal quote. nvidia-smi quotes exactly the fields that need it, and a
 // GPU name is the one field where vendor strings really do carry commas. Audit fix (A):
-// the caller now requires EXACTLY the queried column count â€” the previous `size() < 7`
+// the caller now requires EXACTLY the queried column count — the previous `size() < 7`
 // guard let a comma inside an unquoted name shift all six numeric fields left (wrong
 // numbers that still looked plausible). Dropping the row is the honest outcome.
 std::vector<std::string> csv_fields(const std::string& line) {
@@ -794,8 +794,8 @@ std::vector<std::string> csv_fields(const std::string& line) {
 // amdgpu publishes the live clocks as <dev>/hwmon/hwmonN/freqN_input, with freqN_label
 // saying which is which ("sclk" = graphics, "mclk" = memory). The UNIT of those files is not
 // fixed across kernels, and that is the one trap here worth writing down: on this box's
-// 7.3.0-11 freq1_input reads 225000000 while pp_dpm_sclk marks the active level at 225Mhz â€”
-// i.e. hertz â€” and other kernels report megahertz for the same file. Normalizing by magnitude
+// 7.3.0-11 freq1_input reads 225000000 while pp_dpm_sclk marks the active level at 225Mhz —
+// i.e. hertz — and other kernels report megahertz for the same file. Normalizing by magnitude
 // is exact rather than a guess, because the ranges cannot overlap: no GPU clock runs below
 // 1 MHz, and none reaches 1e6 MHz (= 1 THz). So a raw value at or above 1e6 can only be
 // hertz and a raw value below it can only be megahertz, and both spellings land on the same
@@ -808,7 +808,7 @@ std::optional<long long> gpu_clk_mhz(const std::optional<double>& raw) {
 }
 
 // pp_dpm_sclk / pp_dpm_mclk list the clock levels the driver will run at, one per line, as
-// "0: 225Mhz *" â€” the star marks the level in effect, and other kernels append "(disabled)"
+// "0: 225Mhz *" — the star marks the level in effect, and other kernels append "(disabled)"
 // to levels they will not enter. The unit is spelled out in the text, so the magnitude rule
 // above is not needed here. The highest advertised level is the maximum the driver says this
 // card can reach; measured on the NUC as 1190 MHz (sclk, 8 levels) and 800 MHz (mclk, 3
@@ -832,8 +832,8 @@ std::optional<long long> dpm_max_mhz(const std::string& text) {
 // Board power, in watts. amdgpu publishes the instantaneous draw as power1_input and the
 // enforced limit as power1_cap; the kernel ABI spells BOTH microWatts, and this card agrees:
 // power1_input 5008000 = 5.0 W on an idle Vega M (label "PPT", package power tracking) and
-// power1_cap 75000000 = 75.0 W. The same magnitude trap the clocks had exists here too â€” a
-// milliwatt driver reporting the same power would say 5008 â€” and the ranges again cannot
+// power1_cap 75000000 = 75.0 W. The same magnitude trap the clocks had exists here too — a
+// milliwatt driver reporting the same power would say 5008 — and the ranges again cannot
 // overlap for anything that is a real GPU reading: 1 W to 700 W is 1e6..7e8 in microWatts and
 // 1e3..7e5 in milliwatts. So a raw value at or above 1e6 can only be microWatts and one at or
 // above 1e3 (but below 1e6) can only be milliwatts. Below 1e3 the two candidate units differ
@@ -851,7 +851,7 @@ std::optional<double> gpu_power_w(const std::optional<double>& raw) {
 // <dev>/hwmon so the existing amd_hwmon() (die temperature + fan_pct) is not touched at all:
 // two independent scans of a dozen small files, once per tick, is worth the isolation.
 // The label decides which clock is which, with a stem fallback (freq1 -> sclk, freq2 -> mclk)
-// for a kernel shipping freq*_input without freq*_label â€” the same preference order
+// for a kernel shipping freq*_input without freq*_label — the same preference order
 // amd_hwmon() uses for the die temperature when nothing is labelled "edge".
 struct AmdExtraVals {
   std::optional<double> sclk_raw, mclk_raw;  // raw sysfs units; see gpu_clk_mhz
@@ -865,7 +865,7 @@ void amd_hwmon_extra(const std::string& dev, AmdExtraVals& out) {
   each_name(base, [&](const std::string& hm_name) {
     const std::string hm = base + "/" + hm_name;
     each_name(hm, [&](const std::string& fn) {
-      // powerN_cap beside powerN_input: the limit in effect. The exact suffix matters â€”
+      // powerN_cap beside powerN_input: the limit in effect. The exact suffix matters —
       // power1_cap_min is literally 0 on this card and _max/_default are the settable range,
       // not what the driver is enforcing. Highest of several caps, if a card has several.
       if (fn.starts_with("power") && fn.ends_with("_cap")) {
@@ -944,7 +944,7 @@ bool gpu_nvidia(std::vector<std::string>& rows) {
 }
 
 // One pass over <dev>/hwmon/* fills both AMD fields: the die temperature (preferring the
-// sensor labelled "edge", else temp1_input) and the fan percent â€” the latter only where a
+// sensor labelled "edge", else temp1_input) and the fan percent — the latter only where a
 // matching fanN_max exists, because a bare fan1_input is an RPM count, not a percent.
 void amd_hwmon(const std::string& dev, std::optional<double>& temp_c,
                std::optional<long long>& fan_pct) {
@@ -999,7 +999,7 @@ bool gpu_amd(std::vector<std::string>& rows) {
     std::optional<long long> fan_pct;
     amd_hwmon(dev, temp_c, fan_pct);
     // P13-A: clocks, fan RPM and board power, collected in their own pass (amd_hwmon_extra).
-    // Taken BEFORE the row is assembled because "power_w" â€” an existing key â€” now reads from
+    // Taken BEFORE the row is assembled because "power_w" — an existing key — now reads from
     // here.
     AmdExtraVals ex;
     amd_hwmon_extra(dev, ex);
@@ -1013,7 +1013,7 @@ bool gpu_amd(std::vector<std::string>& rows) {
     kv_i(o, g, "temp_c", scaled(temp_c, 1.0));
     // AMENDED BY RULING (see the file header block). This line used to read
     //     kv_d<1>(o, g, "power_w", std::nullopt);  // not reliably exposed: unobserved, not 0
-    // â€” written against this box's documentation, which is now obsolete on 7.3.0-11: the
+    // — written against this box's documentation, which is now obsolete on 7.3.0-11: the
     // sensor answers (power1_input, label "PPT"), 5.0 W idle as yonneh. Key, position and
     // type are untouched; only the source changed, and this is the ONLY such change in the
     // pack because it is the only existing field whose source was measured live. Still null
@@ -1022,7 +1022,7 @@ bool gpu_amd(std::vector<std::string>& rows) {
     kv_i(o, g, "fan_pct", fan_pct);
     kv_s(o, g, "source", "amd-sysfs");
     // P13-A, appended after "source" so every existing byte of the row above is unchanged.
-    // Null for whatever this card does not expose â€” on the NUC the two clock pairs and both
+    // Null for whatever this card does not expose — on the NUC the two clock pairs and both
     // power fields are numbers, and fan_rpm stays null because no fan sensor exists there.
     kv_i(o, g, "clock_mhz", gpu_clk_mhz(ex.sclk_raw));
     kv_i(o, g, "clock_max_mhz", dpm_max_mhz(slurp((dev + "/pp_dpm_sclk").c_str())));
@@ -1030,7 +1030,7 @@ bool gpu_amd(std::vector<std::string>& rows) {
     kv_i(o, g, "mem_clock_max_mhz", dpm_max_mhz(slurp((dev + "/pp_dpm_mclk").c_str())));
     kv_i(o, g, "fan_rpm", ex.fan_rpm);
     // The limit next to the draw, so the card reads "5.0 W max 75.0 W" as the serve hosts'
-    // cards do. A cap of 0 is not a limit â€” power1_cap_min on this very card is 0, so a zero
+    // cards do. A cap of 0 is not a limit — power1_cap_min on this very card is 0, so a zero
     // here would be a flattering number rather than a ceiling: unobserved instead.
     std::optional<double> cap_w;
     if (ex.power_cap_raw && *ex.power_cap_raw > 0.0) cap_w = gpu_power_w(ex.power_cap_raw);
@@ -1055,7 +1055,7 @@ void probe_gpu(std::string& out) {
 
 // ---- assembly ------------------------------------------------------------
 // Same key set as run(), same order, all-unobserved: schema-valid so a consumer that
-// reaches for "cpu_model" after a crash path still finds the key (null) â€” and hostname
+// reaches for "cpu_model" after a crash path still finds the key (null) — and hostname
 // carries its documented "unknown" sentinel, because that field has no null spelling.
 // The MODULE 2c keys need no entry here, and that is a check, not an oversight: every one of
 // them lives inside a disk/net/gpu ELEMENT, and the three arrays here are empty, so there is
@@ -1173,7 +1173,7 @@ int run() {
 // defines main at all, so the weak definition is the entry point and the binary a remote host
 // runs is the same program it always was. The reason for the attribute is the test TU
 // (src/tests/test_probe.cpp): it includes this file to test the collectors above directly, and
-// the suite already owns a strong main() in src/core/test.cpp â€” two strong mains and ld fails,
+// the suite already owns a strong main() in src/core/test.cpp — two strong mains and ld fails,
 // so the probe could never be in the suite. Weak loses to strong at link time, and the suite
 // keeps its harness.
 __attribute__((weak)) int main() {

@@ -93,7 +93,7 @@ bool is_digits(std::string_view s) {
   return true;
 }
 
-// SO_RCVTIMEO / SO_SNDTIMEO setter, floored at 1 ms â€” the httpsrv clamp
+// SO_RCVTIMEO / SO_SNDTIMEO setter, floored at 1 ms — the httpsrv clamp
 // pattern (src/core/http_server.cpp:35-42). Returns false on setsockopt error;
 // callers must NOT proceed to a blocking call without the timeout.
 bool set_socket_timeout(int fd, int optname, std::chrono::steady_clock::duration d) {
@@ -147,7 +147,7 @@ struct HeadInfo {
 
 // head = the bytes through the final CRLFCRLF (inclusive).
 fleet::Result parse_head(std::string_view head, HeadInfo& info) {
-  // Strict CRLF: every '\n' must be preceded by '\r' â€” the same rule the
+  // Strict CRLF: every '\n' must be preceded by '\r' — the same rule the
   // request parser applies (src/core/http.cpp:62-65).
   for (size_t i = head.find('\n'); i != std::string_view::npos; i = head.find('\n', i + 1)) {
     if (i == 0 || head[i - 1] != '\r') return remote_error("bare LF in response head");
@@ -195,7 +195,7 @@ fleet::Result parse_head(std::string_view head, HeadInfo& info) {
     if (name == "content-length") {
       // Digits only (no sign), like the request parser
       // (src/core/http.cpp:117-122). Identical duplicates are fine, any
-      // conflict is smuggling â€” refuse the whole exchange.
+      // conflict is smuggling — refuse the whole exchange.
       if (!is_digits(value)) return remote_error("non-digit Content-Length");
       if (info.has_cl && value != cl_seen)
         return remote_error("conflicting duplicate Content-Length");
@@ -248,7 +248,7 @@ fleet::Result exchange(std::string_view method, std::string_view host, int port,
                        size_t max_body,
                        const std::vector<std::pair<std::string, std::string>>& headers,
                        std::string_view body, std::string_view content_type) {
-  // Failure â‡’ out is empty: it carries data ONLY when the result is Ok.
+  // Failure ⇒ out is empty: it carries data ONLY when the result is Ok.
   out = ClientResponse{};
 
   // ---- arguments (no network touched before these pass) ------------------
@@ -307,7 +307,7 @@ fleet::Result exchange(std::string_view method, std::string_view host, int port,
   }
   // Extra headers are validated BEFORE any socket is opened: a malformed header is a
   // caller bug, not a network outcome. The refusal names the header NAME and never the
-  // value â€” a value that contains a newline is precisely the thing that must not be
+  // value — a value that contains a newline is precisely the thing that must not be
   // echoed back into a log line.
   static constexpr std::string_view kTChar = "!#$%&'*+-.^_`|~";  // RFC 7230 token extras
   for (const auto& hd : headers) {
@@ -356,7 +356,7 @@ fleet::Result exchange(std::string_view method, std::string_view host, int port,
   if (gai != 0) {
     // Spec: resolve/connect failures are Timeout, single retry signal for the
     // collector (Code::HostUnreachable exists at refapi/honesty.hpp:10 but the
-    // v1 policy collapses it into Timeout â€” see notes.md).
+    // v1 policy collapses it into Timeout — see notes.md).
     return fleet::Result::fail(fleet::Code::Timeout,
                                "cannot resolve '" + hostz + "': " + ::gai_strerror(gai),
                                kSlowHint);

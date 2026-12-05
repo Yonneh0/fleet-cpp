@@ -33,7 +33,7 @@ constexpr size_t kRecvCapBytes = kMaxHeaderBytes + kMaxBodyBytes;
 constexpr int kListenBacklog = 64;
 constexpr auto kConnBudget = std::chrono::seconds(5);
 
-// Sets SO_RCVTIMEO to d (floored at 1 ms). Returns false on setsockopt error â€”
+// Sets SO_RCVTIMEO to d (floored at 1 ms). Returns false on setsockopt error —
 // callers must NOT proceed to a blocking recv without the timeout, or stop()
 // could hang forever.
 bool set_recv_timeout(int fd, std::chrono::steady_clock::duration d) {
@@ -62,7 +62,7 @@ bool send_all(int fd, std::string_view data) {
 }
 
 // Minimal static error response. err.message is deliberately never echoed to
-// the client â€” it can contain arbitrary bytes from the wire.
+// the client — it can contain arbitrary bytes from the wire.
 // 408 has no entry in the repo reason table (lead ruling): set the phrase
 // explicitly here; http.cpp must not be touched.
 fleet::http::Response make_error_response(int status) {
@@ -197,7 +197,7 @@ void Server::stop() {
   started_ = false;
   closing_.store(true);
   // The header promises "0 before / after stop". start() was the only writer, so the
-  // promise was false after a stop() â€” repair it here (audit T6). After this point a
+  // promise was false after a stop() — repair it here (audit T6). After this point a
   // concurrent chosen_port() reader honestly reports "not listening".
   chosen_port_.store(0);
   const int fd = listen_fd_;
@@ -250,7 +250,7 @@ void Server::accept_loop() {
       if (e == EINTR || e == ECONNABORTED) continue;
       // After stop() closed lfd these are the expected clean-exit codes:
       if (e == EBADF || e == ENOTSOCK || e == EINVAL) break;
-      // EMFILE/ENFILE/ENOBUFS/...: transient pressure â€” brief pause, retry.
+      // EMFILE/ENFILE/ENOBUFS/...: transient pressure — brief pause, retry.
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       continue;
     }
@@ -269,7 +269,7 @@ void Server::accept_loop() {
       std::lock_guard<std::mutex> lk(workers_mu_);
       // Reap finished workers BEFORE registering this one (audit T5). Without it the
       // registry grows by one joinable std::thread per request for the life of the process
-      // â€” fleet-control runs for weeks with the board polling every 2-5 s. Only this thread
+      // — fleet-control runs for weeks with the board polling every 2-5 s. Only this thread
       // reaps, and it is never one of the workers, so a self-join is impossible here; the
       // id test is a belt and this path never detaches. A thread whose flag is already true
       // terminates within a few instructions, so the join under the lock is bounded.
@@ -344,7 +344,7 @@ void Server::handle_connection(int fd) {
 
   if (request_ok) {
     // req.body is a view into buf (refapi/http.hpp:27-28); buf is stable for
-    // the whole dispatch â€” we never touch it again on this path. Handlers must
+    // the whole dispatch — we never touch it again on this path. Handlers must
     // copy (contract in http_server.hpp).
     fleet::http::Response res;
     try {
@@ -364,7 +364,7 @@ void Server::dispatch(const fleet::http::Request& req, fleet::http::Response& re
   // Pre-dispatch hook: runs on EVERY parsed request, before the route table and before the
   // static fallback. Copied out under the lock and called outside it (so the hook may
   // reconfigure the server without deadlocking). A returned Response is used verbatim and
-  // dispatch stops here â€” no route lookup, no static open, and no handler that could parse
+  // dispatch stops here — no route lookup, no static open, and no handler that could parse
   // req.body. The only thing the transport adds afterwards is "Connection: close", exactly
   // as it does for every other response (handle_connection).
   PreHook hook;
@@ -390,7 +390,7 @@ void Server::dispatch(const fleet::http::Request& req, fleet::http::Response& re
     }
   }
   if (handler) {
-    handler(req, res);  // req.body is a borrowed view â€” copy-out rule on handlers
+    handler(req, res);  // req.body is a borrowed view — copy-out rule on handlers
     return;
   }
 
@@ -420,7 +420,7 @@ void Server::serve_static(std::string_view url_path, fleet::http::Response& res)
     res.body = "404 Not Found\n";
   };
   // Conservative v1 rule: absolute path only, and ANY occurrence of ".." is
-  // refused â€” even in otherwise-legal names like "a..b". No realpath(): the
+  // refused — even in otherwise-legal names like "a..b". No realpath(): the
   // refusal of dot-dot segments is the whole escape defense by design.
   if (url_path.empty() || url_path.front() != '/' ||
       url_path.find("..") != std::string_view::npos) {

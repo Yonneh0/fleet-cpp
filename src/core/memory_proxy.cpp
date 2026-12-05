@@ -1,17 +1,17 @@
-﻿// memory_proxy implementation (P14-3). The pure half (builders, the action gate,
+// memory_proxy implementation (P14-3). The pure half (builders, the action gate,
 // the honest map) is deliberately separate from the ONE I/O function (post) so
 // test_memory_proxy.cpp can pin the transforms with no socket at all, and pin
 // the transport's honest classes with the fake-peer / unbound-port pattern this
 // suite already ships (test_http_client.cpp:31-127 RawFake, :219 unbound port).
-// post() mirrors src/core/http_client.cpp's mechanics â€” non-blocking connect +
+// post() mirrors src/core/http_client.cpp's mechanics — non-blocking connect +
 // poll + recv under ONE deadline, strict CRLF head parse mirroring
 // src/core/http.cpp's request-side rules, MSG_NOSIGNAL sends, Connection: close
-// framing only â€” because the v1 client is GET-only (http_client.cpp:429).
+// framing only — because the v1 client is GET-only (http_client.cpp:429).
 
 #include "core/memory_proxy.hpp"
 #include "core/compat/win_posix.hpp"
 
-#include "core/ops.hpp"   // fleet::ops::status_for â€” the LANDED map (no fork here)
+#include "core/ops.hpp"   // fleet::ops::status_for — the LANDED map (no fork here)
 #include "core/json.hpp"  // strict body shape for op_request (same parse as route_mcp)
 #include "core/http.hpp"  // fleet::http::reason_phrase (same lookup as http_client.cpp:30)
 
@@ -35,20 +35,20 @@
 namespace fleet::memproxy {
 namespace {
 
-// The five lifecycle actions â€” the RING VOCABULARY gate only (ring_verb). The
+// The five lifecycle actions — the RING VOCABULARY gate only (ring_verb). The
 // durable event op behind "mem-drop" is memoryd's (retire); this table never
 // invents an op, it names the click.
 const char* const kActions[] = {"disable", "enable", "flag", "unflag", "drop"};
 
 constexpr size_t kMaxHeadBytes = 16 * 1024;  // mirrors http_client.cpp:36-37
 constexpr size_t kRecvChunkBytes = 8192;     // ditto :38
-constexpr size_t kMaxReasonBytes = 2048;     // svc schema.max_ref_bytes (svc.cpp:1665) â€”
+constexpr size_t kMaxReasonBytes = 2048;     // svc schema.max_ref_bytes (svc.cpp:1665) —
                                              // the EXISTING bound, restated, not re-invented
 
 const char kSlowHint[] = "host unreachable or slow";  // http_client.cpp:42 wording
 const char kProtoHint[] = "the port may serve TLS or a non-HTTP service";
 
-// Result with a machine-readable detail â€” same shape as http_client.cpp:45-55.
+// Result with a machine-readable detail — same shape as http_client.cpp:45-55.
 fleet::Result make_result(fleet::Code c, std::string message, std::string detail,
                           std::string hint) {
   fleet::Result r;
@@ -59,7 +59,7 @@ fleet::Result make_result(fleet::Code c, std::string message, std::string detail
   return r;
 }
 
-// The plain refusal shape (message + hint; no detail) â€” Result::fail's 3-arg form
+// The plain refusal shape (message + hint; no detail) — Result::fail's 3-arg form
 // (honesty.hpp:36-38), wrapped so the call sites below read as one honest unit.
 fleet::Result refuse(fleet::Code c, std::string message, std::string hint) {
   return fleet::Result::fail(c, std::move(message), std::move(hint));
@@ -67,7 +67,7 @@ fleet::Result refuse(fleet::Code c, std::string message, std::string hint) {
 
 std::string u64(unsigned long long v) { return std::to_string(v); }
 
-// Lowercase an ASCII string (header names on the way in â€” same normalization
+// Lowercase an ASCII string (header names on the way in — same normalization
 // http_client.cpp performs, so header("content-type") always works).
 std::string lower_ascii(std::string s) {
   for (char& c : s) {
@@ -150,7 +150,7 @@ std::string ring_verb(const std::string& action) {
 OpBuild op_request(const std::string& body, std::size_t cap_bytes) {
   OpBuild ob;
   // Cap FIRST: an over-size body is refused before it is parsed, before any
-  // socket â€” the forward never carries more than the cap (same number as
+  // socket — the forward never carries more than the cap (same number as
   // http.hpp:44's default max_body_bytes).
   if (body.size() > cap_bytes) {
     ob.outcome = fleet::Result::fail(
@@ -202,7 +202,7 @@ OpBuild op_request(const std::string& body, std::size_t cap_bytes) {
                                      "drop the key or give it a short string");
     return ob;
   } else if (why != nullptr && why->as_string().size() > kMaxReasonBytes) {
-    // EXISTING bound restated (svc.cpp:1665); memoryd re-checks â€” this is only
+    // EXISTING bound restated (svc.cpp:1665); memoryd re-checks — this is only
     // so the click cannot smuggle a 4 KiB reason through the ring.
     ob.outcome = fleet::Result::fail(
         fleet::Code::BadArgs, "reason is over " + u64(kMaxReasonBytes) + " bytes",
@@ -211,7 +211,7 @@ OpBuild op_request(const std::string& body, std::size_t cap_bytes) {
   }
   ob.req.method = "POST";
   ob.req.path = "/api/lifecycle";
-  ob.req.body = body;  // verbatim â€” the proxy rewrites nothing, memoryd validates again
+  ob.req.body = body;  // verbatim — the proxy rewrites nothing, memoryd validates again
   ob.req.action = action;
   ob.verb = verb;
   return ob;
@@ -229,7 +229,7 @@ Decision decide(const fleet::Result& transport, const fleet::httpclient::ClientR
   Decision d;
   if (!transport.ok()) {
     // A refusal is a refusal everywhere: status comes from the LANDED map
-    // (ops.cpp:357-374 â€” HostUnreachable/RemoteError -> 502, Timeout -> 504),
+    // (ops.cpp:357-374 — HostUnreachable/RemoteError -> 502, Timeout -> 504),
     // the row carries the class word, and the caller renders the quartet.
     // No Code is softened, no fake success is invented (honesty.hpp:26-27).
     d.transport = transport;
@@ -239,7 +239,7 @@ Decision decide(const fleet::Result& transport, const fleet::httpclient::ClientR
     return d;
   }
   d.answered = true;
-  d.http_status = answered.status;              // verbatim â€” 401 stays 401 (Â§6-4)
+  d.http_status = answered.status;              // verbatim — 401 stays 401 (§6-4)
   d.passthrough_body = answered.body;           // verbatim
   if (answered.status == 200) {
     d.row_status = "ok";
@@ -263,7 +263,7 @@ fleet::Result post(const Endpoint& ep, const Forward& req,
 
   // Arguments are validated BEFORE any socket opens (http_client.cpp:281-307 law):
   // a caller bug is a BadArgs refusal, never a network outcome; a refused header
-  // names the NAME only â€” a value with a newline in it is exactly what must not
+  // names the NAME only — a value with a newline in it is exactly what must not
   // be echoed into a log.
   if (req.method != "POST") {
     return refuse(fleet::Code::BadArgs, "proxy post expects method POST",
@@ -306,7 +306,7 @@ fleet::Result post(const Endpoint& ep, const Forward& req,
   }
 
   // ---- resolve: a name nothing can resolve is a DOWN peer (sshx.cpp:207/224
-  // precedent â€” control's landed peer-reach answer), not "slow".
+  // precedent — control's landed peer-reach answer), not "slow".
   addrinfo hints{};
   hints.ai_family = AF_INET;
   hints.ai_socktype = SOCK_STREAM;
@@ -393,7 +393,7 @@ fleet::Result post(const Endpoint& ep, const Forward& req,
                        kSlowHint);
   }
 
-  // ---- send (MSG_NOSIGNAL, EINTR retry â€” http_client.cpp's sends) ------------
+  // ---- send (MSG_NOSIGNAL, EINTR retry — http_client.cpp's sends) ------------
   // Fixed head + the extra credential header verbatim (bearer_header built it;
   // this function never opens the token file). Connection: close is the ONLY
   // supported mode, same as the v1 client.
@@ -521,7 +521,7 @@ fleet::Result post(const Endpoint& ep, const Forward& req,
   }
   fleet::net::close(fd);
 
-  if (!head_done) {  // loop exited via close_delimited before head_done â€” refused above
+  if (!head_done) {  // loop exited via close_delimited before head_done — refused above
     return make_result(fleet::Code::RemoteError, "no complete response head was observed",
                        "nothing parsable arrived", kProtoHint);
   }
@@ -618,7 +618,7 @@ fleet::Result post(const Endpoint& ep, const Forward& req,
     out.headers.push_back({std::move(name), std::move(value)});
   }
   out.body = std::move(body);
-  return fleet::Result::success();  // a COMPLETED exchange â€” any status is Ok (http_client.hpp:80)
+  return fleet::Result::success();  // a COMPLETED exchange — any status is Ok (http_client.hpp:80)
 }
 
 }  // namespace fleet::memproxy

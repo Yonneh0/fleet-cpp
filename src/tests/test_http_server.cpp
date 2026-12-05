@@ -1,4 +1,4 @@
-// test_http_server.cpp â€” fleet-cpp suite "httpsrv".
+// test_http_server.cpp — fleet-cpp suite "httpsrv".
 // Real BSD-socket tests against fleet::httpsrv::Server on 127.0.0.1 with an
 // OS-ephemeral port (start(0) + chosen_port()). No external tools, no env
 // gating: localhost binds work on the dev host.
@@ -379,7 +379,7 @@ FLEET_CASE(httpsrv, stop_idempotent_and_port_freeable) {
   a.stop();
   a.stop();  // idempotent; destructor's third call is fine too
   // S6 (audit T6): stop() zeroes chosen_port_, which is what http_server.hpp always
-  // promised ("0 before / after stop"). ADDED assertion â€” no old assertion changed; no
+  // promised ("0 before / after stop"). ADDED assertion — no old assertion changed; no
   // case in this suite read chosen_port() after a stop(), which is how it stayed unseen.
   const int port_after_stop = a.chosen_port();
   FLEET_CHECK_EQ(port_after_stop, 0);
@@ -468,7 +468,7 @@ FLEET_CASE(httpsrv, auth_hook_runs_before_route) {
     FLEET_CHECK_EQ(q, std::string("token=abc"));
   }
 
-  // An allowing hook leaves static semantics alone â€” and it ran for the static request too,
+  // An allowing hook leaves static semantics alone — and it ran for the static request too,
   // so it is a dispatch-level hook, not a route-only shim.
   Client s(port);
   s.send_all(build_request("GET", "/index.html"));
@@ -600,7 +600,7 @@ FLEET_CASE(httpsrv, no_hook_keeps_old_behavior) {
 
 FLEET_CASE(httpsrv, workers_reaped_under_sequential_connections) {
   // T5: before the fix, every accepted connection left a joinable std::thread in workers_
-  // until stop() â€” a server polled every 2-5 s accumulates tens of thousands of them.
+  // until stop() — a server polled every 2-5 s accumulates tens of thousands of them.
   // Now the accept path joins finished workers before registering the next one, so the
   // registry stays small no matter how many requests a run serves.
   std::atomic<int> served{0};

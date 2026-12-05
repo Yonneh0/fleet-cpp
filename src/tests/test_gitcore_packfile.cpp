@@ -1,7 +1,7 @@
-// src/tests/test_gitcore_packfile.cpp â€” the pack format of the ported gitcore:
+// src/tests/test_gitcore_packfile.cpp — the pack format of the ported gitcore:
 // the crc-32 and sha-1 the format carries, the two varints, a pack written by
 // this unit standing open again, the lookup of an object in it, and a delta
-// record built here BY HAND â€” git's own record framing â€” so the reader's delta
+// record built here BY HAND — git's own record framing — so the reader's delta
 // walk is pinned by bytes this test states, not by bytes the same file wrote.
 
 #include <array>
@@ -149,7 +149,7 @@ FLEET_CASE(gitcore, gc_the_crc_and_sha_the_format_carries)
     const std::string abc = "abc";
     FLEET_CHECK(ols::gitcore::sha1Hex(reinterpret_cast<const std::uint8_t *>(abc.data()), abc.size(), hex));
     FLEET_CHECK_EQ(hex, "a9993e364706816aba3e25717850c26c9cd0d89d");
-    // No bytes at all â€” even standing behind no pointer â€” is the empty message
+    // No bytes at all — even standing behind no pointer — is the empty message
     // to this reader, not a refusal: the count is the bound, and it says zero.
     FLEET_CHECK(ols::gitcore::sha1Hex(nullptr, 0u, hex));
     FLEET_CHECK_EQ(hex, "da39a3ee5e6b4b0d3255bfef95601890afd80709");
@@ -194,8 +194,8 @@ FLEET_CASE(gitcore, gc_a_pack_written_here_stands_open_again)
     FLEET_CHECK(ols::gitcore::objectBytes(ObjectKind::Blob, std::string(kHello), helloRaw, error));
     const ObjectId helloId(ols::gitcore::sha1Hex(helloRaw));
 
-    // writePack takes the CONTENT of each object and frames it â€” the record's own
-    // header, then the zlib'd bytes â€” so handing it the finished raw bytes would
+    // writePack takes the CONTENT of each object and frames it — the record's own
+    // header, then the zlib'd bytes — so handing it the finished raw bytes would
     // pack an object whose header stands inside its content (packfile.cpp:818-846).
     std::vector<LooseForPack> objects;
     const std::string helloContent = std::string(kHello);
@@ -495,7 +495,7 @@ FLEET_CASE(gitcore, gc_the_raw_inflander_reads_what_the_writer_stored)
     // inflateRaw is the one symbol packfile.h names for the day the object layer
     // is not in the tree, and zlibwrap.cpp binds it: a whole zlib stream goes in,
     // read through the span reader, which is exactly the shape a pack record's
-    // body has â€” a stream that ends before the bytes handed over end (zlibwrap.cpp:38-67).
+    // body has — a stream that ends before the bytes handed over end (zlibwrap.cpp:38-67).
     FLEET_CHECK(inflateRaw(deflated.data(), deflated.size(), back));
     FLEET_CHECK_EQ(std::string(back.begin(), back.end()), text);
 

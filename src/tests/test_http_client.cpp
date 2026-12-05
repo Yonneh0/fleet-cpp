@@ -1,4 +1,4 @@
-// test_http_client.cpp â€” fleet-cpp suite "httpclient".
+// test_http_client.cpp — fleet-cpp suite "httpclient".
 // Real-socket tests: fleet::httpsrv::Server instances (route handlers) as the
 // honest server, plus one self-contained raw BSD-socket fake for
 // close-delimited bodies and protocol garbage. Every Server is stopped by its
@@ -83,7 +83,7 @@ class RawFake {
  private:
   void run() {
     int fd = -1;
-    for (int i = 0; i < 12 && fd < 0; ++i) {  // â‰¤ ~12 s worst case, then give up
+    for (int i = 0; i < 12 && fd < 0; ++i) {  // ≤ ~12 s worst case, then give up
       fd = fleet::net::accept(listen_fd_, nullptr, nullptr);
       if (fd < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
       if (fd < 0) break;
@@ -107,7 +107,7 @@ class RawFake {
     size_t off = 0;
     while (off < payload_.size()) {
       // MSG_NOSIGNAL here too: our peer may have left (client rejects garbage
-      // and hangs up) â€” SIGPIPE must not kill the test binary.
+      // and hangs up) — SIGPIPE must not kill the test binary.
       const ssize_t n = fleet::net::send(fd, payload_.data() + off, payload_.size() - off, MSG_NOSIGNAL);
       if (n > 0) {
         off += static_cast<size_t>(n);
@@ -156,7 +156,7 @@ FLEET_CASE(httpclient, get_ok_body_roundtrip) {
 
 FLEET_CASE(httpclient, get_404_is_ok_exchange) {
   // The transport honesty rule: a completed exchange with an unrouted path is
-  // Ok, NOT an error â€” the caller inspects .status (notes.md).
+  // Ok, NOT an error — the caller inspects .status (notes.md).
   fleet::httpsrv::Server srv;
   srv.route("/known", [](const fleet::http::Request&, fleet::http::Response& res) {
     res.body = "known\n";
@@ -207,7 +207,7 @@ FLEET_CASE(httpclient, max_body_refused) {
   FLEET_CHECK(!r.ok());
   FLEET_CHECK(r.code == fleet::Code::RemoteError);  // never stream a scoped enum
   FLEET_CHECK(r.detail.find("exceeds cap") != std::string::npos);
-  // Failure â‡’ out stays cleared (documented partial-state rule).
+  // Failure ⇒ out stays cleared (documented partial-state rule).
   FLEET_CHECK_EQ(resp.status, 0);
   FLEET_CHECK(resp.body.empty());
   FLEET_CHECK(resp.headers.empty());
@@ -215,7 +215,7 @@ FLEET_CASE(httpclient, max_body_refused) {
 
 FLEET_CASE(httpclient, connrefused_timeout) {
   // Nothing listens on 127.0.0.1:1 (connecting needs no privilege; only
-  // binding would). Spec policy: connect failure â‡’ Code::Timeout.
+  // binding would). Spec policy: connect failure ⇒ Code::Timeout.
   fleet::httpclient::ClientResponse resp;
   const fleet::Result r = fleet::httpclient::get("127.0.0.1", 1, "/x", resp, 1000);
   FLEET_CHECK(!r.ok());
@@ -300,7 +300,7 @@ FLEET_CASE(httpclient, transfer_encoding_rejected) {
 // --- protocol edges the audit read but never exercised (H1, H2, H4, H6) -----
 
 FLEET_CASE(httpclient, bare_lf_status_line_rejected) {
-  // H1 (http_client.cpp:151-153): strict CRLF â€” parse_head scans every '\n'
+  // H1 (http_client.cpp:151-153): strict CRLF — parse_head scans every '\n'
   // and refuses when the preceding byte is not '\r'. The head still has to
   // COMPLETE for parse_head to run at all (the framing scan looks for a real
   // CRLFCRLF at :466), so only the status line's terminator is bare LF here.
@@ -315,7 +315,7 @@ FLEET_CASE(httpclient, bare_lf_status_line_rejected) {
   FLEET_CHECK(!r.ok());
   FLEET_CHECK(r.code == fleet::Code::RemoteError);
   FLEET_CHECK(r.detail.find("bare LF") != std::string::npos);
-  // Refusal â‡’ out stays cleared (documented partial-state rule).
+  // Refusal ⇒ out stays cleared (documented partial-state rule).
   FLEET_CHECK_EQ(resp.status, 0);
   FLEET_CHECK(resp.body.empty());
   FLEET_CHECK(resp.headers.empty());
@@ -358,8 +358,8 @@ FLEET_CASE(httpclient, duplicate_content_length_conflicting) {
 
 FLEET_CASE(httpclient, truncated_body_reports_counts) {
   // H4 (:481-488): with CL present the loop sets done only at got >= cl, so a
-  // peer that hangs up after 40 of the promised 100 body bytes is refused â€”
-  // never Ok with a short body â€” and the detail carries both counts.
+  // peer that hangs up after 40 of the promised 100 body bytes is refused —
+  // never Ok with a short body — and the detail carries both counts.
   const std::string payload =
       "HTTP/1.1 200 OK\r\n"
       "Content-Length: 100\r\n"
@@ -379,7 +379,7 @@ FLEET_CASE(httpclient, truncated_body_reports_counts) {
 FLEET_CASE(httpclient, obs_fold_header_rejected) {
   // H6 (:182-183): a header line whose first byte is SP/HT is an obs-fold
   // continuation. Nothing in this parser folds, so the line is caught ahead of
-  // the colon/token rules and the exchange is refused â€” it is never appended to
+  // the colon/token rules and the exchange is refused — it is never appended to
   // the previous header's value.
   RawFake fake("HTTP/1.1 200 OK\r\n"
                "X-Foo: Bar\r\n"

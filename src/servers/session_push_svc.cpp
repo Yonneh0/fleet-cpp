@@ -1,12 +1,12 @@
-// session_push_svc.cpp â€” logic for the X1 session-push successor (NO main()).
+// session_push_svc.cpp — logic for the X1 session-push successor (NO main()).
 // V0 laws carried verbatim: state schema/atomic-write expectation, offline = ONE
 // quiet line exit 0, 401 = the only loud class, 'sha already queued'/dedup =
 // SUCCESS-skip with offset advance, corrupt state = rebuild+warn (dedup absorbs).
 // NEW laws this lane adds: REAL TEXT (zstd-decoded; chunk = payload text <=
-// 16384 bytes, the named refusal at store.hpp:76 â€” 413 lesson generalized),
+// 16384 bytes, the named refusal at store.hpp:76 — 413 lesson generalized),
 // sha = sha256-12 of raw chunk bytes (decompressed semantics, V0 notes.md
 // successor line), session field = root-relative path. G16: text stays OPAQUE
-// here; scrubbing is consumer-side at prompt-entry â€” none of this code scrubs.
+// here; scrubbing is consumer-side at prompt-entry — none of this code scrubs.
 #include <algorithm>
 #include "core/compat/win_posix.hpp"
 #include <cctype>
@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "session_push_svc.hpp"
-#include "core/store.hpp"  // repo canonical sha256_hex â€” same identity function memoryctl uses
+#include "core/store.hpp"  // repo canonical sha256_hex — same identity function memoryctl uses
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -34,7 +34,7 @@
 #include <unistd.h>
 #endif
 
-#include "zstd.h"  // vendored upstream (third_party/zstd) â€” NOT the system lib
+#include "zstd.h"  // vendored upstream (third_party/zstd) — NOT the system lib
 
 namespace fleet {
 namespace push {
@@ -49,7 +49,7 @@ std::string line_auth_fault() {
 int run_exit_for(Reply r) { return r == Reply::AuthFault ? 1 : 0; }
 
 // ---------------- sha: reuse the REPO CANONICAL (fleet::store::sha256_hex,
-// core/store.hpp:122 â€” the same identity function memoryctl fold-checks use).
+// core/store.hpp:122 — the same identity function memoryctl fold-checks use).
 // sha-dedup key law: first 12 hex chars of the digest over the exact chunk bytes.
 std::string sha12(const std::string& bytes) {
   const std::string h = fleet::store::sha256_hex(bytes);
@@ -332,7 +332,7 @@ PostResult http_post(const std::string& endpoint, const std::string& token,
                      const std::string& body, int timeout_s) {
   PostResult pr;
 #ifdef _WIN32
-  (void)timeout_s;  // no winsock timeout path â€” bounded by schtasks on X1 (see comment below)
+  (void)timeout_s;  // no winsock timeout path — bounded by schtasks on X1 (see comment below)
 #endif
   // parse http://host[:port]/path
   std::string ep = endpoint;
@@ -348,7 +348,7 @@ PostResult http_post(const std::string& endpoint, const std::string& token,
     port = std::atoi(host_port.substr(colon + 1).c_str());
     if (port <= 0) port = 80;
   }
-  // Numeric IPv4 host only (default endpoint + fixture endpoints are IP form â€”
+  // Numeric IPv4 host only (default endpoint + fixture endpoints are IP form —
   // memoryd lives on the LAN address; a named host would need getaddrinfo,
   // which glibc does not expose without <net/addrinfo.h>; not-a-numeric-IP =>
   // transport-down class (quiet offline law), never a silent wrong connect.
@@ -393,7 +393,7 @@ PostResult http_post(const std::string& endpoint, const std::string& token,
 #ifdef _WIN32
   // winsock BSD API (winsock2.h): send/recv take a trailing flags arg; the handle
   // closes via closesocket(). NO setsockopt timeout here: mingw's winsock has no
-  // portable option path â€” the .exe run is bounded by the schtasks timeout-law on
+  // portable option path — the .exe run is bounded by the schtasks timeout-law on
   // X1 instead (documented honest flag; connect-refused fails fast anyway).
   while (sent < req.size()) {
     int n = fleet::net::send(fd, req.data() + sent, static_cast<int>(req.size() - sent), 0);

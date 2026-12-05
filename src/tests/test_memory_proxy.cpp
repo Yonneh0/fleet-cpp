@@ -1,7 +1,7 @@
-// test_memory_proxy.cpp â€” fleet-cpp suite "memproxy" (P14-3 control proxy).
+// test_memory_proxy.cpp — fleet-cpp suite "memproxy" (P14-3 control proxy).
 // The pure half of memory_proxy is pinned with NO socket (builders, the action
 // gate, the honest map, the status map); the transport's honest classes are
-// pinned with the two patterns this suite already ships â€” a one-shot raw
+// pinned with the two patterns this suite already ships — a one-shot raw
 // BSD-socket fake (test_http_client.cpp:31-127, copied trimmed: the fake answers
 // scripted bytes verbatim) for the upstream-answered legs, and an UNBOUND port
 // (test_http_client.cpp:219 pins get to port 1) for the memoryd-down leg.
@@ -12,7 +12,7 @@
 #include "core/memory_proxy.hpp"
 #include "core/http.hpp"         // fleet::http::Request (the route shape in)
 #include "core/http_client.hpp"  // fleet::httpclient::ClientResponse
-#include "core/ops.hpp"          // fleet::ops::status_for â€” pinned UNCHANGED (Â§6-8)
+#include "core/ops.hpp"          // fleet::ops::status_for — pinned UNCHANGED (§6-8)
 #include "core/honesty.hpp"      // fleet::{Result,Code,to_string} vocabulary words
 
 #include <arpa/inet.h>
@@ -31,7 +31,7 @@
 #include <cstdint>
 
 // G17 (the ts family: full ISO-8601 UTC at the data edge). The rules exercised by
-// the cases appended below live in the CONTROL TU, which fleet-test never links â€”
+// the cases appended below live in the CONTROL TU, which fleet-test never links —
 // Makefile:14-15 names control_server.cpp as a fleet-CONTROL input only, because it
 // owns main(). It is included here with that one name renamed, so these cases run
 // the REAL emitter rules and not a transcription of them: everything else the control
@@ -45,7 +45,7 @@
 namespace {
 
 // ---------------------------------------------------------------------------
-// One-shot raw HTTP peer â€” the fake-upstream pattern of test_http_client.cpp
+// One-shot raw HTTP peer — the fake-upstream pattern of test_http_client.cpp
 // (copied trimmed, same bounded discipline: SO_RCVTIMEO/SO_SNDTIMEO on the
 // accepted socket, joinable-thread join in the destructor, ephemeral port via
 // bind(port 0) + getsockname). It answers the scripted bytes VERBATIM.
@@ -148,7 +148,7 @@ fleet::memproxy::Endpoint make_endpoint(int port) {
 
 }  // namespace
 
-// ---- Â§6-1: the claims builder passes the query through VERBATIM --------------
+// ---- §6-1: the claims builder passes the query through VERBATIM --------------
 FLEET_CASE(memproxy, mp_claims_query_verbatim) {
   fleet::http::Request req;
   req.method = "GET";
@@ -160,7 +160,7 @@ FLEET_CASE(memproxy, mp_claims_query_verbatim) {
   FLEET_CHECK(f.body.empty());
   FLEET_CHECK(f.action.empty());
 
-  // No query at all: the bare origin-form target â€” no synthesized "?".
+  // No query at all: the bare origin-form target — no synthesized "?".
   fleet::http::Request bare;
   bare.path = "/api/memory/claims";
   const fleet::memproxy::Forward fb = fleet::memproxy::claims_query(bare);
@@ -173,7 +173,7 @@ FLEET_CASE(memproxy, mp_claims_query_verbatim) {
   FLEET_CHECK_EQ(fo.path, std::string("/api/claims?nope=&x=%2"));
 }
 
-// ---- Â§6-2: the trace builder --------------------------------------------------
+// ---- §6-2: the trace builder --------------------------------------------------
 FLEET_CASE(memproxy, mp_trace_builder) {
   fleet::http::Request req;
   req.method = "GET";
@@ -191,7 +191,7 @@ FLEET_CASE(memproxy, mp_trace_builder) {
   FLEET_CHECK(g.path != f.path);
 }
 
-// ---- Â§6-3: the op builder + ring-row verb mem-<action> -----------------------
+// ---- §6-3: the op builder + ring-row verb mem-<action> -----------------------
 FLEET_CASE(memproxy, mp_op_builder_and_ring_verb) {
   const std::string body =
       R"JSON({"claim_id":"c-0d1e2f3a4b","action":"disable","reason":"parked for review"})JSON";
@@ -199,7 +199,7 @@ FLEET_CASE(memproxy, mp_op_builder_and_ring_verb) {
   FLEET_CHECK(ok.outcome.ok());
   FLEET_CHECK_EQ(ok.req.method, std::string("POST"));
   FLEET_CHECK_EQ(ok.req.path, std::string("/api/lifecycle"));
-  FLEET_CHECK_EQ(ok.req.body, body);  // verbatim â€” the proxy rewrites nothing
+  FLEET_CHECK_EQ(ok.req.body, body);  // verbatim — the proxy rewrites nothing
   FLEET_CHECK_EQ(ok.verb, std::string("mem-disable"));
 
   // The five-set's words map to the five verbs, one word each (the ring
@@ -226,10 +226,10 @@ FLEET_CASE(memproxy, mp_op_builder_and_ring_verb) {
   FLEET_CHECK(!no3.outcome.hint.empty());  // honesty: every refusal ships a next step
 }
 
-// ---- Â§6-4: memoryd 401 maps to honest passthrough (no softer code) -----------
+// ---- §6-4: memoryd 401 maps to honest passthrough (no softer code) -----------
 FLEET_CASE(memproxy, mp_upstream_401_passthrough) {
   // The fake-upstream pattern (test_http_client.cpp:31-127): a one-shot peer
-  // answering the fixed 401 bytes â€” memoryd's own gate said no.
+  // answering the fixed 401 bytes — memoryd's own gate said no.
   const std::string denied = "{\"error\":\"denied\"}";
   RawFake fake("HTTP/1.1 401 Unauthorized\r\n"
                "Content-Length: " + std::to_string(denied.size()) + "\r\n\r\n" + denied);
@@ -243,20 +243,20 @@ FLEET_CASE(memproxy, mp_upstream_401_passthrough) {
   fleet::httpclient::ClientResponse resp;
   const fleet::Result r =
       fleet::memproxy::post(ep, f, resp, fleet::memproxy::bearer_header("any-token-bytes"));
-  FLEET_CHECK(r.ok());  // a completed exchange IS Ok â€” the STATUS is the caller's to read
+  FLEET_CHECK(r.ok());  // a completed exchange IS Ok — the STATUS is the caller's to read
   FLEET_CHECK_EQ(resp.status, 401);
 
   const fleet::memproxy::Decision d = fleet::memproxy::decide(r, resp);
   FLEET_CHECK(d.answered);
-  FLEET_CHECK_EQ(d.http_status, 401);  // verbatim â€” 401 stays 401, no softer code
+  FLEET_CHECK_EQ(d.http_status, 401);  // verbatim — 401 stays 401, no softer code
   FLEET_CHECK_EQ(d.passthrough_body, denied);
   FLEET_CHECK_EQ(d.row_status, std::string("fail"));
   FLEET_CHECK_EQ(d.row_code, std::string(fleet::to_string(fleet::Code::AuthFailed)));
 }
 
-// ---- Â§6-5: memoryd down/timeout -> honest quartet, no fake success -----------
+// ---- §6-5: memoryd down/timeout -> honest quartet, no fake success -----------
 FLEET_CASE(memproxy, mp_memoryd_down_honest) {
-  // Pure leg: the map itself â€” every transport class keeps its own word and the
+  // Pure leg: the map itself — every transport class keeps its own word and the
   // LANDED status_for heights (502/502/504), never softened, never Ok.
   const fleet::Result down = fleet::Result::fail(
       fleet::Code::HostUnreachable, "memoryd refused the connect at '127.0.0.1:9121'",
@@ -278,7 +278,7 @@ FLEET_CASE(memproxy, mp_memoryd_down_honest) {
   FLEET_CHECK_EQ(fleet::memproxy::decide(proto, {}).http_status, 502);
 
   // Live leg (the unbound-port pattern of test_http_client.cpp:219): NOTHING is
-  // listening at port 1 â€” the connect is REFUSED, which this module answers as
+  // listening at port 1 — the connect is REFUSED, which this module answers as
   // HostUnreachable (the sshx.cpp:207/224 peer-reach word), i.e. 502-shaped.
   fleet::memproxy::Endpoint ep = make_endpoint(1);
   ep.timeout_ms = kTimeoutMs;
@@ -298,7 +298,7 @@ FLEET_CASE(memproxy, mp_memoryd_down_honest) {
   FLEET_CHECK_EQ(d.row_code, std::string(fleet::to_string(fleet::Code::HostUnreachable)));
 }
 
-// ---- Â§6-6: token injection into the forwarded header, NEVER echoed back ------
+// ---- §6-6: token injection into the forwarded header, NEVER echoed back ------
 FLEET_CASE(memproxy, mp_bearer_injected_never_echoed) {
   // The bytes stand in for the real secret (glyph law: nothing here is ever a
   // real token); what is pinned is WHERE they go and where they never go.
@@ -328,7 +328,7 @@ FLEET_CASE(memproxy, mp_bearer_injected_never_echoed) {
   const std::string wire = fake.request_snapshot();
   FLEET_CHECK(wire.find("Authorization: Bearer " + token) != std::string::npos);
 
-  // Never echoed: no Result message from the hop carries the bytes â€” check the
+  // Never echoed: no Result message from the hop carries the bytes — check the
   // whole quartet of every outcome this leg can produce.
   const fleet::memproxy::Decision d = fleet::memproxy::decide(r, resp);
   for (const fleet::Result& t : {r, d.transport}) {
@@ -338,7 +338,7 @@ FLEET_CASE(memproxy, mp_bearer_injected_never_echoed) {
   }
 
   // A CRLF token file keeps the '\r' (core/auth.cpp:154-157 law: the comment at
-  // :154-156, the trim itself at :157) â€” that value is REFUSED
+  // :154-156, the trim itself at :157) — that value is REFUSED
   // before any socket, naming the header NAME only, never the value.
   std::vector<std::pair<std::string, std::string>> bad{{"Authorization", "Bearer x\ry"}};
   fleet::httpclient::ClientResponse resp2;
@@ -349,7 +349,7 @@ FLEET_CASE(memproxy, mp_bearer_injected_never_echoed) {
   FLEET_CHECK(bad_r.message.find("x\ry") == std::string::npos);
 }
 
-// ---- Â§6-7: body/size cap enforced BEFORE the forward (existing number) -------
+// ---- §6-7: body/size cap enforced BEFORE the forward (existing number) -------
 FLEET_CASE(memproxy, mp_body_cap_before_forward) {
   // The cap is the EXISTING number: 1 MiB (http.hpp:44 default max_body_bytes,
   // http_client's default). Over it: refusal before parsing, before any socket,
@@ -364,7 +364,7 @@ FLEET_CASE(memproxy, mp_body_cap_before_forward) {
   FLEET_CHECK(ob.req.method.empty());
 
   // At exactly the cap the size gate passes (the JSON gate below is a different
-  // refusal â€” proving the cap gate did not eat this body).
+  // refusal — proving the cap gate did not eat this body).
   std::string at(cap, 'x');
   fleet::memproxy::OpBuild at_ob = fleet::memproxy::op_request(at, cap);
   FLEET_CHECK(at_ob.outcome.message.find("over the 1048576 byte forward cap") == std::string::npos);
@@ -389,9 +389,9 @@ FLEET_CASE(memproxy, mp_body_cap_before_forward) {
   FLEET_CHECK(r.code == fleet::Code::BadArgs);  // an argument refusal, not a network outcome
 }
 
-// ---- Â§6-8: the status_for map is UNCHANGED for the proxy's codes -------------
+// ---- §6-8: the status_for map is UNCHANGED for the proxy's codes -------------
 // ops.cpp is NOT in this pack's file set; this case pins that the proxy rides
-// the LANDED map (ops.cpp:357-374) â€” no new Codes, no new mappings.
+// the LANDED map (ops.cpp:357-374) — no new Codes, no new mappings.
 FLEET_CASE(memproxy, mp_status_for_unchanged) {
   using fleet::ops::status_for;
   FLEET_CHECK_EQ(status_for(fleet::Code::Ok), 200);
@@ -409,11 +409,11 @@ FLEET_CASE(memproxy, mp_status_for_unchanged) {
 }
 
 // ===========================================================================
-// G17 â€” the ts family at the data edge. /api/board, /api/events and the board_get
+// G17 — the ts family at the data edge. /api/board, /api/events and the board_get
 // tool emit the store form: ISO-8601 UTC, second precision. The rules under test
 // are control's (the TU included at the top of this file), NOT a copy: this suite
 // is the only place those rules are reachable, since fleet-test cannot link a TU
-// that owns main(). Nothing here touches the collector's own "HH:MM:SS" rule â€”
+// that owns main(). Nothing here touches the collector's own "HH:MM:SS" rule —
 // what is pinned is that the WIDENED field agrees with it, so the page's shortening
 // is lossless against the clock the board was built on.
 // ===========================================================================
@@ -441,7 +441,7 @@ FLEET_CASE(memproxy, g17_ts_iso_exact_epoch) {
   FLEET_CHECK(g17_is_full_iso(iso));
   // The same field through the ANCHORING rule (a board stamp carries its own epoch):
   FLEET_CHECK_EQ(iso_ts("15:23:48", e), "2026-12-02T15:23:48Z");
-  // epoch 0 is the epoch's own moment, stated as such â€” never a blank and never a
+  // epoch 0 is the epoch's own moment, stated as such — never a blank and never a
   // guessed day:
   FLEET_CHECK_EQ(iso_utc(0), "1970-01-01T00:00:00Z");
 }
@@ -476,7 +476,7 @@ FLEET_CASE(memproxy, g17_ts_row_anchored_never_future) {
   // Same rule one second inside the anchor's own day: no day-shift is invented.
   FLEET_CHECK_EQ(iso_ts("00:00:01", just_after), "2026-12-03T00:00:01Z");
   // Ordering law: the field is never in the future of the snapshot it travelled with.
-  // (Lexicographic == chronological for THIS form â€” store.hpp:45 â€” and only here as
+  // (Lexicographic == chronological for THIS form — store.hpp:45 — and only here as
   // an assertion; seq stays the key the data orders by.)
   FLEET_CHECK(prev < iso_utc(just_after));
   // The whole ring against ONE anchor stays monotone in the row order it came in:
@@ -505,8 +505,8 @@ FLEET_CASE(memproxy, g17_ts_non_form_never_invented) {
   FLEET_CHECK_EQ(iso_ts("bad_json", anchor), "bad_json");
   FLEET_CHECK_EQ(iso_ts("12:34:5", anchor), "12:34:5");
   FLEET_CHECK(!g17_is_full_iso(iso_ts("--:--:--", anchor)));
-  // No snapshot published (epoch 0) still gets a date â€” from the collector's own
-  // clock, never from a guess â€” and it is the SAME clock the stamps came from.
+  // No snapshot published (epoch 0) still gets a date — from the collector's own
+  // clock, never from a guess — and it is the SAME clock the stamps came from.
   const std::string from_clock = iso_ts("15:23:48", 0);
   FLEET_CHECK(g17_is_full_iso(from_clock));
   FLEET_CHECK_EQ(from_clock.substr(11, 8), std::string("15:23:48"));

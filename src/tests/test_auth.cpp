@@ -1,4 +1,4 @@
-// Token-auth module tests â€” fleet::auth (core/auth.hpp). Linux/POSIX only, like the
+// Token-auth module tests — fleet::auth (core/auth.hpp). Linux/POSIX only, like the
 // module itself (stat/mode bits, mkstemp). Harness: FLEET_CASE / FLEET_CHECK /
 // FLEET_CHECK_EQ (test.hpp:35-58); picked up by the Makefile's TEST_SRCS wildcard
 // ($(wildcard src/tests/*.cpp)) with zero Makefile edits.
@@ -13,7 +13,7 @@
 // impersonate the right one. This mirrors the live drill matrix proven on-box in wave-4a.
 //
 // Request objects are built in PARSED shape: header names lowercase, query already split
-// from the path â€” exactly what parse_request hands a handler (http.hpp:20-30).
+// from the path — exactly what parse_request hands a handler (http.hpp:20-30).
 
 #include <sys/stat.h>  // chmod mode bits, fchmod
 #include "core/compat/win_posix.hpp"
@@ -52,7 +52,7 @@ struct TmpTokenFile {
 };
 
 // A parsed-shape request: origin-form path, raw query, optional lowercase-named
-// "authorization" header (http.hpp:26 â€” parse lowercases names).
+// "authorization" header (http.hpp:26 — parse lowercases names).
 fleet::http::Request make_req(const std::string& method, const std::string& path,
                               const std::string& raw_query = "",
                               const std::string& auth = "") {
@@ -213,13 +213,13 @@ FLEET_CASE(auth, needs_token_matrix) {
   FLEET_CHECK(fleet::auth::needs_token("/api/board/extra"));    // gated even if 404 later
   // ... and /mcp EXACTLY.
   FLEET_CHECK(fleet::auth::needs_token("/mcp"));
-  // Never gated â€” prefix and exactness pinned hard:
+  // Never gated — prefix and exactness pinned hard:
   FLEET_CHECK(!fleet::auth::needs_token("/"));                   // the page itself
   FLEET_CHECK(!fleet::auth::needs_token(""));
   FLEET_CHECK(!fleet::auth::needs_token("/api"));                // no trailing slash
   FLEET_CHECK(!fleet::auth::needs_token("/apiX"));               // prefix exactness
   // Prefix is matched at offset 0, so traversal-looking paths under /api/ STAY gated
-  // (normalizing paths is not the gate's job â€” it gates the string the wire carried).
+  // (normalizing paths is not the gate's job — it gates the string the wire carried).
   FLEET_CHECK(fleet::auth::needs_token("/api/board/../etc"));
   FLEET_CHECK(!fleet::auth::needs_token("/mcp/"));               // exact, not prefix
   FLEET_CHECK(!fleet::auth::needs_token("/mcpX"));
@@ -256,12 +256,12 @@ FLEET_CASE(auth, git_prefix_gated_bare_git_stays_exempt) {
 
 FLEET_CASE(auth, secret_equal_all_paths) {
   FLEET_CHECK(fleet::auth::secret_equal("sekret", "sekret"));
-  FLEET_CHECK(fleet::auth::secret_equal("", ""));  // true â€” callers gate empties first
+  FLEET_CHECK(fleet::auth::secret_equal("", ""));  // true — callers gate empties first
   // Length precheck:
   FLEET_CHECK(!fleet::auth::secret_equal("a", ""));
   FLEET_CHECK(!fleet::auth::secret_equal("", "a"));
   FLEET_CHECK(!fleet::auth::secret_equal("abc", "ab"));
-  // Same length, differing content â€” first, middle, and last byte:
+  // Same length, differing content — first, middle, and last byte:
   FLEET_CHECK(!fleet::auth::secret_equal("abc", "xbc"));
   FLEET_CHECK(!fleet::auth::secret_equal("abc", "axc"));
   FLEET_CHECK(!fleet::auth::secret_equal("abc", "abx"));
@@ -289,9 +289,9 @@ FLEET_CASE(auth, unauthorized_response_shape) {
 }
 
 // ---- pre_hook (the gate) ---------------------------------------------------------
-// Mirrors the live drill matrix proven on-box (wave-4a): uncredentialed API â†’ 401,
-// exact Bearer â†’ pass, wrong Bearer â†’ 401, query fallback good/bad, statics pass,
-// scheme case â†’ 401.
+// Mirrors the live drill matrix proven on-box (wave-4a): uncredentialed API → 401,
+// exact Bearer → pass, wrong Bearer → 401, query fallback good/bad, statics pass,
+// scheme case → 401.
 
 FLEET_CASE(auth, hook_rejects_uncredentialed_api) {
   const auto hook = fleet::auth::pre_hook("sekret");
@@ -328,13 +328,13 @@ FLEET_CASE(auth, hook_query_token_fallback) {
 FLEET_CASE(auth, hook_statics_exempt) {
   const auto hook = fleet::auth::pre_hook("sekret");
   // What the hook SEES for statics: nullopt (dispatch continues; httpsrv runs this hook
-  // before routes AND before the static fallback â€” http_server.cpp:348-365 â€” so "nullopt"
+  // before routes AND before the static fallback — http_server.cpp:348-365 — so "nullopt"
   // here is exactly what lets the page and app.js load).
   FLEET_CHECK(!hook(make_req("GET", "/")).has_value());
   FLEET_CHECK(!hook(make_req("GET", "/index.html")).has_value());
   FLEET_CHECK(!hook(make_req("GET", "/app.js")).has_value());
   FLEET_CHECK(!hook(make_req("GET", "/style.css")).has_value());
-  // Exempt means EXEMPT â€” even wrong credentials on an ungated path must not 401:
+  // Exempt means EXEMPT — even wrong credentials on an ungated path must not 401:
   FLEET_CHECK(!hook(make_req("GET", "/", "token=wrong")).has_value());
   FLEET_CHECK(!hook(make_req("GET", "/app.js", "", "Bearer nope")).has_value());
   FLEET_CHECK(!hook(make_req("GET", "/apiX")).has_value());  // ungated: 404 later, not 401
@@ -491,8 +491,8 @@ FLEET_CASE(auth, a_bare_api_prefix_and_a_neighbour_stay_ungated) {
 
 FLEET_CASE(auth, hook_empty_secret_gates_nothing) {
   // Belt honesty, moved with the lambda (control_server.cpp:650): an unset secret
-  // satisfies NOTHING â€” pre_hook("") must not authenticate AND must not gate. The
-  // install-side rule stays server-side: NO token â†’ NO hook installed at all.
+  // satisfies NOTHING — pre_hook("") must not authenticate AND must not gate. The
+  // install-side rule stays server-side: NO token → NO hook installed at all.
   const auto hook = fleet::auth::pre_hook("");
   FLEET_CHECK(!hook(make_req("GET", "/api/board")).has_value());
   FLEET_CHECK(!hook(make_req("GET", "/api/board", "token=")).has_value());
