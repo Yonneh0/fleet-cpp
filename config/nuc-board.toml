@@ -57,8 +57,44 @@ gpu = true
 # ─── 10.255.0.4 ─ UM780: the only other box this box can actually reach over ssh, measured:
 #     `ssh -o BatchMode=yes -o IdentityFile=/home/yonneh/.ssh/id_ai yonneh@10.255.0.4 hostname`
 #     exits 0 and answers `um780`. The key it uses is the one listed here on this box:
-#     /home/yonneh/.ssh/id_ai (-rw------- , 387 bytes). Its serve answered too:
-#     `curl -s -m 3 http://10.255.0.4:8080/metrics` → HTTP 200. So this row carries both roads.
+#     /home/yonneh/.ssh/id_ai (-rw------- , 387 bytes). Its :8080 answered too:
+#     `curl -s -m 3 http://10.255.0.4:8080/metrics` → HTTP 200 — and that is where the 2026-12-03
+#     measurement stopped, which is why this row used to carry a serve and no longer does.
+#
+#     NO SERVE ROW HERE, AND THAT IS THE MEASUREMENT (D-7, scrape1, re-measured 2026-12-05 from
+#     this box with the ONE sanctioned UM780 touch, a single GET to the serve's own endpoint):
+#       HTTP/1.1 200 OK / Server: llama.cpp
+#       Content-Type: text/plain; version=0.0.4      ← NOT application/json
+#       body = `# HELP llamacpp:prompt_tokens_total …` (Prometheus text exposition, 2959 B,
+#       49 lines, sha256 882eed6fd3d9225c…, all 16 series `llamacpp:*`)
+#     So :8080 is a stock llama.cpp server. It answers, and it will NEVER carry the fleet serve
+#     schema, because it publishes none of the eight fields serve_row_from_body requires
+#     (engine.model, live.state, totals.requests, engine.context, engine.vram_free_mib,
+#     hardware.gpu_util, hardware.gpu_temp, hardware.gpu_power — collector.cpp:794-806) and
+#     carries no gpu/vram/model/context series at all. HTTP 200 was read as "its serve answered
+#     too"; the honest reading is "a llama.cpp metrics port answered". A 200 on a path is not a
+#     schema.
+#
+#     WHAT THAT COST THE BOARD BEFORE: every tick the scrape got that text, the gate refused it,
+#     and the failure lane emitted — the live ring census read 301 rows, of which 142 were
+#     `um780 serve fail bad_json` (~every 20 s = the kFailRepeatEvery=10 throttle on a 2 s tick)
+#     plus 19 `serve fail TIMEOUT`: 161 of 301 rows, 53 % of the ring, describing a serve that
+#     was never a fleet serve.
+#
+#     WHY REMOVAL AND NOT A TOLERANT PARSER: the strict gate is the contract (a serve row is
+#     live/perf parity or it is absent — G15 honest absence), and there is nothing to tolerate
+#     into it: Prometheus counters map to none of the eight fields, so parsing them would mean
+#     inventing model names and GPU temperatures. That is arithmetic dressed as a measurement,
+#     the exact thing collector.cpp:886-889 already refuses for ctx_used. The parser's rejection
+#     of this body is CORRECT behavior and is pinned by a case in test_collector.cpp.
+#
+#     NOTHING ELSE IS LOST BY DROPPING IT: for a transport="ssh" host the ladder owns the state
+#     and the scrape never moves it (collector.cpp:1327-1333), and the synthetic serve GPU row is
+#     sshless-only (synthesize_serve_gpu returns at :909), so um780's gpus[] come from its probe
+#     either way. The row renders serves: [] — honest absence — instead of ok:false + eight nulls.
+#     To re-enable when a fleet-schema serve actually stands on that box, restore the two lines:
+#       serve.port = 8080
+#       serve.url = "http://10.255.0.4:8080"
 [[hosts]]
 id = "um780"
 name = "UM780"
@@ -69,8 +105,6 @@ user = "yonneh"
 key = "/home/yonneh/.ssh/id_ai"
 transport = "ssh"
 gpu = true
-serve.port = 8080
-serve.url = "http://10.255.0.4:8080"
 
 # ─── 10.255.0.6 ─ R9: reachable in HTTP, not in ssh, from this box. Measured: the same probe
 #     against 10.255.0.6 exits 255 "Host key verification failed" (its host key is not in this
@@ -79,6 +113,14 @@ serve.url = "http://10.255.0.4:8080"
 #     would force: an exec there is refused in code before any session is opened. Do not "fix"
 #     this row to transport = "ssh" from here without first registering the host key; a row that
 #     claims ssh this box cannot do is the lie this file exists to prevent.
+#
+#     R9 IS THE CONTROL FOR THE UM780 ROW ABOVE (re-measured 2026-12-05, scrape1, same single-GET
+#     class): this 200 carries `Content-Type: application/json`, 15,721 B, and the fleet serve
+#     schema whole — engine/live/totals/hardware/hardware_static/history/conversation_cache, with
+#     all eight gate fields present (model qwen3.8-flash-next-unsloth-ud-iq4_xs-v31, requests
+#     5068, context 262144, gpu_util 100, gpu_temp 80, gpu_power 284.487). The board row renders
+#     ok:true. Same path, same port, same probe; one serve speaks fleet, the other speaks
+#     Prometheus. That is why the um780 entry was a config artifact and this one is not.
 [[hosts]]
 id = "r9"
 name = "R9"

@@ -611,6 +611,72 @@ FLEET_CASE(collector, strata_garbage_yields_nulls_not_crash) {
   FLEET_CHECK(!http_503.requests.has_value());
 }
 
+// 6b — D-7 CLOSED AS A CONFIG ARTIFACT, and this case is why the parser is innocent.
+//
+// Captured live 2026-12-05 from the endpoint config/nuc-board.toml used to declare as a serve
+// (10.255.0.4:8080/metrics, the ONE sanctioned UM780 touch: a single GET to the serve's own
+// endpoint, the same class collector.cpp:1380 makes). The board said `bad_json` every ~20 s and
+// filled 161 of 301 ring rows with it. The answer was HTTP 200, Server: llama.cpp,
+// Content-Type: text/plain; version=0.0.4, 2959 B, sha256 882eed6fd3d9225c…, all 16 series
+// `llamacpp:*`. Below is that body verbatim (excerpted, not rewritten): the leading HELP/TYPE
+// comment pairs are the whole first half, and the two labelled counters are its tail — kept
+// because `{position="0"}` is the shape most likely to tempt a "looks like JSON" heuristic.
+// Counters only; no credential can live in this shape, and none was present.
+const char* kMetricsPrometheusLlamaCpp = R"PROM(
+# HELP llamacpp:prompt_tokens_total Number of prompt tokens processed, excluding cached tokens
+# TYPE llamacpp:prompt_tokens_total counter
+llamacpp:prompt_tokens_total 4.21347e+06
+# HELP llamacpp:prompt_tokens_cached_total Number of prompt tokens reused from the cache
+# TYPE llamacpp:prompt_tokens_cached_total counter
+llamacpp:prompt_tokens_cached_total 9.02772e+07
+# HELP llamacpp:tokens_predicted_total Number of generation tokens processed
+# TYPE llamacpp:tokens_predicted_total counter
+llamacpp:tokens_predicted_total 2.3166e+06
+llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 860863
+llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="1"} 428926
+)PROM";
+
+FLEET_CASE(collector, llama_cpp_prometheus_feed_is_not_a_fleet_serve) {
+  fleet::config::ServeSpec sp;
+  sp.port = 8080;
+  sp.url = "http://10.255.0.4:8080";
+
+  // A completed 200 whose body is Prometheus text: refused, not tolerated. This refusal is the
+  // contract — a serve row is live/perf parity or it is absent (G15 honest absence), and this
+  // feed publishes NONE of the eight gate fields (engine.model, live.state, totals.requests,
+  // engine.context, engine.vram_free_mib, hardware.gpu_util, hardware.gpu_temp,
+  // hardware.gpu_power), so there is nothing to parse INTO them. Tolerating it would mean
+  // inventing a model name and a GPU temperature.
+  const col::ServeRow prom = col::serve_row_from_body(sp, true, 200, kMetricsPrometheusLlamaCpp);
+  FLEET_CHECK(!prom.ok);
+  FLEET_CHECK(prom.fail_detail.has_value());
+  if (prom.fail_detail) {
+    // The refusal is the JSON gate's own words (collector.cpp:785), i.e. "the answer is not the
+    // metrics JSON", not a transport complaint.
+    FLEET_CHECK(prom.fail_detail->find("metrics JSON invalid") != std::string::npos);
+  }
+  // Every figure stays an honest null — no zero, no derivation, no fake card.
+  FLEET_CHECK(!prom.model.has_value());
+  FLEET_CHECK(!prom.live_state.has_value());
+  FLEET_CHECK(!prom.requests.has_value());
+  FLEET_CHECK(!prom.ctx_size.has_value());
+  FLEET_CHECK(!prom.vram_free_mib.has_value());
+  FLEET_CHECK(!prom.gpu_util_pct.has_value());
+  FLEET_CHECK(!prom.gpu_temp_c.has_value());
+  FLEET_CHECK(!prom.gpu_power_w.has_value());
+  FLEET_CHECK(prom.recent.empty());
+  // Config facts survive the garbage, as always: port/url are never read back from the wire.
+  FLEET_CHECK_EQ(prom.port, 8080);
+  FLEET_CHECK_EQ(prom.url, "http://10.255.0.4:8080");
+
+  // THE CONTRAST THAT CLOSES IT: the same gate, the same port, the same path — a serve that DOES
+  // speak fleet JSON passes. So the gate is satisfiable and the strict parse is not the defect;
+  // the config entry naming a stock llama.cpp port as a fleet serve was.
+  const col::ServeRow fleet_serve = col::serve_row_from_body(sp, true, 200, kMetricsLine);
+  FLEET_CHECK(fleet_serve.ok);
+  FLEET_CHECK_EQ(fleet_serve.url, "http://10.255.0.4:8080");
+}
+
 // 7 — the POLICY TABLE: who may never be exec'd, and that the refusal names the rule.
 FLEET_CASE(collector, exec_policy_table) {
   fleet::config::HostCfg r9;
