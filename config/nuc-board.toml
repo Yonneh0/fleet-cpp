@@ -132,33 +132,67 @@ gpu = true
 serve.port = 8080
 serve.url = "http://10.255.0.6:8080"
 
-# ─── ops: the buttons this board may offer. One is included, and it is the destructive kind:
-#     ARM then CONFIRM in the UI, and `command` runs on `host` through the collector, which
-#     applies its own hardcoded refusals first — an op here is a request, never a permission
-#     (config/board.example.toml:74-:77). The unit name is what the command speaks; the binary
-#     this server runs is fleet-control, NOT control-server, so `pgrep control-server` finds
-#     nothing and lies.
+# ─── ops: the buttons this board may offer. NONE IS INCLUDED TODAY, and that is a measurement,
+#     not an omission: every op that used to be here targets a thing this box does not have (D-8,
+#     scrape1, re-measured 2026-12-05). The rules stay, because they are the reason for the
+#     removals. One is the destructive kind: ARM then CONFIRM in the UI, and `command` runs on
+#     `host` through the collector, which applies its own hardcoded refusals first — an op here
+#     is a request, never a permission (config/board.example.toml:74-:77). The unit name is what
+#     the command speaks; the binary this server runs is fleet-control, NOT control-server, so
+#     `pgrep control-server` finds nothing and lies.
 #
-#     Honest state, measured 2026-12-03: `ls -a .config/systemd/user` on this box is empty — no
-#     user unit is installed here today. So this op, run as-is, is answered by systemctl's own
-#     words, not by a card. Bring-up installs the publishable shape that IS in the tree
-#     (systemd/memoryd.service.example, listed at that path) to
-#     ~/.config/systemd/user/memoryd.service.
+#     WHY NO ROW IS LIVE: `state` in GET /api/op is NOT a capability. ops::descriptor hardcodes
+#     "live" for every entry in the allowlist (core/ops.cpp:324-329) — the only states the door
+#     can ever speak are "live" (config has an entry), "builtin" (rescan) and "stub" (the two
+#     P10 placeholders). An entry IS its own green light; nothing probes the target. So a row
+#     here claims "this button does the thing it names", and restart-memoryd could not (walls 1
+#     and 2), which is the same drift the commented `fold` row below already avoids by the same
+#     means. Honest absence (G15) is the correct state, and the door then answers 404 UNKNOWN_OP
+#     instead of promising a restart of the daemon that is serving the click.
 #
-#     The fold op from the other table is deliberately NOT carried here as a live row: this box's
-#     clone has no build/ (measured: `ls fleet-cpp/build` → "No such file or directory"), so a
-#     command naming /home/yonneh/fleet-cpp/build/memoryctl names a path that exists only after
-#     `make`. Copy it in only when that binary exists:
+#     restart-memoryd was refused TWICE over, and the second wall is the one build3 did not see:
+#     1. THE HOST IS NOT EXEC-ABLE. The op's `host = "nuc"`, and the nuc row above is
+#        transport = "none". request_exec consults exec_forbidden before anything else
+#        (collector.cpp:1627) and transport="none" is a hardcoded policy refusal
+#        (collector.cpp:658-661: "no ssh coords exist, so exec is impossible by construction")
+#        → CAPABILITY_UNAVAILABLE / 403. The command string never reaches any shell, so build3's
+#        "answers from systemctl, not the daemon" understates it: it never even gets to
+#        systemctl. (Code-derived: POST /api/op was not pressed — hard rule, and it is
+#        destructive-marked.)
+#     2. THE UNIT DOES NOT EXIST. Measured read-only on this box 2026-12-05:
+#        `systemctl --user status memoryd` → "Unit memoryd.service could not be found." rc=4
+#        `systemctl --user show memoryd -p LoadState -p ActiveState` → LoadState=not-found,
+#        ActiveState=inactive; `is-active` → inactive; `list-unit-files | grep -icE
+#        'memoryd|fleet'` → 0; `ls -a ~/.config/systemd/user/` → empty (dir exists, no units).
+#        The user manager DOES run here (XDG_RUNTIME_DIR=/run/user/1000, 48 unit files listed),
+#        so this is a missing unit, not a broken systemctl. Both live daemons are ppid=1
+#        setsid-launched (memoryd pid 289038, fleet-control pid 289351) — unmanaged by systemd,
+#        so a restart of an installed unit would not even be the process the board is talking to.
+#
+#     TO RESTORE restart-memoryd HONESTLY, do all three, then and only then uncomment:
+#       a. install the publishable shape that IS in the tree (systemd/memoryd.service.example,
+#          listed at that path) to ~/.config/systemd/user/memoryd.service — note that unit's
+#          ExecStart paths are placeholders (/srv/fleet-cpp) and the live daemon runs from
+#          ~/fleet-cpp-work/build2/lane, so the paths are a bring-up decision, not a copy;
+#       b. give this box a transport that can exec, or (better) drop the op idea and let memoryd
+#          own its lifecycle — see the report's design note on why a capability probe CANNOT fix
+#          a transport="none" host;
+#       c. prove it by clicking it, and only after a click can the word "live" be earned.
+# [[ops]]
+# name = "restart-memoryd"
+# host = "nuc"
+# command = "systemctl --user restart memoryd"
+# destructive = true
+#
+#     The fold op from the other table stays out for its own reason, unchanged and still true:
+#     this box's clone has no build/ (measured: `ls fleet-cpp/build` → "No such file or
+#     directory"), so a command naming /home/yonneh/fleet-cpp/build/memoryctl names a path that
+#     exists only after `make`. Copy it in only when that binary exists:
 #       [[ops]]
 #       name = "fold"
 #       host = "nuc"
 #       command = "/home/yonneh/fleet-cpp/build/memoryctl fold --check /home/yonneh/memory"
 #       destructive = false
-[[ops]]
-name = "restart-memoryd"
-host = "nuc"
-command = "systemctl --user restart memoryd"
-destructive = true
 
 [meta]
 # TO BE CREATED — this config was written before the secret exists. Measured today: /home/yonneh/.fleet
