@@ -1,0 +1,9 @@
+{
+  "name": "@local/memory-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fleet memory MCP (fleet-cpp memoryd) for DSH: registers memoryd's streamable-http MCP endpoint so the model gets mcp__memory__* tools (memory_write, recall, context, browse). memoryd listens on 127.0.0.1:9121; the bearer token is read from the FLEET_MEMORY_TOKEN environment variable of the Host so it never sits in raw config.",
+  "type": "module",
+  "files": ["cordis.patch.yml"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

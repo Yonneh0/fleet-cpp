@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fleet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand"><span class="mark"></span><span class="ttl">fleet</span></div>
+  <a class="brandlink" href="imagegen.html">studio</a>
+  <a class="brandlink" href="project.html">project</a>
+  <div class="pill" id="pill"><span class="dot unk"></span><span class="pt">Connecting</span></div>
+  <div class="spacer"></div>
+  <div class="clk" id="clock">--:--:--</div>
+</header>
+<main>
+  <section id="opsrow" class="card opsrow" hidden></section>
+  <section id="hosts" class="hosts"></section>
+  <section id="storecard" class="card storecard">
+    <div class="strow">
+      <span class="stl">Claims</span>
+      <span class="dot unk" id="storedot"></span>
+      <span class="stt" id="storestate">--</span>
+      <button type="button" class="opbtn" id="storerefresh">Refresh</button>
+    </div>
+    <div id="storebody"></div>
+    <div id="storetrace" class="lctrace" hidden></div>
+  </section>
+  <section class="card events">
+    <div class="evt"><span class="evtl">Events</span></div>
+    <table class="evtab">
+      <colgroup>
+        <col class="c-time"><col class="c-stat"><col class="c-host"><col class="c-verb"><col class="c-dur">
+      </colgroup>
+      <thead>
+        <tr><th>Time UTC</th><th>Status</th><th>Host</th><th>Verb</th><th class="rt">Duration</th></tr>
+      </thead>
+      <tbody id="evbody"></tbody>
+    </table>
+  </section>
+</main>
+<script>window.FLEET_AUTH_PROBE = '/api/board';</script>
+<script src="auth.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

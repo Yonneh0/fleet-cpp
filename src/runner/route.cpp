@@ -1,0 +1,212 @@
+// p4gold2 ck-3a - runner llama side: chat templates via common_chat machinery
+// ONLY (lead ruling: GGUF template is ground truth; wrapChat hand-assembly is
+// dead and was never re-authored). NEVER a fleet-test input (links llama).
+// G16 law: marker-shaped stop bytes are CONSTRUCTED from hex, never spelled,
+// and nothing in the stop list ever reads fuel/prompt bytes.
+#include "runner/engine.hpp"
+#include "runner/window.hpp"
+
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+// Measured at the pinned commit: llama_batch_get_one/llama_decode are
+// DEPRECATED (llama_process/llama_batch_ext era) but remain the proven surface
+// the shipped tools drive. The runner stays on the proven API; the notice is
+// suppressed HERE ONLY (our TU), never repo-wide.
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+
+namespace fleet {
+namespace runner {
+
+namespace {
+// Hex-built marker bytes (spec 4:5 - assembled from bytes exactly as the
+// scrub.hpp transcript-hygiene law requires).
+std::string mk(std::initializer_list<int> bs) {
+    std::string s;
+    for (const int b : bs) s.push_back(static_cast<char>(b));
+    return s;
+}
+std::string kImStart() {
+    return mk({0x3C, 0x7C, 0x69, 0x6D, 0x5F, 0x73, 0x74, 0x61, 0x72, 0x74, 0x7C, 0x3E});
+}
+std::string kImEnd() {
+    return mk({0x3C, 0x7C, 0x69, 0x6D, 0x5F, 0x65, 0x6E, 0x64, 0x7C, 0x3E});
+}
+std::string kImSep() {
+    return mk({0x3C, 0x7C, 0x69, 0x6D, 0x5F, 0x73, 0x65, 0x70, 0x7C, 0x3E});
+}
+std::string kThinkOpen() {
+    return mk({0x3C, 0x74, 0x68, 0x69, 0x6E, 0x6B, 0x3E});
+}
+std::string kThinkClose() {
+    return mk({0x3C, 0x2F, 0x74, 0x68, 0x69, 0x6E, 0x6B, 0x3E});
+}
+
+common_chat_templates_inputs makeInputs(const std::string& body) {
+    common_chat_templates_inputs in;
+    common_chat_msg msg;
+    msg.role = "user";
+    msg.content = body;
+    in.messages.push_back(std::move(msg));
+    in.add_generation_prompt = true;
+    in.use_jinja = true;
+    in.enable_thinking = false;  // extraction route never thinks; template
+                                 // support measured separately (probe/flag),
+                                 // and the disabled form is what the model
+                                 // was trained on (bank finding: empty think
+                                 // block before answering).
+    return in;
+}
+}  // namespace
+
+bool Engine::load(const std::string& path, int ngl, std::uint32_t nctx, std::string& err) {
+    llama_model_params mp = llama_model_default_params();
+    mp.n_gpu_layers = ngl;
+    model_ = llama_model_load_from_file(path.c_str(), mp);
+    if (model_ == nullptr) {
+        err = "model load failed";
+        return false;
+    }
+    llama_context_params cp = llama_context_default_params();
+    cp.n_ctx = nctx;
+    ctx_ = llama_init_from_model(model_, cp);
+    if (ctx_ == nullptr) {
+        err = "context init failed";
+        return false;
+    }
+    vocab_ = llama_model_get_vocab(model_);
+    if (vocab_ == nullptr) {
+        err = "vocab missing";
+        return false;
+    }
+    tmpls_ = common_chat_templates_init(model_, std::string(), std::string(), std::string());
+    if (!tmpls_) {
+        err = "template init failed";
+        return false;
+    }
+    supports_thinking_ = common_chat_templates_support_enable_thinking(tmpls_.get());
+    // G16 vocab-marker pre-pass vocabulary: hex-built chatml/think forms plus
+    // the model's own BOS piece (constructed from its token, never spelled).
+    markers_ = {kImStart(), kImEnd(), kImSep(), kThinkOpen(), kThinkClose()};
+    const llama_token bos = llama_vocab_bos(vocab_);
+    if (bos >= 0) {
+        char buf[128];
+        const int32_t n = llama_token_to_piece(vocab_, bos, buf, sizeof(buf), 0, true);
+        if (n > 0) markers_.emplace_back(buf, static_cast<std::size_t>(n));
+    }
+    return true;
+}
+
+bool Engine::vocabAddsBos() const {
+    return llama_vocab_get_add_bos(vocab_);
+}
+
+std::string Engine::templatedPrompt(const std::string& body, std::string& err) {
+    const common_chat_templates_inputs in = makeInputs(body);
+    common_chat_params p = common_chat_templates_apply(tmpls_.get(), in);
+    std::string prompt = p.prompt.str();
+    if (prompt.empty()) err = "template produced empty prompt";
+    return prompt;
+}
+
+int Engine::generate(const std::string& body, int max_tokens, const Deadline& dl,
+                     std::uint32_t seed, std::string& text, GenStats& st) {
+    common_chat_params p = common_chat_templates_apply(tmpls_.get(), makeInputs(body));
+    const std::string prompt = p.prompt.str();
+    if (prompt.empty()) return 2;
+    std::vector<llama_token> toks = common_tokenize(vocab_, prompt, true, true);
+    const std::uint32_t nctx = llama_n_ctx(ctx_);
+    if (toks.empty() ||
+        toks.size() + static_cast<std::size_t>(max_tokens) + 8 > nctx) {
+        return 2;
+    }
+
+    // Fixed non-fuel stop list: hex-built markers + template-declared stops.
+    std::vector<std::string> stops;
+    stops.push_back(kImEnd());
+    stops.push_back(kImSep());
+    for (const auto& s : p.additional_stops) stops.push_back(s);
+
+    llama_sampler_chain_params sp = llama_sampler_chain_default_params();
+    llama_sampler* smpl = llama_sampler_chain_init(sp);
+    llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.0f));  // determinism: greedy
+    llama_sampler_chain_add(smpl, llama_sampler_init_dist(seed));   // seed 1234 (law)
+
+    int rc = 0;
+    const std::size_t nb = llama_n_batch(ctx_);
+    std::size_t pos = 0;
+    while (pos < toks.size()) {  // prompt decode in n_batch slices
+        const int n = static_cast<int>(
+            (toks.size() - pos) < nb ? (toks.size() - pos) : nb);
+        llama_batch b = llama_batch_get_one(toks.data() + pos, n);
+        if (llama_decode(ctx_, b) != 0) {
+            rc = 1;
+            break;
+        }
+        pos += static_cast<std::size_t>(n);
+        if (dl.breached(nowMonoUs())) {
+            st.wall = true;
+            rc = 1;
+            break;
+        }
+    }
+
+    RepetitionWatchdog wd(8, 3);
+    if (rc == 0) {
+        for (int i = 0; i < max_tokens; ++i) {
+            const llama_token t = llama_sampler_sample(smpl, ctx_, -1);
+            llama_sampler_accept(smpl, t);
+            char buf[256];
+            const int32_t pn =
+                llama_token_to_piece(vocab_, t, buf, sizeof(buf), 0, true);
+            if (pn > 0) text.append(buf, static_cast<std::size_t>(pn));
+            ++st.tokens;
+            bool stop_hit = llama_vocab_is_eog(vocab_, t);
+            for (std::size_t j = 0; !stop_hit && j < stops.size(); ++j) {
+                if (pn > 0 && stops[j].size() == static_cast<std::size_t>(pn) &&
+                    std::string(buf, static_cast<std::size_t>(pn)) == stops[j]) {
+                    stop_hit = true;
+                }
+            }
+            if (!stop_hit &&
+                (text.find(kImEnd()) != std::string::npos ||
+                 text.find(kImSep()) != std::string::npos)) {
+                stop_hit = true;
+            }
+            if (stop_hit) {
+                st.stop = true;
+                break;
+            }
+            wd.feed(static_cast<std::int32_t>(t));
+            if (wd.tripped()) {
+                st.watchdog = true;
+                rc = 3;
+                break;
+            }
+            llama_token one = t;
+            llama_batch b1 = llama_batch_get_one(&one, 1);
+            if (llama_decode(ctx_, b1) != 0) {
+                rc = 1;
+                break;
+            }
+            if (dl.breached(nowMonoUs())) {
+                st.wall = true;
+                rc = 1;
+                break;
+            }
+        }
+    }
+    llama_sampler_free(smpl);
+    return rc;
+}
+
+}  // namespace runner
+}  // namespace fleet
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif

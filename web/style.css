@@ -1,0 +1,873 @@
+/* fleet board */
+
+:root {
+  --bg: #0a0c0f;
+  --top: #101318;
+  --panel: #14171c;
+  --line: #23272e;
+  --line2: #1b1f24;
+  --tx: #e8eaed;
+  --tx2: #c8ccd2;
+  --dim: #8b9199;
+  --dim2: #5b626b;
+  --cyan: #2dd4d6;
+  --green: #41d184;
+  --amber: #e8b33c;
+  --red: #e46060;
+  --gray: #7d838c;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body { overflow-x: hidden; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font: 14px/1.35 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* top bar */
+
+#top {
+  display: flex;
+  align-items: center;
+  height: 46px;
+  padding: 0 16px;
+  background: var(--top);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.brand { display: flex; align-items: center; gap: 9px; flex: none; }
+.mark { width: 11px; height: 11px; border-radius: 2px; background: var(--cyan); }
+.ttl { font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 60px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.pt {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.spacer { flex: 1; }
+
+.clk {
+  font-family: var(--mono);
+  font-size: 14px;
+  letter-spacing: .05em;
+  color: var(--tx);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+.dot.ok   { background: var(--green); }
+.dot.bad  { background: var(--red); }
+.dot.warn { background: var(--amber); }
+.dot.unk  { background: var(--gray); }
+
+/* layout */
+
+main { padding: 14px 16px 26px; }
+
+.hosts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+  gap: 12px;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+/* host card */
+
+.host { padding: 12px 14px 13px; min-width: 0; }
+.host.stale { opacity: .55; }
+
+.hh { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nm { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.rl {
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ag {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim);
+}
+.stw {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.stw.k-ok   { color: var(--green); }
+.stw.k-bad  { color: var(--red); }
+.stw.k-warn { color: var(--amber); }
+.stw.k-unk  { color: var(--dim); }
+
+.mt {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px 12px;
+  margin-top: 10px;
+}
+
+.cell { display: flex; flex-direction: column; min-width: 0; }
+
+.lb {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vl {
+  margin-top: 2px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vl em { font-style: normal; font-size: 10px; font-weight: 500; color: var(--dim); margin-left: 4px; }
+.vl.tnull { color: #4d545d; }
+.vl.t-cyan  { color: var(--cyan); }
+.vl.t-green { color: var(--green); }
+.vl.t-amber { color: var(--amber); }
+.vl.t-red   { color: var(--red); }
+.vl.t-gray  { color: var(--gray); }
+
+.sb {
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--dim2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar {
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: #22262c;
+  overflow: hidden;
+}
+.bar i { display: block; height: 100%; border-radius: 2px; }
+
+.spk { margin-top: 5px; }
+.spk svg { display: block; width: 100%; height: 18px; }
+
+.tks {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 8px;
+  color: var(--dim2);
+  line-height: 1.4;
+}
+
+/* gpu / serve sub-blocks */
+
+.sub {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  padding-top: 9px;
+  border-top: 1px dashed #1f242a;
+  min-width: 0;
+}
+
+.sh {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim);
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* P13-B monitor parity blocks — same dark language, mono numerals, labels <=3 words, no prose. */
+
+.srvspk { margin-top: 8px; }
+
+/* percentile stats */
+.perf {
+  margin-top: 8px;
+  border-top: 1px solid var(--line2);
+  padding-top: 6px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.ph, .pc {
+  display: grid;
+  grid-template-columns: 1.4fr repeat(3, 1fr);
+  gap: 4px 8px;
+  align-items: baseline;
+  padding: 1px 0;
+}
+.ph {
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line2);
+  padding-bottom: 3px;
+}
+.pl { font-size: 9px; color: var(--dim); letter-spacing: .05em; }
+.pc .pv { font-size: 12px; color: var(--cyan); text-align: right; white-space: nowrap; }
+.pc .pl { color: var(--tx2); }
+
+/* recent requests table */
+.reqtbl { margin-top: 9px; border-top: 1px dashed #1f242a; padding-top: 6px; overflow: hidden; }
+.rt2 { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.rt2 th {
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  text-align: left;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--line2);
+}
+.rt2 td {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--tx2);
+  padding: 3px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--line2);
+}
+.rt2 th.rt, .rt2 td.rt { text-align: right; }
+.rt2 td.t { color: var(--dim); }
+.rt2 td.v-green { color: var(--green); }
+.rt2 td.v-amber { color: var(--amber); }
+.rt2 td.v-gray { color: var(--dim); }
+.rt2 .tnull { color: #4d545d; }
+
+/* model cards (modelsBlock): the same mono table as the request rows, because a
+   model row is one more fact about a serve, not a new visual language. .tag is
+   the in-use marker — the predecessor marked it with a heavier card border; on a
+   dense board a word is clearer than 1px, and only ONE row on a serve may wear
+   it, which is the server's law to enforce, not the page's. */
+.mdl th { white-space: nowrap; }
+.mdl .tag {
+  font-size: 9px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--green);
+  border: 1px solid #1d3a2c;
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-left: 3px;
+}
+
+/* conversation cache card reuses .grid/.cell; just separate it */
+.cache { margin-top: 9px; border-top: 1px dashed #1f242a; padding-top: 2px; }
+
+/* events */
+
+.events { margin-top: 14px; overflow: hidden; }
+.evt { padding: 11px 14px 4px; }
+.evtl { font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+
+.evtab {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.c-time { width: 11%; }
+.c-stat { width: 14%; }
+.c-host { width: 12%; }
+.c-verb { width: 43%; }
+.c-dur  { width: 20%; }
+
+.evtab th {
+  text-align: left;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--dim);
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+}
+.evtab th.rt { text-align: right; }
+
+.evtab td {
+  font-size: 12px;
+  color: var(--tx2);
+  padding: 5px 12px;
+  border-top: 1px solid var(--line2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.evtab td.t { font-family: var(--mono); color: var(--dim); }
+.evtab td.d { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+.evtab td .dot { margin-right: 7px; }
+
+.evtab td.s-ok   { color: var(--green); }
+.evtab td.s-bad  { color: var(--red); }
+.evtab td.s-warn { color: var(--amber); }
+.evtab td.s-unk  { color: var(--dim); }
+
+/* ops (P12/A1): buttons ARE the labels — no prose, dark pills, ARM turns red */
+
+.opsrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+}
+
+.host .ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px dashed #1f242a;
+}
+
+.opbtn {
+  padding: 6px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #101318;
+  color: var(--tx2);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.opbtn:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+.opbtn.armed { border-color: var(--red); color: var(--red); background: rgba(228, 96, 96, .08); }
+.opbtn:disabled { color: var(--dim2); border-color: var(--line2); background: transparent; cursor: default; }
+
+/* store lifecycle (P14-4): the claims card — the same dark pills and the same
+   mono table idiom, no new colour. The destructive mark is the red the ARM state
+   already wears; the reason field is a plain textarea (no editor, nothing
+   downloaded), revealed by the ARM and read by the CONFIRM. */
+
+.storecard { margin-top: 14px; overflow: hidden; }
+
+.strow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 6px;
+}
+
+.stl { font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+
+.stt {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.strow .opbtn { margin-left: auto; }
+
+.lctab { margin-top: 4px; }
+.lctab th.lcopsh { width: 26%; }
+.lctab td.lcops { white-space: normal; overflow: visible; text-overflow: clip; }
+.lctab td.v-red { color: var(--red); }
+.lcops .opbtn { margin: 0 5px 5px 0; padding: 4px 9px; }
+
+.opbtn.destructive { color: var(--red); border-color: #3a2626; }
+
+.lcreason {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  margin-top: 2px;
+  background: #101318;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--tx);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.lcreason[hidden] { display: none; }
+.lcreason:focus { border-color: var(--cyan); outline: none; }
+
+/* fleet auth (T0, OQ-A1): ONE unlock card for every fleet page — web/auth.js owns
+   its own DOM (body-first child, or window.FLEET_AUTH_MOUNT when a page provides
+   one), so the module assumes no board ids. Same dark card, same mono field idiom,
+   no new colour. Label + field + one button; the state word is a fact, never the
+   secret, and :empty keeps a silent card silent. */
+
+.authcard {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.authcard[hidden] { display: none; }
+.authlb {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .05em;
+  color: var(--dim);
+}
+.authcard input {
+  flex: 1;
+  min-width: 0;
+  background: #101318;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--tx);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 6px 8px;
+}
+.authcard input:focus { border-color: var(--cyan); outline: none; }
+.authstate:empty { display: none; }
+.authstate.auth { color: var(--amber); }
+.authstate.down { color: var(--red); }
+.authstate.nodoc { color: var(--amber); }
+
+/* trace panel (P14-4, T2): rides the .reqtbl idiom (dashed top rule + .sh header),
+   cells reuse .grid/.cell/.lb/.vl, lineage rides .rt2. No new colour tokens; the
+   quote is evidence text in mono. */
+.lctrace { margin-top: 9px; border-top: 1px dashed #1f242a; padding-top: 6px; }
+.lctrace[hidden] { display: none; }
+.lctrace .sh { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.lctrace .sh .opbtn { margin-left: auto; padding: 4px 9px; }
+.lctrace .grid { margin-top: 4px; }
+.lcquote {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--tx2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+.lcrefs {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--tx2);
+  overflow-wrap: anywhere;
+}
+
+/* narrow fallback */
+
+@media (max-width: 900px) {
+  .hosts { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .pill { margin-left: 18px; }
+}
+
+/* imagegen */
+
+/* Appended block for web/imagegen.html only: the layout the recovered WebUI studio page
+   carries (aside/#left rail, #studio of .panel sections, .run-bar, .facts, .shot and
+   .ref-shot grids, the run relay, the .viewer frame) in this stylesheet's own idiom —
+   the same tokens, the same dark pills, no new colour. Existing rules above are untouched. */
+
+#left {
+  width: 30vw;
+  min-width: 320px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#studio {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.studio-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: start;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  color: var(--tx2);
+}
+
+.panel-title {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.panel-foot {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim2);
+}
+
+.drop-note { font-family: var(--mono); font-size: 10px; color: var(--dim2); }
+.gallery-note, .refs-note { font-family: var(--mono); font-size: 10px; color: var(--amber); }
+.status-line { font-family: var(--mono); font-size: 10px; color: var(--amber);  }
+
+#models-pane-list { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.model-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.model-card.model-chosen { border-color: var(--cyan); border-width: 2px; }
+.model-card.model-on { border-color: var(--green); }
+
+.model-card-head, .ref-shot-head { cursor: pointer; }
+
+.model-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--tx);
+  
+}
+
+.finger-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.finger {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #101318;
+  color: var(--tx2);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.finger:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+
+.row, .opt-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row label, .opt-row label {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.row textarea, .opt-row select, .opt-row input, .row select, .row input {
+  background: #101318;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--tx);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.row textarea { min-height: 54px; flex: 1; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.facts .fact { font-family: var(--mono); font-size: 10px; color: var(--tx2);  }
+.facts .fact-key { color: var(--dim); }
+.facts .fact.k-ok { color: var(--green); }
+.facts .fact.k-bad { color: var(--red); }
+.facts .fact.k-warn { color: var(--amber); }
+.facts .fact.k-unk { color: var(--dim); }
+
+.ref-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.strip-shot { border: 1px solid var(--cyan); border-radius: 4px; padding: 3px; }
+#ref-strip, .strip-shot img { max-width: 180px; }
+
+.run-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.run-bar > button {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #101318;
+  color: var(--tx2);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.run-bar > button:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+.run-bar > button:disabled { color: var(--dim2); border-color: var(--line2); background: transparent; cursor: default; }
+button.caution { border-color: var(--line2); color: var(--amber); }
+
+#jobs-pane-list { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.prog-row {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  cursor: pointer;
+}
+.prog-time, .prog-model, .prog-kind, .prog-stage, .prog-out, .prog-err, .prog-seq, .prog-pct {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--tx2);
+  
+}
+.prog-stage { color: var(--cyan); }
+.prog-err { color: var(--red); }
+.prog-state { font-weight: 700; }
+.prog-state.k-ok { color: var(--green); }
+.prog-state.k-bad { color: var(--red); }
+.prog-state.k-warn { color: var(--amber); }
+.prog-state.k-unk { color: var(--gray); }
+.prog-bar {
+  min-width: 60px;
+  height: 8px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: #101318;
+}
+
+#gallery, #refs { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.shot, .ref-shot {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  cursor: pointer;
+}
+.shot.sel, .ref-shot.on { border-color: var(--cyan); }
+.shot img, .ref-shot img { max-width: 220px; border-radius: 4px; }
+.shot-wait, .ref-wait { font-family: var(--mono); font-size: 9px; color: var(--dim); }
+.shot-meta { font-family: var(--mono); font-size: 9px; color: var(--dim);  }
+.shot-name { color: var(--tx2); }
+.shot-act {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #101318;
+  color: var(--tx2);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.shot-act:hover { border-color: var(--red); color: var(--red); }
+
+.gallery-controls, .gallery-bulk { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.gallery-controls button, .gallery-bulk button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #101318;
+  color: var(--tx2);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.gallery-controls button:hover, .gallery-bulk button:hover { border-color: var(--cyan); color: var(--cyan); }
+
+.viewer {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.viewer-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.viewer-cap { font-family: var(--mono); font-size: 10px; color: var(--tx2);  }
+.viewer-stage { overflow: hidden; border-radius: 4px; cursor: grab; min-height: 240px; }
+.viewer-stage img { display: block; }
+.viewer-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.viewer-bar button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #101318;
+  color: var(--tx2);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.viewer-bar button:hover { border-color: var(--cyan); color: var(--cyan); }
+
+@media (max-width: 1500px) {
+  .studio-top { flex-direction: column; }
+  #left { width: 100%; min-width: 0; }
+  main { flex-direction: column; }
+}
+
+@media (max-width: 900px) {
+  #left { padding: 8px; }
+  .shot, .ref-shot { max-width: 180px; }
+}
+
+.brandlink { color: var(--tx2); text-decoration: none; font: 12px var(--mono); } .brandlink:hover { color: var(--cyan); }
+
+/* project */
+
+/* Appended block for web/project.html only: the project cards, diff rows, the door-state
+   say-lines, and the plain diff text. It uses the tokens and the pill-button idiom already in
+   this file (var(--panel), var(--line), var(--mono), .finger, the k-ok/k-bad/k-warn/k-unk word
+   colours .prog-state already wears); it introduces no new colour. No rule above is touched. */
+
+#projects-pane-list { display: flex; flex-direction: column; gap: 8px; }
+
+.proj-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.proj-card.proj-chosen { border-color: var(--cyan); border-width: 2px; }
+.proj-card-head { cursor: pointer; }
+
+.proj-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--tx);
+}
+
+.proj-row {
+  border-top: 1px dashed #1f242a;
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.proj-row-head {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--tx);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* .door-say — one panel line stating in words what a door said, or that there is no door
+   to say it (projectsvc.hpp:116-118: a sentence reads as a known state). The design-4
+   A1(b) tag that used to cite here was retracted by the lead (R-03/R-04); the source
+   cite stands, the design-pack ruling does not. */
+.door-say {
+  font-family: var(--mono);
+  font-size: 10px;
+  margin-top: 6px;
+  color: var(--dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.door-say.k-ok { color: var(--green); }
+.door-say.k-bad { color: var(--red); }
+.door-say.k-warn { color: var(--amber); }
+.door-say.k-unk { color: var(--dim); }
+
+/* .page-say: what the page says about itself (locked, no auth module, no project picked).
+   Never quotes a door response; that is .door-say's reserved ground. The grep law, both
+   patterns: `class="door-say` AND `sayLine(`. A page-state literal riding in a door channel
+   is a defect, and a response quoted inside .page-say is a defect. Same typographic weight
+   as .door-say; amber, never the green/red of a door outcome, because this reports the
+   page's readiness, not a machine's answer. */
+.page-say {
+  font-family: var(--mono);
+  font-size: 10px;
+  margin-top: 6px;
+  color: var(--amber);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* pre.diff-out — unified diff text and file content: text, never a blob, never an editor
+   (projectsvc.hpp:30-39). The design-4 A3(a) tag that used to cite here was retracted by
+   the lead (R-16); the source cite stands, the design-pack ruling does not. */
+pre.diff-out {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--tx2);
+  background: #101318;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin: 6px 0 0;
+  overflow-x: auto;
+  white-space: pre;
+}

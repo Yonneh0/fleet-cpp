@@ -1,0 +1,57 @@
+# webd.toml — fleet-cpp fleet-webd config (the browser-facing daemon).
+#
+# RATIFIED PATHS (lead, 2026-12-04, design-5 OQ-C1 + OQ-C3):
+#   * port default 9122 — the third of the series: fleet-control 9120
+#     (control_server.cpp:96), memoryd 9121 (memoryd.cpp:79), fleet-webd 9122.
+#   * file location `config/webd.toml`, memoryd's `config/memoryd.toml` pattern:
+#     reached by argv `--config <path>` ONLY (zero-getenv law, memoryd.cpp:408-411).
+#     The compiled default `config/webd.toml` + a systemd WorkingDirectory at the repo
+#     root IS the ruled path; the static root below is cwd-relative for the same reason.
+#   * strict mode (a) absolute fail-closed (P3-OQ-12 law, memoryd_svc.cpp:181-204):
+#     ANY unknown key refuses startup, before a port is bound. A typo is loud.
+#
+# Known keys (all others refuse startup):
+#   registry      (string, REQUIRED) the project table — the one path
+#                 `fleet::projsvc::Store` is built from (projectsvc.hpp:170-172,
+#                 `Store::Paths{ registry }`). Shape when it exists:
+#                   {"projects":[{"id":"<id>","dir":"<abs path>","name":"<shown>"}]}
+#                 A MISSING file is not an error: it is the empty registry, stated as a
+#                 fact (projectsvc.cpp:553, "no file yet: the registry is empty"), which
+#                 is what design-4's empty-vs-broken law needs on a first boot.
+#                 Every read re-loads it (list_json at projectsvc.cpp:936-940), so a
+#                 row the operator adds by hand appears on the next page refresh with no
+#                 restart. There is NO door that registers a project — see that as a
+#                 named gap in the conformance matrix, not a hidden feature.
+#   static_dir    (string, optional, default "web") the web root for the server's GET
+#                 fallback (http_server.hpp:68-70; control's precedent
+#                 control_server.cpp:98 + :924). Relative paths resolve against the
+#                 process cwd — so, like control, run it from the repo root or name the
+#                 directory absolutely here.
+#   token_file    (string, optional) Bearer-token file. If present it MUST pass
+#                 fleet::auth::load_token: regular file, mode 0600 (no group/world
+#                 bits), <= 4096 bytes, non-empty after trimming trailing newlines.
+#                 Any refusal is fatal before the bind (fail-closed). Empty/absent =
+#                 unauthenticated mode, ANNOUNCED at startup, never assumed.
+#
+# STATE LIVES OUTSIDE THE REPO ON PURPOSE. The registry names real repositories and
+# changes when the operator registers one; keeping it inside the tree would dirty
+# `git status` on every registration, which is the condition every seat in this fleet
+# has to read clean. memoryd made the same choice for its queue
+# (/home/yonneh/.fleet/queue, config/memoryd.toml:41); this is that precedent.
+#
+# THE SCOPE OF THIS DAEMON, IN THE CONFIG TOO: the IMAGE doors are not registered.
+# `/api/image*` answers the server's unrouted 404 and imagegen.html renders
+# "the machine has not been given a door to answer here yet" (project.js:51) — the
+# studio's own name-the-missing-door law (projectsvc.hpp:112-118). The image half
+# joins when its Store AND Engine wiring are real, not before.
+
+registry   = "/home/yonneh/.fleet/projects.json"
+static_dir = "web"
+token_file = "/home/yonneh/.config/fleet/webd.token"
+
+# FIRST BOOT, STATED BECAUSE FAIL-CLOSED HAS A COST: the token_file path above does
+# not exist in a fresh checkout, and `load_token` refusing is the CORRECT behavior —
+# so before the first run either create it (`install -m 600 /dev/null …`, then put one
+# long random line in it) or comment the key out and accept the announced
+# unauthenticated mode on the loopback bind. webd does not silently degrade and it does
+# not invent a token: it either has one that passes the 0600 law or it says so loudly.

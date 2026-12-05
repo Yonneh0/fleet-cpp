@@ -1,0 +1,9 @@
+{
+  "name": "@local/control-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fleet control MCP (fleet-cpp control-server) for DSH: registers the board's streamable-http MCP endpoint so the model gets mcp__control__* tools (board_get, exec op). control-server listens on 127.0.0.1:9120 and requires a bearer token for /mcp; the token is read from the Host environment so it never sits in raw config.",
+  "type": "module",
+  "files": ["cordis.patch.yml"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

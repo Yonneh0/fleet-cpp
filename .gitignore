@@ -1,0 +1,48 @@
+# build outputs
+build/
+build-x1/
+*.o
+
+# Deployment state: real addresses, real usernames, and the path to the bearer token.
+# The .example files next to them are tracked; the live files are not.
+config/board.toml
+config/memoryd.toml
+
+# Vendored upstream trees that are reproduced by recipe — see third_party/VENDORED.md for the
+# exact revisions, fetch commands and licences. `third_party/zstd/` stays TRACKED on purpose:
+# the Makefile compiles it straight into fleet-test, so a clean clone must be able to build
+# without fetching anything.
+third_party/llama.cpp/
+third_party/libssh2/
+third_party/*.tar.gz
+
+# The working ledger. Authoritative, and it lives in this folder — but it quotes operator
+# rulings verbatim and names live machines, so it is not published.
+PLAN.md
+
+# fleet-test fixtures are created in the CWD (the repo root) by design; they are scratch,
+# and a fixture store that was git-init'ed makes a blind `git add -A` fatal. Ignored,
+# never committed. (Added after a fixture file slipped into a commit.)
+t_*/
+
+# probe and suite debris from live runs in this directory
+cs.txt
+cserr.txt
+suite-x1*.json
+suite-x1*.err
+ph.txt
+phe.txt
+s.log
+
+# Machine-specific ops records, not documentation: the units actually installed on the fleet's
+# boxes and the install report written against one of them (real addresses, real ssh identities,
+# the token file path, and commit pointers that do not resolve in this repository). The
+# publishable shape of a unit is systemd/*.service.example.
+systemd/memoryd.service
+systemd/control-server.service
+systemd/install.md
+
+# Run-log evidence from test lanes is NOT a deliverable (operator order 2026-12-04).
+evidence/
+*_evidence*/
+

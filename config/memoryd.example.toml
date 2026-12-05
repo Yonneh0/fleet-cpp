@@ -1,0 +1,37 @@
+# memoryd.example.toml — copy to config/memoryd.toml and edit.
+#
+#   cp config/memoryd.example.toml config/memoryd.toml
+#
+# Load order is argv then this file, and NOTHING ELSE: memoryd reads no environment
+# (zero-getenv law — every knob arrives via argv or `--config`). Strict mode: any key the
+# loader does not know refuses startup, so a typo is a loud stop, not a silently ignored line.
+#
+# The live file is deployment state (it names a secret path and a store root), so it is not
+# tracked here; this example is.
+
+# The store root: a git repo of claims, one file per claim, plus meta/schema.json.
+# memoryd refuses to start if it is absent — it does not create a store implicitly.
+# Point it at a repo you have initialised, or initialise one and let memoryctl write into it.
+store_root = "/srv/fleet/memory"
+
+# Replay queue for writes that could not commit. RULED to live OUTSIDE the store: queue
+# entries are raw fuel, not claims, and the store's filename lint must never see them.
+queue_dir = "/srv/fleet/.queue/"
+
+# Bearer token, one line, mode 0600. A group or world bit on this file refuses startup
+# (src/core/auth.cpp — fail-closed, measured). Omit the key entirely to run
+# UNAUTHENTICATED, which memoryd announces loudly at startup; do not do that on a bind
+# address anyone else can reach.
+token_file = "/srv/fleet/.secrets/memoryd.token"
+
+# Ingest/commit queue bound. A full queue is a QUEUE_FULL answer, never a dropped write.
+queue_max = 1024
+
+# Default byte budget for memory_context. Unit is BYTES, and truncation drops whole stamped
+# lines — a line is either in the block or out, never cut in half.
+context_budget_bytes = 2048
+
+# BM25 recall: default result count, and the hard cap a caller may ask for.
+# recall_max_k must be >= recall_default_k.
+recall_default_k = 10
+recall_max_k = 50
