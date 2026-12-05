@@ -24,8 +24,7 @@
  *   'nodoc' — 404/405/501: a LIVE server answering that it has NO such door.
  *             The name-the-missing-door law (projectsvc.hpp:112-118) in one word;
  *             the card says "no door here" (three words, G15). The door's own body
- *             words do NOT win: they are prose this page must not carry (G15), and
- *             design-4 A1(b), which they would ride in on, is retracted.
+ *             words do NOT win: they are prose this page must not carry (G15).
  *   'down'  — any other HTTP status, OR a thrown fetch. A transport failure never
  *             carries a status, so none is guessed: 'down' is the thrown-fetch word,
  *             never a status reading. (A 404 is NOT 'down': the machine is up.)

@@ -350,10 +350,10 @@
     return h;
   }
 
-  // Model cards for a serve — the predecessor's model-tracking surface (its card
-  // law at ols imagegen.html:20: each card names what a model holds RIGHT NOW,
-  // which one a run would draw with, and that selecting one reads no weights and
-  // asks for no memory), re-skinned to the fleet board's law. Fields are read
+  // Model cards for a serve — the predecessor's model-tracking surface, re-skinned to
+  // the fleet board's law: each card names what a model holds RIGHT NOW, which one a
+  // run would draw with, and that selecting one reads no weights and asks for no
+  // memory. Fields are read
   // from the board doc and never guessed: name, quant ("as shipped" when the run
   // takes the file's own form — the predecessor's word for native, kept because
   // it is the honest one), vram_mib, holds (in memory | on disk | not fetched),
@@ -750,8 +750,7 @@
   // the retry). A justification silently replaced by the default would land in the
   // durable record as source.quote (memoryd_svc.cpp:2430-2431, :2611) — that is the
   // lie this state exists to prevent. Not testable from this side (no JS harness in
-  // the suite — notes.md:236; G1 forbids adding one); the repro sequence is pinned
-  // in the lead's report instead.
+  // the suite — G1 forbids adding one).
   var lcReason = {};
   var LC_LABEL = {
     enable: 'Enable',
@@ -946,7 +945,7 @@
   }
 
   // The residual (lead-witnessed ~13:5xZ): in a throttled or frozen tab the
-  // per-arm setTimeout (:921-923) can go undelivered, and a dead arm would keep
+  // per-arm setTimeout (:987-991) can go undelivered, and a dead arm would keep
   // painting 'Confirm' — a control asserting a fact it does not hold. The board's
   // 2 s tick is a second, already-running expiry driver: sweepLc clears every arm
   // whose window has closed by the same DOM surgery disarmLc uses, so the visual
@@ -1210,7 +1209,7 @@
       if (!e || typeof e !== 'object') continue;
       ts = e.ts == null ? '' : String(e.ts);
       sq = num(e.seq);
-      // seq = collector-boot monotonic (PLAN.md §2 "control-server surface: A0 board"): dedupe on seq when present.
+      // seq = collector-boot monotonic: dedupe on seq when present.
       // DEFENSIVE FALLBACK: events without seq (server predates the rollout) keep the
       // legacy ts|host|verb key unchanged — same behavior, same limits, no guessing.
       k = sq === null
@@ -1326,7 +1325,7 @@
       });
   }
 
-  // 401 — the pinned reachability word 'auth' (PLAN.md §2 "control-server surface"): no new word,
+  // 401 — the pinned reachability word 'auth': no new word,
   // no prose, no alert, no redirect. Both poll paths keep their own schedules, so a
   // later good tick overwrites the word by itself (self-heal law).
   function authFail(err) {
@@ -1354,7 +1353,7 @@
   }
 
   function pollEvents() {
-    // Cursor: numeric max seq once any event carries seq (PLAN.md §2 "control-server surface: A0 board", after= compares seq
+    // Cursor: numeric max seq once any event carries seq (after= compares seq
     // numerically, so a midnight ts wrap cannot drop events).
     // DEFENSIVE FALLBACK: newestSeq stays null while events carry no seq, so the
     // request keeps the legacy after=<HH:MM:SS> cursor — behavior unchanged.
@@ -1369,7 +1368,7 @@
         // stranding the table: drop cursor + dedupe set + stale rows, then refetch fresh.
         // Strictly below, not <=: equality is a benign ring re-send, so <= would re-arm
         // this branch on every poll and loop. Server-side boot-epoch seeding is the
-        // primary defense (PLAN.md §2 "control-server surface: A0 board"); this covers clock jumps and manual resets.
+        // primary defense; this covers clock jumps and manual resets.
         if (cur !== null && cur > 0) {
           var hi = null, j, sq;
           for (j = 0; j < rows.length; j++) {

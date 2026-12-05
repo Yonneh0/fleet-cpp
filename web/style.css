@@ -521,12 +521,7 @@ main { padding: 14px 16px 26px; }
   .pill { margin-left: 18px; }
 }
 
-/* imagegen */
-
-/* Appended block for web/imagegen.html only: the layout the recovered WebUI studio page
-   carries (aside/#left rail, #studio of .panel sections, .run-bar, .facts, .shot and
-   .ref-shot grids, the run relay, the .viewer frame) in this stylesheet's own idiom —
-   the same tokens, the same dark pills, no new colour. Existing rules above are untouched. */
+/* studio */
 
 #left {
   width: 30vw;
@@ -785,12 +780,7 @@ button.caution { border-color: var(--line2); color: var(--amber); }
 
 .brandlink { color: var(--tx2); text-decoration: none; font: 12px var(--mono); } .brandlink:hover { color: var(--cyan); }
 
-/* project */
-
-/* Appended block for web/project.html only: the project cards, diff rows, the door-state
-   say-lines, and the plain diff text. It uses the tokens and the pill-button idiom already in
-   this file (var(--panel), var(--line), var(--mono), .finger, the k-ok/k-bad/k-warn/k-unk word
-   colours .prog-state already wears); it introduces no new colour. No rule above is touched. */
+/* studio */
 
 #projects-pane-list { display: flex; flex-direction: column; gap: 8px; }
 
@@ -825,9 +815,7 @@ button.caution { border-color: var(--line2); color: var(--amber); }
 }
 
 /* .door-say — one panel line stating in words what a door said, or that there is no door
-   to say it (projectsvc.hpp:116-118: a sentence reads as a known state). The design-4
-   A1(b) tag that used to cite here was retracted by the lead (R-03/R-04); the source
-   cite stands, the design-pack ruling does not. */
+   to say it (projectsvc.hpp:116-118: a sentence reads as a known state). */
 .door-say {
   font-family: var(--mono);
   font-size: 10px;
@@ -857,8 +845,7 @@ button.caution { border-color: var(--line2); color: var(--amber); }
 }
 
 /* pre.diff-out — unified diff text and file content: text, never a blob, never an editor
-   (projectsvc.hpp:30-39). The design-4 A3(a) tag that used to cite here was retracted by
-   the lead (R-16); the source cite stands, the design-pack ruling does not. */
+   (projectsvc.hpp:30-39). */
 pre.diff-out {
   font-family: var(--mono);
   font-size: 11px;
