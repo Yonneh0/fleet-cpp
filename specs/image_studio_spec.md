@@ -1,7 +1,7 @@
 # image_studio_spec.md — Image Studio
 
-The picture side of this machine: the models it knows, the weights it holds, the runs it
-makes, and every door a page or a program walks through to ask for any of it.
+The image side of this machine: the models it knows, the weights it holds, the runs it makes, and every door a page or a program walks through to ask for any of it. **What it is for is wider than making pictures** — operator ruling 2026-12-11: this surface exists to examine what image models can do and how they are built, which is why the weights held here are full-precision originals quantized at load (`src/engine/quant.hpp:3-5`): the subject is the architecture, not only the output.
+That direction is named, not owed. The operator's stated next steps are LoRA wiring and automated image-product pipelines; neither is built, no door claims either, and nothing is reserved for them until a ruling funds them — recorded here so their absence reads as not-yet-built rather than omitted.
 
 This file states the image module whole — its tables, its jobs, its files on disk, and its
 doors. The law shared by every module (transport, credential, rate gate, job law, cache
