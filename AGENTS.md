@@ -77,8 +77,9 @@ you write must be read in this session from the code or the live system. A past 
 planted hallucinated docs; that precedent is why this rule is first.
 
 R2 — Test-driven, always. For any behavior change: pin it with a `FLEET_CASE` first, run it,
-see it fail or pass for the reason you predicted, then land the change. Run the FULL suite on
-the NUC gate before declaring done and paste the real tail of its output. The suite JSON is
+see it fail or pass for the reason you predicted, then land the change. The full-suite proof
+before declaring a unit done is R5's Tier 2 — the tiered gate is the operative procedure
+(operator ruling 2026-12-11) — and the real tail of its output is pasted. The suite JSON is
 the authority — not an echoed `$?`, which pwsh interpolates inside double quotes. Web surfaces
 are verified with the browser MCP against what the live page renders, read from the DOM, not
 against your reading of the markup. No external image set is evidence: only a capture taken in
@@ -104,18 +105,20 @@ ascending in cost; never stack unverified edits:
   `clang++ -std=c++23 -Wall -Wextra -fsyntax-only -Isrc
   -Ithird_party/llama.cpp/ggml/src -Ithird_party/llama.cpp/ggml/include -Ithird_party/zstd/lib
   -DXXH_NAMESPACE=ZSTD_ -DXXH_INLINE_ALL -DZSTD_DISABLE_ASM <file.cpp>`. No link, no suite.
-- **Tier 1 — per iteration, NUC gate, seconds.** scp the changed files, then
-  `make -j8 all` and run ONLY the affected suite(s): `./build/fleet-test <filter>` (or
-  `make -j8 gate FILTER=<filter>`, the same thing with the build folded in). The filter is
-  `argv[1]`, matched as a SUBSTRING of `suite.name` (`src/core/test.cpp:69-71`,
-  `full.find(filter) != npos`); zero cases is never a pass, so a filter that matches nothing
-  fails loudly instead of passing silently. Worked example: `make -j8 gate FILTER=sessioncat`
-  builds and runs every registered case whose suite-or-name contains `sessioncat`.
-  Remote worktree edits go temp-file, md5-verify, then swap; never in-place sed.
+- **Tier 1 — per iteration, NUC gate, seconds.** There are no file transfers to the NUC, of
+  any kind (operator standing law): the route is lead commits on X1 → lead pushes → the NUC
+  runs `git pull --ff-only` → the NUC builds and gates; the NUC worktree changes only by
+  `git pull`, never by hand. On the NUC: `make -j8 all` and run ONLY the affected suite(s):
+  `./build/fleet-test <filter>` (or `make -j8 gate FILTER=<filter>`, the same thing with the
+  build folded in). The filter is `argv[1]`, matched as a SUBSTRING of `suite.name`
+  (`src/core/test.cpp:69-71`, `full.find(filter) != npos`); zero cases is never a pass, so a
+  filter that matches nothing fails loudly instead of passing silently. Worked example:
+  `make -j8 gate FILTER=sessioncat` builds and runs every registered case whose suite-or-name
+  contains `sessioncat`.
 - **Tier 2 — once per unit, at handoff only.** Full `make -j8 all && ./build/fleet-test`
   (`make -j8 gate-full`), exit code reported honestly with the case-count totals quoted from
-  the suite JSON. This satisfies R2's "run the FULL suite ... before declaring done" for the
-  unit. The lead's own pre-commit gate is the verdict; a Tier 2 run here is pre-validation,
+  the suite JSON. This is the full-suite proof R2 requires before a unit is declared done.
+  The lead's own pre-commit gate is the verdict; a Tier 2 run here is pre-validation,
   never the ruling.
 
 Never claim a gate that did not run (R9): "not run" is a complete sentence, and a tier's

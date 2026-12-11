@@ -172,7 +172,7 @@ the **last revision of quant support**, per operator ruling 2026-12-10:
 > it only downloads the highest quality weights; and generates the quants in place it's
 > self, as needed.
 
-Concretely, as the shipped code stands it (measured `aa0c07b`, `imagesvc.cpp:1225-1310`):
+Concretely, as the shipped code stands it (`imagesvc.cpp:1225-1310`):
 
 - **Downloads take the model's top-quality package.** A rung is never fetched as a
   separate file: earlier revisions that offered per-rung downloads (rung GGUFs from a
@@ -200,7 +200,7 @@ said on the card rather than hidden here. But the **mechanism for every form is 
 in-place one above**: pick the rung, the engine makes it from the best bytes on disk.
 
 **Shipped gap (matrix § E):** the download door itself (`POST /api/models/<id>/download`,
-§ 4.4) is not in the door table at `aa0c07b` — weights arrive by hand today; the fetch
+§ 4.4) is not in the door table — weights arrive by hand today; the fetch
 design below is the design of record for when it lands, under the last-revision law: it
 fetches top-quality files, and only those.
 

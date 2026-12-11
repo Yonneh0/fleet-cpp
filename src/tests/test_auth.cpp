@@ -458,7 +458,7 @@ FLEET_CASE(auth, every_route_the_two_routers_register_is_gated) {
       "/api/sessions",
       "/api/sessions/search",
       "/api/sessions/export",
-      // control_server's gated routes (control_server.cpp:692-753).
+      // control_server's gated routes (control_server.cpp:692-760).
       "/api/board",
       "/api/system",
       "/api/peers",

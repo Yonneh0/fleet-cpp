@@ -43,40 +43,50 @@ diff) — stdlib-only, specced through the forge docs and the matrix's git rows.
   the collector — is declared before the httpsrv::Server in control_server's main, and srv.stop()
   joins every HTTP worker before main's locals unwind; ~Server calls stop() as the belt. Reordering
   the declarations, or returning between srv.start() and the stop sequence, lets handlers reach
-  destroyed Stores. Witnesses: src/servers/control_server.cpp:621,680,689,885-893;
+  destroyed Stores. Witnesses: src/servers/control_server.cpp:621,680,689,892-900;
   src/core/http_server.cpp:109,236-260. Pinned by httpsrv/stop_joins_an_inflight_handler_before_returning.
 
 ## State of record (measured 2026-12-11)
-- **Suite census (measured at the batch-B11 tree: `93a8db4` + this unit's door-doctrine pin, pre-commit)**: **1063 `FLEET_CASE` definitions** — method
-  `git grep -c '^FLEET_CASE(' src/tests/`, line-start definitions only. Raw `git grep -o
-  'FLEET_CASE('` reads 1067 because 4 are comment mentions, not cases
-  (test_projectsvc_builds.cpp:11, test_projectsvc_issues.cpp:10, test_projectsvc_pulls.cpp:16,
-  test_projectsvc_tags.cpp:3). **7 are `win_*` probe cases behind `#ifdef _WIN32`**
-  (test_probe.cpp:496), so **1056 execute on Linux** (1063 − 7 = 1056). Case-chain: 1056 defs / 1049 executed at `a4ae381`; batch B6 added buildhygiene 2 at `e1b2ceb`
-  (1058 / 1051); batch B7 added webhygiene 2 at `034b9e3` (1060 / 1053); batch B8 added the `httpsrv`
-  shutdown canary `stop_joins_an_inflight_handler_before_returning` and a webhygiene
-  body-cap pin at its landing (1062 / 1055); batch B11 adds the webhygiene door-doctrine pin
-  `every_door_path_the_pages_call_resolves_against_the_server_route_tables` (1063 / 1056).
-  Gate anchor: the standing gate in the matrix measured **1056/1056 at the batch-B11 tree**
-  (lead-run Tier-2 of batch B11, `cases 1056, pass 1056, fail 0`, exit 0); B8's two cases (the
-  httpsrv shutdown canary and the webhygiene body-cap pin) and B11's door-doctrine pin are all
-  inside that total. Previous anchor: **1053 at `5308f27`** (batch B7), whose tree carried B8's
-  two cases ahead of the next recorded gate — that gate has landed, one batch early: batch B11
-  ran it before the batch-B9 ledger close the old anchor anticipated. Project doors: **55 rows /
-  49 paths (22 GET / 33 POST)**. Image door table: 29 rows. Voice: 11 exact table doors + 3 segment prefixes (the models prefix carries load+unload, hence 4 segment doors under action-counting) + the wav byte door. Configsvc: 5 rows / 3 paths (rows = `doors()` entries over distinct paths).
-- **Gate truth, stated honestly**: the matrix's Gates record is the ledger: the `1d20f97`-era
-  sequence ended **981/981**; the phases D..H tree re-gated on the NUC at `35ee2b7` as 1048/1049
-  and at `aa0c07b` as 1049/1049; the N1/N2 verdict records stand at 1060/1060 on the
-  `f48aea6`-era tree. The standing full-suite gate is now the matrix's Gates top row: **1056/1056,
-  `ok:true`, exit 0 — lead-run Tier-2 of batch B11 on the batch tree** (2026-12-11), closing the
-  chain **1063 defs − 7 `win_*` = 1056 executed**. The gate before it was `5308f27`: 1053/1053
-  (batch B7, on that batch's tree); before that `e1b2ceb`: 1051/1051 (batch B6); before that
-  `a4ae381`: 1049/1049 (batch B5) — the earlier "a full NUC make test at HEAD is owed" line was
-  retired when that run landed.
-- Deployed stack: fleet-control :9120 and memoryd :9121 on the NUC (`config/nuc-board.toml`);
-  board `degraded` with `transport=none` rows is the config-correct state (D-4).
-- The audio engine stands live on the NUC (qwen3-tts, load→speak→wav witnessed end to end
-  2026-12-10); the image engine stands in no tree — its doors answer the honest refusal by design.
+- **Suite census (measured this session on the working tree)**: **1067 `FLEET_CASE`
+  definitions** — line-start definitions only, counted per file over `src/tests/*.cpp`
+  (`git grep -c -E '^FLEET_CASE\('` summed). Raw mention counts read higher because comment
+  lines mention `FLEET_CASE` without defining a case. **7 are `win_*` probe cases behind
+  `#ifdef _WIN32`** (`src/tests/test_probe.cpp:496-630`), so **1060 execute on the Linux
+  gate** (1067 − 7 = 1060). The census is re-measured per tree, never recalled from a
+  document.
+- **Gate truth, stated honestly**: the matrix's Gates block is the ledger and moves with
+  its unit (R8). **No full-suite gate has measured this tree.** The two measured runs
+  closest to it, both lead-reproduced from the suite JSON: at `e42a414` with `make -j8 all`
+  alone — `cases 1059, pass 1050, fail 9, ok:false`, six of the nine being gate composition;
+  and at `e46576f` with the full target list (`make -j8 all memoryd control engine tts
+  memoryctl`) — `cases 1059, pass 1058, fail 1, ok:false`, the single failure citelint on an
+  untracked-file cite (`config/webd.toml` → `config/memoryd.toml`, gitignored at
+  `.gitignore:9`), repaired in this batch. That witness predates this batch's new webhygiene
+  case, so the next Tier 2 is expected at 1060 executing — **not run**, the builder measures
+  it. Any document claiming `ok:true` for a tree this session has run is wrong.
+- Door counts (measured against the door tables): project studio **55 rows / 49 paths
+  (22 GET / 33 POST)** (`src/servers/projectsvc.cpp:9817-9929`); image **29 rows** — 16
+  `/api/image/*` doors + 13 page-name aliases (`src/servers/imagesvc.cpp:815-847`);
+  voice **11 exact doors + 3 segment prefixes** (`src/servers/voicesvc.cpp:678-688`);
+  configsvc **5 rows / 3 paths** (`src/servers/configsvc.cpp:231-237`).
+- **Deployed state (measured 2026-12-11 22:10Z, lead):** the NUC carries a fresh clone at
+  `~/fleet-cpp` (HEAD `e46576f`, worktree clean, no stash) after the old checkout was deleted
+  to clear the previous lineage. **No fleet daemon is running.** The box rebooted at 21:06Z;
+  the pair that had been serving from deleted inodes is gone, `pgrep` finds neither
+  `fleet-control` nor `memoryd`, and `ss -ltnp` shows nothing on 9120/9121. The board is down
+  entirely, not merely down for content. Bringing it back means starting both daemons from the
+  current clone, and that is the operator's call — no lane and no lead starts, restarts or
+  signals them, and the systemd units stay inactive as they are. Live verification in the
+  meantime runs against a throwaway pair on non-production ports. `config/memoryd.toml` is
+  gitignored, so the deployed copy went with the old folder; `config/nuc-board.toml` and
+  `config/memoryd.example.toml` are tracked and present.
+- The audio engine stood live on the NUC (qwen3-tts, load→speak→wav witnessed end to end
+  2026-12-10 — a historical record: the engine stood at a NUC checkout path that the
+  deletion removed). The image engine library stands in-tree but partial
+  (`src/engine/engine.cpp`: handshake, container refusal, device enumeration, quant table
+  and load stand; `iea_generate` is not implemented yet and refuses honestly); it is an
+  opt-in build (`make engine`), absent from the default one, so the image doors answer the
+  honest "no engine standing" refusal until it stands.
 
 ## Docs map
 - `spec.md` — this anchor.

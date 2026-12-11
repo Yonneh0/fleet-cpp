@@ -48,9 +48,13 @@ refusal until an engine is installed. `specs/` holds the design docs — start a
 
 Requirements: a C++23 compiler (`g++` 13+ / clang 17+), `make`, libssh2, OpenSSL
 (`libssh2-dev`, `libssl-dev` on Debian-ish systems). The vendored zstd in
-`third_party/zstd/` is compiled in — a clean clone needs nothing else fetched to build.
-Linux is the primary platform; the Makefile is not verified on Windows, where builds have so
-far been done out-of-tree.
+`third_party/zstd/` is tracked and compiled in — but **a clean clone is not buildable
+as-is**: the suite links `build/libggml.a` (`Makefile:151`), and the ggml subtree is
+gitignored and must first be reproduced from its pin per `third_party/VENDORED.md:12-14`
+(measured on the NUC 2026-12-11: a fresh clone dies at `src/tools/safetensors2gguf.hpp:19`
+with `ggml.h: No such file or directory`). Run the VENDORED.md recipe, then `make`.
+Linux is the primary platform; the Makefile is not verified on Windows, where builds have
+so far been done out-of-tree.
 
 ```sh
 make            # fleet-test (all: fleet-test only) — every other binary has its own target below
@@ -95,9 +99,11 @@ different by design: published deployment state — tracked, every claim in it d
 
 ## Tokens
 
-memoryd gates exact `/mcp`; fleet-control gates every `/api/` path, every `/git/` path, and
-every `/voice/` path — one shared predicate, `needs_token` (`src/core/auth.cpp:201-210`);
-everything else — the static pages — is exempt.
+One shared predicate, `needs_token` (`src/core/auth.cpp:201-210`), gates the exact `/mcp`
+path plus the `/api/`, `/git/` and `/voice/` prefixes. memoryd serves `/mcp` and its
+`/api/*` doors — claims, trace, lifecycle, sessions (`src/servers/memoryd.cpp:307-312`)
+— through the same predicate; fleet-control adds the `/git/` and `/voice/` surfaces.
+Everything else — the static pages — is exempt.
 Token files must be **mode 0600**: a group or world bit makes the server refuse to start,
 which is a feature.
 
@@ -129,8 +135,8 @@ a `/` that 404s. `systemd/*.service.example` has the working shape, including th
 `@deepseek-ai/dsh-mcp-client` entry, `serverName` giving the tools their names
 (`mcp__memory__*`). Install per your harness's plugin flow, set the environment variable
 above, and reload the bundle. A `mcp-bundles/control/` patch once shipped beside it; that
-door (fleet-control's `/mcp`) was removed in N1 (2026-12-11) and the bundle retired with
-it — host control belongs to the control-mcp server outside this repo.
+door (fleet-control's `/mcp`) was removed from the tree (2026-12-11) and the bundle
+retired with it — host control belongs to the control-mcp server outside this repo.
 
 ## Vendored code
 
@@ -157,9 +163,14 @@ CUDA path and no stable-diffusion dependency.
 The register is [specs/conformance_matrix.md](specs/conformance_matrix.md) — every incomplete
 feature of every subsystem, one row each. The short version: the project studio's fetch/pull/push
 object and send roads, the ssh keys family, SSE, search, gc and the R-16 editor are the open
-forge items; the image engine stands in no tree by design (its doors answer the honest refusal);
-the audio studio ships on the wire (`/voice/api/*`, gate-covered) with its qwen3-TTS engine
-witnessed standing and speaking on the fleet's NUC; the OCR studio is a planned recovery item
-with no code; transcript encryption and the fleet CA are registered absent, and host control is
-not fleet-cpp's to register — it belongs to the control-mcp server (operator ruling 2026-12-11). Real-git interop on the smart-HTTP wire is witnessed by the suite
-(`src/tests/test_gitcore_interop.cpp`).
+forge items; the image engine library stands in-tree but partial (`src/engine/engine.cpp`:
+handshake, container refusal, device enumeration, quant table and load stand; `iea_generate`
+does not yet and refuses honestly) — it is an opt-in build (`make engine`), absent from the
+default one, so the image doors answer the honest "no engine standing" refusal until it
+stands; the audio studio ships on the wire (`/voice/api/*`, gate-covered) and its qwen3-TTS
+engine was witnessed standing and speaking on the fleet's NUC 2026-12-10 — a historical
+record: the NUC checkout it stood at was deleted 2026-12-11; the OCR studio is a planned
+recovery item with no code; transcript encryption and the fleet CA are registered absent,
+and host control is not fleet-cpp's to register — it belongs to the control-mcp server
+(operator ruling 2026-12-11). Real-git interop on the smart-HTTP wire is witnessed by the
+suite (`src/tests/test_gitcore_interop.cpp`).

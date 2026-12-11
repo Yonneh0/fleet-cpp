@@ -37,7 +37,8 @@
 # changes when the operator registers one; keeping it inside the tree would dirty
 # `git status` on every registration, which is the condition every seat in this fleet
 # has to read clean. memoryd made the same choice for its queue
-# (/home/yonneh/.fleet/queue, config/memoryd.toml:41); this is that precedent.
+# (/home/yonneh/.fleet/queue, config/memoryd.example.toml:17-19);
+# this is that precedent.
 #
 # THE SCOPE OF THIS DAEMON, IN THE CONFIG TOO: the IMAGE doors are not registered.
 # `/api/image*` answers the server's unrouted 404; studio pages: not yet shipped.

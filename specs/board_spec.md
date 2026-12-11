@@ -1,6 +1,11 @@
 # fleet-control — board spec
 
-Status: shipped; deployed on the NUC at :9120 and the single host of every studio's doors.
+Status: shipped; the single host of every studio's doors. **The NUC board is down**: the box
+rebooted 2026-12-11 21:06Z, the `fleet-control` and `memoryd` pair that had been serving from a
+deleted checkout is gone, `pgrep` finds neither daemon, and nothing listens on :9120/:9121
+(measured, lead, 22:10Z). The NUC carries a fresh clean clone at `~/fleet-cpp`, so recovery is a
+matter of starting the daemons from it — and that start is the operator's call, never a lane's.
+Live verification meanwhile runs against a throwaway pair on non-production ports.
 Implemented in `src/servers/control_server.cpp`, `src/servers/collector.*`, `src/core/ops.cpp`,
 `src/core/memory_proxy.cpp`, `src/servers/statussvc.cpp`, `src/servers/configsvc.cpp`.
 Gap register: [conformance_matrix.md §C](conformance_matrix.md).
@@ -16,21 +21,21 @@ registers no MCP server (memoryd owns the fleet's MCP door). It boots the studio
 - `/api/board` (:692) — whole board: hosts with cpu/mem/disk/net/gpus/serves, nulls paths,
   event tail, meta. `serves[]` carries perf percentiles (p50/p95/p99, `collector.cpp:536-552`)
   and a 60-sample history (`kHistoryCap`, `collector.hpp:84`).
-- `/api/system` (:718), `/api/peers` (:724), `/api/monitor` (:730), `/api/events` (:736) —
+- `/api/system` (:725), `/api/peers` (:731), `/api/monitor` (:737), `/api/events` (:743) —
   poll-based pages; no SSE today (matrix gap).
-- Memory hop, gated and proxied: `/api/memory/claims` (:747), `/api/memory/trace` (:750),
-  `/api/memory/op` (:753). Decisions are pure functions in `src/core/memory_proxy.cpp`; a
+- Memory hop, gated and proxied: `/api/memory/claims` (:754), `/api/memory/trace` (:757),
+  `/api/memory/op` (:760). Decisions are pure functions in `src/core/memory_proxy.cpp`; a
   downstream failure is reported as a downstream failure.
 - No MCP server: fleet-control registers none (removed in N1, 2026-12-11 — the door list
   above is the whole surface). The fleet's MCP door is memoryd's `/mcp` on :9121; see
   `memory_spec.md`.
-- Settings doors (`configsvc.cpp`, registered on every boot, `control_server.cpp:782`):
+- Settings doors (`configsvc.cpp`, registered on every boot, `control_server.cpp:792`):
   GET/POST `/api/config` over four `.env`-style rows (`FLEET_BIND`, `FLEET_PORT`,
   `FLEET_CONFIG`, `FLEET_TOKEN_FILE`) kept in `<studio root>/fleet.env` — paths and addresses
   only, never token bytes; GET `/api/service` answers the truth of a shell-started build, POST
   refuses every hand in words (`CAPABILITY_UNAVAILABLE`, pinned 403); GET `/api/webui/expand`
   states the pages are served from `web/` on disk.
-- Studio mounts: voicesvc doors (:762), plus the project and image tables and the
+- Studio mounts: voicesvc doors (:769), plus the project and image tables and the
   `/git/<slug>/` smart-HTTP transport.
 
 ## The collector and the probe
@@ -50,7 +55,7 @@ Done: board JSON, collector parity rows (percentiles, history), token card
 The lifecycle UI card is no longer claimed: its only host was `web/board.js`, an
 orphan no page ever loaded (deleted 2026-12-11, batch B1); the lifecycle doors
 remain server-side (memoryd `/api/lifecycle`, pinned).
-Partial: the memory hop awaits the live NUC re-gate. The destructive visual class
+Partial: the memory hop awaits the NUC re-clone and a live re-gate. The destructive visual class
 is retired: `style.css` never defined `.opbtn.destructive` or its sibling tokens
 (measured 2026-12-11 — the old `style.css:644` cite named a text-stroke rule), and
 its emitter went with the orphan.

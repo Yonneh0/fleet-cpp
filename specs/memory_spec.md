@@ -95,7 +95,8 @@ tier. Tiers (rev-5 ladder, unchanged):
 | T4 | golden — the record reruns bit-identical; the determinism anchors |
 
 Lifecycle ops, shipped and pinned: `assert`, `retire`, `demote`, `disable`, `enable`,
-`flag`, `unflag` (memoryd_svc.cpp dispatch :1192-1204; lifecycle tests
+`flag`, `unflag` (memoryd_svc.cpp event-op dispatch :799-831; the operator-applied
+`lifecycle_op` at :2586 rides the same sequence; lifecycle tests
 test_memoryd_lifecycle.cpp). Disable is **now, not after a fold** — a disabled claim is
 gone from `memory_recall` immediately and never folded; drop is refused while a claim is
 enabled (F1 ruling, rev-5 P14-1). Every op rides the same event sequence `memory_write`
