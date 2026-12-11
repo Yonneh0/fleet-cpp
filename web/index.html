@@ -169,7 +169,7 @@
           function (src) {
             var s = document.createElement("script");
             s.src = src;
-            // Panels read window.ols at evaluation time (common.js:2010 defines
+            // Panels read window.ols at evaluation time (common.js:2008 defines
             // `ui`; monitor.js:12, config.js:8 and network.js:11 all touch it the
             // moment they run), so the four must EXECUTE in this order. scripts
             // added by script default to async — unordered — so pin async=false:
