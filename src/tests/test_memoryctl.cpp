@@ -95,8 +95,23 @@ static void write_file(const std::string& path, const std::string& content) {
   fsx::path pp(path);
   std::error_code mkec;
   fsx::create_directories(pp.parent_path(), mkec);
+  // Hardened (B9b): a fixture that did not land fails the case here, at the
+  // write site. FLEET_CHECK throws fleet::AssertionFail and the runner
+  // (src/core/test.cpp:78) catches it and reports the case, so the harness's
+  // own mechanism works inside this plain helper and is used, not improvised.
+  // The counted-cases law above is untouched: this helper is not a loop, and
+  // these are failure paths, not census.
+  FLEET_CHECK(!mkec);
   std::ofstream f(path, std::ios::binary);
+  FLEET_CHECK(f.is_open());
   f << content;
+  f.close();
+  FLEET_CHECK(!f.fail()); // write or close failed
+  std::error_code szec;
+  const auto landed = fsx::file_size(pp, szec);
+  FLEET_CHECK(!szec);
+  const auto want = content.size();
+  FLEET_CHECK_EQ(landed, want);
 }
 
 static std::string str_replace_once(std::string s, const std::string& from, const std::string& to) {

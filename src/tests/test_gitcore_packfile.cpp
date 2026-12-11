@@ -256,6 +256,9 @@ FLEET_CASE(gitcore, gc_a_pack_written_here_stands_open_again)
     FLEET_CHECK_EQ(lookWords, std::string());
     FLEET_CHECK(found.kind == RecordKind::Blob);
     FLEET_CHECK_EQ(found.size, 6ull);
+    // Captured before the tree lookup below reuses `found`: the offset that belongs
+    // to hello, the object resolveOid proves next.
+    const std::uint64_t helloOffset = found.offset;
     FLEET_CHECK(file.lookup(treeId, found, lookWords));
     FLEET_CHECK(found.kind == RecordKind::Tree);
 
@@ -265,7 +268,12 @@ FLEET_CASE(gitcore, gc_a_pack_written_here_stands_open_again)
     FLEET_CHECK(file.resolveOid(helloId, raw, rawWords));
     FLEET_CHECK_EQ(rawWords, std::string());
     FLEET_CHECK_EQ(std::string(raw.begin(), raw.end()), helloRaw);
-    FLEET_CHECK(file.resolveAt(found.offset, raw, rawWords) || true);
+    // The same bytes by recorded offset: resolveAt is the address-shaped door onto
+    // the content resolveOid just proved — same words-free answer, same bytes.
+    const std::string resolved = std::string(raw.begin(), raw.end());
+    FLEET_CHECK(file.resolveAt(helloOffset, raw, rawWords));
+    FLEET_CHECK_EQ(rawWords, std::string());
+    FLEET_CHECK_EQ(std::string(raw.begin(), raw.end()), resolved);
 
     // The index reads back what it was written from — and says nothing while doing it.
     std::vector<IndexEntry> idxBack;
@@ -738,7 +746,11 @@ FLEET_CASE(gitcore, gc_a_delta_chain_past_the_walk_cap_is_refused_where_the_cap_
     // And the pack itself is sound — the refusal is the walk's, not the pair's: the same
     // bytes open, count, and resolve a link nearer the base.
     FLEET_CHECK(refuses.isOpen());
-    FLEET_CHECK(stands.resolveAt(offsets[offsets.size() - 2u], raw, words) || true);
+    // The 1023-link side of the boundary the case header promises: in the very pack that
+    // refused the thousand-and-fifth link, the link beneath it still resolves, words-free,
+    // so the refusal above is the cap and not a broken pair.
+    FLEET_CHECK(refuses.resolveAt(offsets[offsets.size() - 2u], raw, words));
+    FLEET_CHECK_EQ(words, std::string());
 }
 
 FLEET_CASE(gitcore, gc_readIdx_refuses_a_file_shorter_than_its_own_header)
