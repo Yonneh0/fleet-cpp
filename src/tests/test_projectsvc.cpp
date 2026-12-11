@@ -1082,7 +1082,7 @@ FLEET_CASE(projectsvc, a_bad_id_refuses_the_ask_roads_before_any_socket) {
 
 // ---------------------------------------------------------------------------
 // 21-24. fetch answers the advertisement; pull up-to-date and pull refusal;
-// push names its missing road.
+// push meets the gate in the gate's own words.
 // ---------------------------------------------------------------------------
 FLEET_CASE(projectsvc, fetch_answers_the_advertisement_and_moves_no_ref) {
   Harness h("adv");
@@ -1504,11 +1504,11 @@ FLEET_CASE(projectsvc, the_branch_door_refuses_a_new_branch_starting_from_one_th
               gc::RefStatus::Ok); // refused, not half-made
 }
 
-// ROW 6 (P1), with the pin list CORRECTED: the code is CapabilityUnavailable
-// (:1839), which is 403 on this wire — the push door's B-3 case pins 403 for the
-// same code (this file, push_names_the_missing_road_as_its_own_fact). The pin
-// list wrote 503; 503 would have been a red that mis-described the door. The tail
-// after the colon is H.words, so only the fixed prefix is pinned.
+// ROW 6 (P1), with the pin list CORRECTED: the code is CapabilityUnavailable,
+// which ops::status_for answers 403 on this wire (src/core/ops.cpp:15-16; the
+// map pinned at test_ops.cpp:105). The pin list wrote 503; 503 would have been
+// a red that mis-described the door. The tail after the colon is H.words, so
+// only the fixed prefix is pinned.
 FLEET_CASE(projectsvc, the_branch_door_cannot_create_on_an_unborn_head_and_says_what_is_absent) {
   Harness h("brcunborn");
   UnbornRepo repo("brcunborn-repo");

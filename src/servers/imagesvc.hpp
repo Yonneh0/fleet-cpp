@@ -107,7 +107,7 @@ namespace fleet::imgsvc {
 struct DoorSpec {
   const char* path;
   const char* method;
-  const char* purpose; // one line, for the door test's failure message
+  const char* purpose; // what the door answers in one line; no code reads it (measured)
 };
 const std::vector<DoorSpec>& doors();
 

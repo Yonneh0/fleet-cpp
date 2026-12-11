@@ -48,11 +48,12 @@
 // named-ref-mover touch a checked-out branch, offers no force, and the
 // fast-forward-and-merge road is the deferred live-remote work (dated note).
 //
-// THE PUSH DOOR. It answers, and names the missing road as its own fact:
-// gitcore carries the receive half of a pack INBOUND (gitcore/receive.cpp) and
-// the fetch direction posts upload-pack for FETCH only (gitcore/fetch.cpp
-// serviceUrl at :52-55); no send-pack road posts receive-pack bytes. The door
-// refuses rather than pretend a road exists.
+// THE PUSH DOOR (lead ruling 2026-12-10: the send-pack road landed). gitcore
+// carries the client half — the command section and the delta walk
+// (sendpack_wire.h) and the ask that posts them (sendpack_ask.h) — so the door
+// posts the branch HEAD stands on, under its own ref name, with no force, and
+// answers what the remote reported. The handler carries the ruling at remote_op's
+// push branch; the pin is the_push_door_posts_its_ask_and_reads_the_report.
 //
 // THE WALL the remote roads state is the measured one (audit §3 B1, eight
 // classes): https/TLS and other schemes (httpfetch.h:204-208, :211-215), any
@@ -9843,8 +9844,9 @@ const std::vector<DoorSpec>& doors() {
       {"/api/project/remote", "POST", false, "add/rename/remove a remote"},
       {"/api/project/fetch", "POST", true, "read a remote's advertisement (object road deferred)"},
       {"/api/project/pull", "POST", true,
-       "fetch + merge into the current branch (landing road deferred)"},
-      {"/api/project/push", "POST", true, "push one branch (send road missing)"},
+       "reads the advertisement, answers parity with both oids or refuses the move; no force"},
+      {"/api/project/push", "POST", true,
+       "push the branch HEAD stands on, no force; the remote's report is the answer"},
       // The registry lifecycle (phases D1a + D1d). adopt/delete/rename write the
       // table; new builds directory, first commit and entry in one ask (spec
       // §5.2, "create new").

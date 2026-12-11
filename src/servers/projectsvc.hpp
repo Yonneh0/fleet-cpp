@@ -107,7 +107,7 @@ namespace fleet::projsvc {
 //   GET  /api/project/remotes       the remotes of a project
 //   POST /api/project/remote        add/rename/remove a remote
 //   POST /api/project/fetch         fetch one remote
-//   POST /api/project/pull          fetch + merge into the current branch
+//   POST /api/project/pull          read the advertisement; answer parity or refuse the move
 //   POST /api/project/push          push one branch
 //
 // Only an ask past the boundary refuses, and its sentence shape is fixed: what was

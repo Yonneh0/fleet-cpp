@@ -370,8 +370,9 @@ FLEET_CASE(webhygiene, every_door_path_the_pages_call_resolves_against_the_serve
        "the panel's lastReading cache key; the same absent door and ruling",
        "retires with the panel's doors or its retirement"},
       {"web/app.js", 2721, "/api/models/",
-       "fragment of the download hand's POST /api/models/<id>/download; matrix E records "
-       "the door absent (X, not shipped at aa0c07b, door table imagesvc.cpp:815-847 measured)",
+       "fragment of the download hand's POST /api/models/<id>/download; matrix E "
+       "records the door absent (X, no download entry in the table "
+       "imagesvc.cpp:815-847, re-measured; disposition there is the operator's)",
        "retires when the door ships and matrix E turns it S"},
       {"web/monitor.js", 1639, "/api/jobs/reorder",
        "actDoor POST; the jobs handler knows the record, cancel and the events refusal "
@@ -818,8 +819,9 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
       const bool absent = served.count(to) == 0;
       const bool a_fails = !absent && doorrefs_fail(src_text, routes);
       const bool why = absent || a_fails;
-      std::fprintf(stderr, "webhygiene-pagelinks: %-4s %s:%zu -> %s (on %s)\n", why ? "DEAD" : "ok",
-                   s.from.c_str(), s.line, to.c_str(), name);
+      const char* mech = why ? (absent ? "absent" : "source-doors-fail") : "-";
+      std::fprintf(stderr, "webhygiene-pagelinks: %-4s %-16s %s:%zu -> %s (on %s)\n",
+                   why ? "DEAD" : "ok", mech, s.from.c_str(), s.line, to.c_str(), name);
       if (!why)
         continue;
       bool merged = false;
@@ -873,26 +875,14 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
     const char* why;
     const char* removal;
   };
-  // The third entry's disposition, verbatim from the re-brief and the matrix
+  // The entry's disposition, verbatim from the re-brief and the matrix
   // §D row "sessions.html reachable on the board host": the page is no longer
   // linked from any page on that host, it is reachable only by direct address,
   // and whether the board should refuse it outright is the operator's
-  // decision, not ours.
-  constexpr std::size_t kPageLinkExceptionCount = 3;
+  // decision, not ours. (F2 retired the two link entries — the anchors at
+  // sessions.html:446-447 became a non-link element — leaving this one.)
+  constexpr std::size_t kPageLinkExceptionCount = 1;
   static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
-      {"link", "web/sessions.html", 446, "/index.html", "fleet-control+sessionweb",
-       "sessions.html links index.html: dead on fleet-control because the page's own "
-       "five /api/sessions* doors are registered there nowhere (control_server registers "
-       "/api/board, /api/system, /api/peers, /api/monitor and the studio doors), and dead "
-       "on sessionweb because the tool's F0 allowlist serves only /sessions.html, so "
-       "index.html is absent from its served set",
-       "retires when F2 removes the link (ruled: F2 removes the two nav links at "
-       "sessions.html:446-447 and the ledger empties)"},
-      {"link", "web/sessions.html", 447, "/studio.html", "fleet-control+sessionweb",
-       "sessions.html links studio.html: the same two-host dead end — the page's own "
-       "doors fail on fleet-control, and the destination is absent from the tool's "
-       "served set",
-       "retires when F2 removes the link"},
       {"served-page", "web/sessions.html", 0, "", "fleet-control",
        "the board host serves sessions.html but registers none of its five /api/sessions "
        "doors (they live on memoryd, memoryd.cpp:636-645, and on the tool). Disposition, "
