@@ -26,6 +26,13 @@ struct counts {
   std::size_t active = 0;
   double last_image_s = 0;
   double last_voice_s = 0;
+  // The engine seam's own absence words (Engine::why_not()) when no engine
+  // stands; empty when one does. The monitor door carries them so a board
+  // reader can tell "no engine stands" from "an engine stands with nothing
+  // open" — the empty models array alone cannot tell those apart (matrix §C
+  // open-models row, adopted shape: extend counts, never monitor_json's
+  // signature).
+  std::string engine_absence;
 };
 
 // The system snapshot read by common.js: compiled_at/webui_at as epoch seconds
@@ -40,7 +47,10 @@ std::string peers_json();
 // The monitor snapshot: the queue the corner clock reads, the summary the
 // totals line reads, and empty job/model lists — this box states no job rows
 // and no model rows through this door yet, and an empty array is the truth of
-// that, not a placeholder for one.
+// that, not a placeholder for one. `counts::engine_absence` rides the document
+// as "engine_absence" exactly when there are absence words to carry, and is
+// left out entirely otherwise: an invented sentence would overwrite the page's
+// own honest absence line (the header's honesty law).
 std::string monitor_json(const counts& c);
 
 } // namespace fleet::statussvc

@@ -713,6 +713,13 @@ int main(int argc, char** argv) {
         }
       }
     }
+    // The engine's absence is the machine's statement, not the page's: when no
+    // engine stands, the monitor door carries the seam's own why_not words, so
+    // a reader can tell "no engine stands" from "an engine stands with nothing
+    // open" (matrix §C open-models row). When one stands, the field stays
+    // empty and the door adds nothing.
+    if (studio && !studio->engine.stands())
+      c.engine_absence = studio->engine.why_not();
     return c;
   };
   srv.route("/api/system", [&](const fleet::http::Request&, fleet::http::Response& rs) {

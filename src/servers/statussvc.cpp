@@ -168,7 +168,10 @@ std::string monitor_json(const counts& c) {
          ",\"active\":" + std::to_string(c.active) +
          ",\"image\":{\"last_s\":" + std::to_string(c.last_image_s) +
          "},\"voice\":{\"last_s\":" + std::to_string(c.last_voice_s) + "}},";
-  out += "\"jobs\":[],\"models\":[],\"system\":{}";
+  out += "\"jobs\":[],\"models\":[],";
+  if (!c.engine_absence.empty())
+    out += "\"engine_absence\":" + escape(c.engine_absence) + ",";
+  out += "\"system\":{}";
   out += "}";
   return out;
 }

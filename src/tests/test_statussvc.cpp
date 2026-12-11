@@ -92,3 +92,39 @@ FLEET_CASE(statussvc, monitor_door_states_the_ledger_it_was_handed) {
   FLEET_CHECK(jobs != nullptr && jobs->is_array() && jobs->size() == 0);
   FLEET_CHECK(models != nullptr && models->is_array() && models->size() == 0);
 }
+
+// The ruling's witness (matrix §C open-models row): in-process, because no
+// engine library stands on the gate box — a bound-port test could only ever
+// witness the absence direction. The fixture words are the machine's own, from
+// the why_ site at imagesvc.cpp:575, never an invented sentence.
+FLEET_CASE(statussvc, monitor_door_states_the_absence_only_when_the_seam_speaks) {
+  // Direction one, words standing: the seam's sentence rides the document
+  // verbatim beside the models array it explains, and every field the document
+  // already carried survives around it.
+  fleet::statussvc::counts absent;
+  absent.engine_absence =
+      "no image engine library stands beside this server (asked for \"t/engine\")";
+  const std::optional<Json> with_words = Json::parse(fleet::statussvc::monitor_json(absent));
+  FLEET_CHECK(with_words.has_value());
+  const Json* models = with_words->find("models");
+  FLEET_CHECK(models != nullptr && models->is_array() && models->size() == 0);
+  const Json* why = with_words->find("engine_absence");
+  FLEET_CHECK(why != nullptr && why->is_string());
+  FLEET_CHECK_EQ(why->as_string(), absent.engine_absence);
+  const Json* queue = with_words->find("queue");
+  const Json* summary = with_words->find("summary");
+  const Json* jobs = with_words->find("jobs");
+  const Json* system = with_words->find("system");
+  FLEET_CHECK(queue != nullptr && summary != nullptr && jobs != nullptr && system != nullptr);
+  // Direction two, nothing to say: a read with no absence words leaves the key
+  // OUT — an invented sentence would overwrite the page's own honest absence
+  // line (statussvc.hpp's honesty law).
+  fleet::statussvc::counts standing;
+  const std::optional<Json> without = Json::parse(fleet::statussvc::monitor_json(standing));
+  FLEET_CHECK(without.has_value());
+  FLEET_CHECK(without->find("engine_absence") == nullptr);
+  // The door states no model rows yet (statussvc.hpp), so the ruling's "absent
+  // when the array is not empty" direction is unreachable through this door and
+  // is not pretended here; the nine-field entry set the consumer enumerates
+  // (matrix §C open-models row) binds the day the models array fills.
+}
