@@ -130,9 +130,12 @@ FLEET_CASE(configsvc, the_service_and_webui_doors_answer_the_truth) {
   r = fleet::httpclient::post("127.0.0.1", port, "/api/service", resp, 3000,
                               "{\"action\": \"startup_on\"}", "application/json");
   FLEET_CHECK(r.ok());
-  FLEET_CHECK(resp.status != 200);
-  FLEET_CHECK(resp.status != 404);
+  // Tightened 2026-12-11: the door always answered CapabilityUnavailable here;
+  // the old pin tolerated 401/405/429. A strengthening, not a wire change.
+  FLEET_CHECK_EQ(resp.status, 403); // CapabilityUnavailable (ops.cpp:15-16)
   const Json refusal = parse_body(resp.body);
+  FLEET_CHECK(refusal.find("code") != nullptr);
+  FLEET_CHECK_EQ(refusal.find("code")->as_string(), "CAPABILITY_UNAVAILABLE");
   FLEET_CHECK(refusal.find("message") != nullptr);
 
   r = fleet::httpclient::get("127.0.0.1", port, "/api/webui/expand", resp, 3000);
