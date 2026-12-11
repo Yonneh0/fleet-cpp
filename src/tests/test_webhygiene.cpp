@@ -33,6 +33,10 @@
 //       serves the linking bytes, evaluated per host and never against the
 //       union of hosts; dead ends live on their own capped ledger (kPageLink-
 //       Exceptions), a different concern with a different why-shape.
+//   Addendum 12 adds the credential-carry law: no web script appends a
+//       credential-shaped query parameter (`?key=` / `&key=`) to a URL it
+//       navigates to; the `?token=` boot path is excluded by ruling because
+//       auth.js consumes and strips it (web/auth.js:115-132).
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
 //   (3) inline `style=` — DIRTY today (sessions.html x3, studio.html x6); pinning
@@ -47,7 +51,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 5.
+// Case count: 6.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -934,4 +938,42 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
     std::fprintf(stderr, "webhygiene: %s\n", s.c_str());
   FLEET_CHECK_EQ(unledgered.size(), 0u);
   FLEET_CHECK_EQ(stale.size(), 0u);
+}
+
+FLEET_CASE(webhygiene, no_web_js_appends_a_credential_query_to_an_outbound_url) {
+  // Addendum 12 — the credential-carry law. A script must not append a
+  // credential-shaped query parameter to a URL it navigates to. The defect this
+  // pin replaces (measured 2026-12-11): the machine picker carried this visit's
+  // key to another host as `?key=` (the picker's onchange in web/common.js).
+  // That parameter authenticates nothing — the servers accept the Bearer header
+  // or the query `token` only (src/core/auth.cpp:74-77) — and no consumer ever
+  // read a `key` parameter, so the credential only landed in the destination
+  // host's access log, the browser history, and any Referer it sent. The carry
+  // is removed; this pin keeps it removed.
+  //
+  // SCOPE: the law is pinned as the two literals `?key=` and `&key=` across
+  // every web/*.js — the shapes that shipped. A producer reassembled at runtime
+  // ("?" + "key=" + ...) evades a literal pin by design; that gap is disclosed,
+  // not hidden. The legitimate `?token=` boot path is deliberately NOT covered
+  // and must not be folded into this law: web/auth.js's urlToken() (:115-132)
+  // consumes it (read at :121, deleted from the address via replaceState at
+  // :122-132). Renaming the carry's `key` to `token` would make the leak work,
+  // which is worse, so the two shapes stay separate laws.
+  const std::vector<std::string> shapes = {"?key=", "&key="};
+  std::vector<std::string> bad;
+  for (const std::string& name : web_files(".js")) {
+    const std::string text = read_all("web/" + name);
+    for (const std::string& shape : shapes) {
+      std::size_t at = text.find(shape);
+      while (at != std::string::npos) {
+        const std::size_t line =
+            static_cast<std::size_t>(std::count(text.begin(), text.begin() + at, '\n')) + 1;
+        bad.push_back(name + ":" + std::to_string(line) + " carries " + shape);
+        at = text.find(shape, at + shape.size());
+      }
+    }
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: credential-shaped query parameter in %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
 }

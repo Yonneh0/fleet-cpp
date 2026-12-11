@@ -1583,17 +1583,17 @@
 // is only a hop away: when this machine knows of other servers of its suite -
 // met at startup, by its own sweep or at its own door - the header carries a
 // pick of them. Choosing one leaves this machine entirely: the browser opens
-// the same room on that address, carrying this visit's credential once, in the
-// one place a credential is ever named in an address. If the other machine
+// the same room on that address, and nothing travels with the visit but the
+// address itself. If the other machine
 // keeps a different key it simply walks the visit to its own door, as honest
 // as any stranger's visit. With no other server standing there is nothing to
 // pick, and the header says nothing.
 (function mountHostPick() {
   const top = document.getElementById("topbar");
   if (!top) return;
-  // A jump that arrived by the picker still had the credential in its address;
-  // the door wrote it onto the connection on the way in, and the room lets go
-  // of it before anything else reads the address.
+  // A jump that still carries a credential in its address - legacy bytes from
+  // a page that used to carry it, or a pasted one - the room lets go of it
+  // before anything else reads the address.
   if (window.location.search.indexOf("key=") >= 0) {
     try {
       window.history.replaceState(null, "", window.location.pathname);
@@ -1656,8 +1656,6 @@
           const to = pick.value;
           if (!to) return;
           let url = to;
-          const carried = window.olsKey ? window.olsKey.get() : "";
-          if (carried) url += "?key=" + encodeURIComponent(carried);
           window.location.href = url;
         };
         top.appendChild(pick);
