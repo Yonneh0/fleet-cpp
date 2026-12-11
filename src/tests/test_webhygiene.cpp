@@ -37,6 +37,13 @@
 //       credential-shaped query parameter (`?key=` / `&key=`) to a URL it
 //       navigates to; the `?token=` boot path is excluded by ruling because
 //       auth.js consumes and strips it (web/auth.js:115-132).
+//   Addendum 13 adds the key-shim retirement pin (UNIT 25, 2026-12-11): the three
+//       credential shapes that left web/key-shim.js with zero server readers and
+//       zero callers — the X-Api-Key injection, the ols-key cookie carry, and the
+//       olsKey.get export — are pinned absent by the literals that shipped them.
+//       Tree-internal evidence only; the four protections that must not weaken
+//       (B14 precedence, the Bearer carry, WALK_MARK walk-tracking, the 429 retry)
+//       are the builder's browser-QC witness on the real deployment, not this case.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
 //   (3) inline `style=` — DIRTY today (sessions.html x3, studio.html x6); pinning
@@ -51,7 +58,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 6.
+// Case count: 7.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -975,5 +982,45 @@ FLEET_CASE(webhygiene, no_web_js_appends_a_credential_query_to_an_outbound_url) 
   }
   for (const std::string& b : bad)
     std::fprintf(stderr, "webhygiene: credential-shaped query parameter in %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+FLEET_CASE(webhygiene, key_shim_names_none_of_the_three_dead_credential_shapes) {
+  // Addendum 13 — UNIT 25's acceptance pin (2026-12-11). Three credential shapes
+  // left web/key-shim.js with zero server readers and zero callers, measured
+  // tree-wide on 2026-12-11: the X-Api-Key injection (the only other x-api-key
+  // hits are the send-side git clients for external remotes — a different class,
+  // not this fleet's credential), the ols-key cookie carry, and the olsKey.get
+  // export. Each is pinned absent by the literal that shipped it. The pin is the
+  // shape as it was: a reassembled variant (another quoting, another header
+  // spelling) evades a literal pin by design — the same disclosed gap addendum 12
+  // carries. The four protections that must not weaken — B14 precedence, the
+  // Bearer carry, WALK_MARK walk-tracking, the 429 retry — are not this case's
+  // business; they are witnessed by the builder's browser QC on the real
+  // deployment. Tree-internal evidence only — an out-of-tree consumer cannot be
+  // excluded here.
+  struct DeadShape {
+    const char* literal;
+    const char* name;
+  };
+  static const DeadShape kDeadShapes[] = {
+      {"headers[\"X-Api-Key\"]", "the X-Api-Key injection"},
+      {"ols-key=", "the ols-key cookie carry"},
+      {"get: stored", "the olsKey.get export"},
+  };
+  const std::string text = read_all("web/key-shim.js");
+  std::vector<std::string> bad;
+  for (const DeadShape& shape : kDeadShapes) {
+    std::size_t at = text.find(shape.literal);
+    while (at != std::string::npos) {
+      const std::size_t line =
+          static_cast<std::size_t>(std::count(text.begin(), text.begin() + at, '\n')) + 1;
+      bad.push_back(std::string("web/key-shim.js:") + std::to_string(line) + " still carries " +
+                    shape.name + " (" + shape.literal + ")");
+      at = text.find(shape.literal, at + std::string(shape.literal).size());
+    }
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
   FLEET_CHECK_EQ(bad.size(), 0u);
 }
