@@ -178,7 +178,7 @@ struct Anchor {
 // e1b2ceb tree, it is NOT green-from-birth: it over-anchored two clean-tree lines —
 // (a) AGENTS.md:15, where the bare `Makefile` file-name sits next to its own cite
 // `Makefile:7-43` (the cited file's own name is not a symbol claim), and (b)
-// conformance_matrix.md:282, a multi-clause row that names `iea_quant_count` (which
+// conformance_matrix.md:362, a multi-clause row that names `iea_quant_count` (which
 // lives at imagesvc.cpp:328) while citing the rung PRODUCTION site imagesvc.cpp:1225-
 // 1310 — the cite is correct, the anchor wrongly merges two clauses. Both are over-
 // capture, not stale cites; the honest fixes (skip the cite's own filename; require the

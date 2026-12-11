@@ -11,38 +11,43 @@ against the shipped table, re-measured 2026-12-11. §B–§F folded from the ret
 meter (PROGRESS.md) and the door tables, measured 2026-12-11.
 
 ## Gates, stated honestly
-Newest measured full-suite run: **lead-reproduced Tier 2 on the gate box at `e46576f`, 2026-12-11
-21:35-21:41Z — `make -j8 all memoryd control engine tts memoryctl` rc 0 (84 s), then
-`./build/fleet-test` rc 1: `"totals": {"cases": 1059, "pass": 1058, "fail": 1}`, `"ok": false`.**
-The one failure is `citelint/every_file_cite_in_the_tracked_tree_resolves_and_lies_inside_its_file`
-(`src/tests/test_cite_lint.cpp:353: failures.size() == 0u (1 vs 0)`), and the sole `cite-lint:` line in
-the suite stderr names it: `config/webd.toml: cite config/memoryd.toml resolves to no tracked file`.
-That is the untracked-file cite class — a target gitignored at `.gitignore:9` resolves on the edit box,
-where the deployed file is on disk, and fails on a clean clone. The repair re-points it to
-`config/memoryd.example.toml:17-19` and lands in this batch; **the post-fix green run has not been
-measured and is not claimed here.**
-
-Previous run, same box, one commit earlier: **Tier 2 at `e42a414`, fresh clone, 21:03-21:04Z —
-`make -j8 all` rc 0 (65 s), `./build/fleet-test` rc 1: `cases 1059, pass 1050, fail 9`, `"ok": false`.**
-The nine, read out of the JSON: 4 × `memoryctl` `init_*` reporting `build/memoryctl not built — run
-make memoryctl first`; 2 × `engineq` failing `open_lib(e, why)` (`src/tests/test_engine_load.cpp:83`,
-`src/tests/test_engine_seam.cpp:95`); 1 × `citelint`; 2 not enumerated — the box rebooted at 21:06Z and
-`/tmp` was wiped with that run's JSON, so those two are unrecoverable. Six of the nine are **gate
-composition, not code faults**: `make all` builds neither `memoryctl` nor the dlopen'd engine libraries
-those cases drive, which is why the recorded full-suite command is `make -j8 all memoryd control engine
-tts memoryctl` followed by `./build/fleet-test`; the all-targets run above shows no failure of that kind.
-Executed-total witness at `e46576f`: `git grep -c -E '^FLEET_CASE\('` over `src/tests/` summed = **1066**
-line-start definitions, minus the 7 `probe, win_*` cases behind `#ifdef _WIN32` at
-`src/tests/test_probe.cpp:496` (`:498, :522, :533, :543, :560, :570, :604`) = **1059**, which is what the
-JSON reports. This batch adds one webhygiene case, so the tree's census is **1067 − 7 = 1060** and the
-next Tier 2 must report 1060 — arithmetic stated in advance, not recalled after the fact. The first
-build on the fresh clone stopped at `src/tts/seam.hpp:9` because `third_party/qwen3-tts.cpp` is
-gitignored and absent; it was reproduced on the gate box at the pin in its `.pin` (disclosed in the
-plan note, nothing transferred between boxes).
-Records below that describe **1058/1058 `ok:true`**, or a census of 1065, describe no tree this
-repository can reproduce: the commit hashes anchoring them resolve nowhere in this history, and this
-session's own Tier 2 at HEAD is red. They stand here only as the audit trail of what was claimed,
-pending removal of their dead anchors.
+Newest measured full-suite run, and the first green this tree has had: **builder Tier 2 on the gate
+box at `8ad2f7b`, 2026-12-11 22:41:23Z → 22:41:43Z — `git pull --ff-only` rc 0 with porcelain empty,
+`make -j8 gate FILTER=citelint` rc 0 reporting 2 cases, 2 pass, 0 fail and no `cite-lint:` line,
+then `make -j8 all memoryd control engine tts memoryctl` rc 0, then full Tier 2 rc 0 with
+`"totals": {"cases": 1060, "pass": 1060, "fail": 0}` and `"ok": true`.** The census prediction held
+exactly: 1067 line-start `FLEET_CASE(` definitions minus the 7 `probe, win_*` cases behind
+`#ifdef _WIN32` at `src/tests/test_probe.cpp:496` (`:498, :522, :533, :543, :560, :570, :604`)
+= **1060** executing on Linux. That figure was written into the plan and the commit messages before
+the run, then measured — which is the only reason the number means anything.
+This retires the standing sentence that no full-suite green run exists. It was true through the two
+runs recorded below; it was falsified once by our own `08a3d41`, whose two-line deletion in
+`web/common.js` pushed the cite at `web/index.html:172` past the end of that file, and citelint could
+not see a sibling defect in the same class because the lint fails only on cites that resolve nowhere
+or beyond end of file — never on a cite that is in range and lines off. A measurement has now replaced
+the sentence, so it is gone.
+**Green is claimed at `8ad2f7b` and nowhere later.** The batch that records it lands docs-only commits
+on top of that commit, so the next Tier 2 re-verifies; and this batch applied its own standing rule —
+any change that alters a file's length re-greps the line cites pointing into it — which caught a live
+defect: `src/tests/test_cite_lint.cpp:181` cited `conformance_matrix.md:282` for the last-revision
+quant-law row that is at **:357** in this file, in range and therefore invisible to the very lint the
+test is about. Re-pointed in this unit.
+Previous run, same box: **Tier 2 at `e46576f`, 21:35-21:41Z — `cases 1059, pass 1058, fail 1`,
+`"ok": false`.** The single failure was `citelint`, named by the only `cite-lint:` line in the suite
+stderr: `config/webd.toml: cite config/memoryd.toml resolves to no tracked file`. That is the
+untracked-file class — a target gitignored at `.gitignore:9` that resolves on the edit box, where the
+deployed file sits on disk, and fails on a clean clone. `d3a475a` re-pointed it to
+`config/memoryd.example.toml`, and the green run above is what verifies that repair.
+Previous run again: **Tier 2 at `e42a414`, fresh clone, 21:03-21:04Z — `cases 1059, pass 1050,
+fail 9`, `"ok": false`.** Six of the nine were gate composition rather than code faults: `make all`
+builds neither `memoryctl` nor the dlopen'd engine libraries those cases drive, which is why the
+recorded full-suite command names `all memoryd control engine tts memoryctl` before `./build/fleet-test`.
+The box rebooted at 21:06Z and `/tmp` went with it, so two of the nine are unrecoverable. The first
+build on that fresh clone stopped at `src/tts/seam.hpp:9` because `third_party/qwen3-tts.cpp` is
+gitignored and absent; it was reproduced on the gate box at the pin recorded in its `.pin`, with
+nothing transferred between boxes. Records describing **1058/1058 `ok:true`**, or a census of 1065,
+describe no tree this repository can reproduce: their anchors resolve nowhere in this history, and
+they stand here only as the audit trail of what was claimed, pending removal of those dead anchors.
 Previous record: **1056/1056, `ok:true`, exit 0 — lead-run Tier-2 of batch B11
 (door-doctrine pin + census ledger) on the batch tree (2026-12-11),
 tree sha-matched on all batch files; executed total matches the census arithmetic exactly** — witness method:
