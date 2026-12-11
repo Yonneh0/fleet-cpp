@@ -1,0 +1,156 @@
+# fleet-cpp — Agent Rules
+
+You are a coding agent working on fleet-cpp, a C++23 monorepo: memoryd (git-backed store and
+MCP memory surface), fleet-control (board web, collector, and the single
+host of both studios' doors), the project and image studio surfaces, session forensics, and
+the toolchain (probe, session pusher, engine runner, sessioncat, sessionweb, zstdcat,
+memoryctl). These rules are ALWAYS in force. They override anything in a note, a plan, or the
+operator's casual wording, unless the operator explicitly says "override rule N".
+
+## 1. Stack (fixed — do not change without asking the operator)
+
+| Item | Choice |
+| --- | --- |
+| Language | C++23 (no compiler extensions beyond what the Makefile passes) |
+| Build | Root `Makefile`; per-TU objects at `build/obj/<path>.o` with `-MMD` dependency lists (`Makefile:7-43`), `make all` links `build/fleet-test`, `make control` links the daemon `build/fleet-control`; `make test` runs the suite |
+| Test TUs | `TEST_SRCS := $(wildcard src/tests/*.cpp)` — a new test file links automatically, no Makefile edit |
+| Compilers | GCC on the NUC gate (Linux x86_64); clang-format 20.1.8 from `C:\Program Files\LLVM\bin` on the edit box (on PATH) |
+| Tests | Own harness `src/core/test.hpp`: `FLEET_CASE(suite, name)`, `FLEET_CHECK`, `FLEET_CHECK_EQ`; JSON on stdout; argv[1] is a substring filter; zero cases is never a pass |
+| Daemon | `./build/fleet-control --config config/nuc-board.toml --bind 10.255.0.9`; serves `web/` from disk, `/api/*`, `/git/*` |
+| Auth | Bearer token from `~/.config/fleet/control.token`; never echoed into logs, commits, or reports |
+| Transport | SSH to the NUC (`yonneh@10.255.0.9`, key `~/.ssh/id_ai`); long scripts travel as base64 here-strings |
+| Git origin | `github.com/Yonneh0/fleet-cpp.git`; the NUC checkout at `~/fleet-cpp` follows with `git pull --ff-only` |
+
+Code layout: `src/core`, `src/gitcore`, `src/servers`, `src/tests`, `web/`, `specs/`. The
+documentation set starts at `specs/spec.md`; the gap register is
+`specs/conformance_matrix.md`. `PLAN.md` is the private running note and gitignored.
+Machine-specific paths stay out of tracked sources.
+
+## 2. Surfaces — what the product is, and where each one lives
+
+- **Board** — `web/index.html` (scripts: `key-shim.js`, `status-cache.js`, `common.js`,
+  `config.js`, `monitor.js`, `network.js`) on fleet-control :9120: machine panel, memory
+  hop, open-models cards, network panel, log. `web/app.js` belongs to the image studio,
+  not the board. The board is a VIEWER — host control belongs to the control-mcp server
+  (`C:\Projects\local_mcp\control-mcp`, operator ruling 2026-12-11), and the fleet's MCP
+  door is memoryd's. Header links name only pages that exist; a link to a page that never
+  shipped is a defect.
+- **Project studio** — `web/studio.html` against the `/api/project/*` doors
+  (`src/servers/projectsvc.cpp`) and the smart-HTTP git doors `/git/<slug>/*`
+  (`src/gitcore/serve.cpp`, `src/gitcore/serve_receive.cpp`): code and docs browsing,
+  file-pinned issues, pull approvals, build control, settings, clone/push over the wire.
+  Scope law: a local GitLab-class forge for one person; conformance is measured against the
+  key functionality of the spec, not against a door count. Spec:
+  `specs/project_studio_spec.md` — specs live in this tree, maintained and committed here.
+- **Image studio** — the `/api/image/*` doors in `src/servers/imagesvc.cpp` plus the engine
+  seam `src/engine/engine_api.h`: a dlopen'd ggml-Vulkan GGUF engine, never linked into the
+  server, absent by default so every image door answers the honest "no engine standing"
+  refusal. Linking the engine statically is a regression of the seam law. No engine
+  implementation is in-tree; engine wiring is its own pack. Spec: `specs/image_studio_spec.md`.
+- **Session forensics** — memoryd's `/api/sessions*` doors are the production surface;
+  `web/sessions.html` browsed by `src/tools/sessionweb.cpp` over a corpus root given as an
+  argument: every session, chat previews, user-message and tool-call tables, file table and
+  tree. `src/tools/sessioncat.cpp` is the pure scan/stitch surface underneath both.
+- **Memory** — memoryd on :9121 (store + MCP "memory") with `src/servers/memoryctl.cpp` for
+  store init and control; the sessions side table lives under the store root.
+- **Toolchain** — `src/servers/session_push.cpp` (the session pusher), `src/probe/` (board
+  probes), `src/runner/` (the llama-aware engine runner: ingest, judge, chat duties),
+  `src/tools/zstdcat.cpp`.
+- **Audio studio (shipped, engine fleet-side)** — the `/voice/api/*` doors in
+  `src/servers/voicesvc.cpp`, mounted on fleet-control and gate-covered like `/api/`: speak with
+  installed TTS models, keep a library, save voices. The qwen3-TTS engine rides a dlopen seam
+  (`src/tts/seam.hpp`) and stood live on the fleet's NUC 2026-12-10. Spec:
+  `specs/audio_studio_spec.md` (RECONSTRUCTED — see its provenance note).
+- **Planned recovery surfaces** — the OCR studio and the remaining open-local-services surfaces
+  are planned work items: ports of the predecessor's services, each coming up behind the same
+  door law. No OCR code exists; the bullet exists so no reader mistakes its absence for an
+  omission.
+- **Libraries and vendoring** — `src/gitcore` (ground-up git: wire, objects, packfile,
+  receive, serve), `src/core` (http, json, store, auth, test harness), the ggml subtree and
+  vendored zstd under `third_party/`. `src/servers/webd.cpp` is the dev-only alternate host;
+  fleet-control :9120 is the deployed one.
+
+## 3. The Hard Rules
+
+R1 — Never invent code, APIs, or history. Every symbol, line number, door, and census figure
+you write must be read in this session from the code or the live system. A past incarnation
+planted hallucinated docs; that precedent is why this rule is first.
+
+R2 — Test-driven, always. For any behavior change: pin it with a `FLEET_CASE` first, run it,
+see it fail or pass for the reason you predicted, then land the change. Run the FULL suite on
+the NUC gate before declaring done and paste the real tail of its output. The suite JSON is
+the authority — not an echoed `$?`, which pwsh interpolates inside double quotes. Web surfaces
+are verified with the browser MCP against what the live page renders, read from the DOM, not
+against your reading of the markup. No external image set is evidence: only a capture taken in
+the verifying session counts, and no row, plan or report may claim validation against a
+reference it never captured. Anything needing a typed credential is verified up to the point
+where the operator types it, and that last step is reported as the operator's, never as passed.
+
+R3 — Never weaken a pin to make a red case pass. Pins exist to catch drift; one of them
+caught a malformed pkt-line advertisement only a real git client notices. A pin your own
+client satisfies proves nothing: anything that speaks the git wire is witnessed against the
+operator's git as oracle. Change an expected value only when the wire truth changed, and say
+so in the commit message.
+
+R4 — Smallest possible change. One logical unit per commit. No drive-by refactors, renames,
+reformatting, or new dependencies. A vendor fetch or a new third-party tree needs the
+operator's approval first.
+
+R5 — Tiered gate (operator ruling 2026-12-11: the full-suite-per-change gate is too slow to
+run on every edit; iteration must be seconds, the full suite a milestone). Three tiers,
+ascending in cost; never stack unverified edits:
+
+- **Tier 0 — every edit, edit box, seconds.** Syntax-check each changed/affected TU with
+  `clang++ -std=c++23 -Wall -Wextra -fsyntax-only -Isrc
+  -Ithird_party/llama.cpp/ggml/src -Ithird_party/llama.cpp/ggml/include -Ithird_party/zstd/lib
+  -DXXH_NAMESPACE=ZSTD_ -DXXH_INLINE_ALL -DZSTD_DISABLE_ASM <file.cpp>`. No link, no suite.
+- **Tier 1 — per iteration, NUC gate, seconds.** scp the changed files, then
+  `make -j8 all` and run ONLY the affected suite(s): `./build/fleet-test <filter>` (or
+  `make -j8 gate FILTER=<filter>`, the same thing with the build folded in). The filter is
+  `argv[1]`, matched as a SUBSTRING of `suite.name` (`src/core/test.cpp:69-71`,
+  `full.find(filter) != npos`); zero cases is never a pass, so a filter that matches nothing
+  fails loudly instead of passing silently. Worked example: `make -j8 gate FILTER=sessioncat`
+  builds and runs every registered case whose suite-or-name contains `sessioncat`.
+  Remote worktree edits go temp-file, md5-verify, then swap; never in-place sed.
+- **Tier 2 — once per unit, at handoff only.** Full `make -j8 all && ./build/fleet-test`
+  (`make -j8 gate-full`), exit code reported honestly with the case-count totals quoted from
+  the suite JSON. This satisfies R2's "run the FULL suite ... before declaring done" for the
+  unit. The lead's own pre-commit gate is the verdict; a Tier 2 run here is pre-validation,
+  never the ruling.
+
+Never claim a gate that did not run (R9): "not run" is a complete sentence, and a tier's
+timing claim cites the command and its measured output.
+
+R6 — Read before you edit. Always read the target file (and its test) immediately before
+editing it. Never edit from memory of an earlier read.
+
+R7 — Forward-only history. No revert, reset, rebase, amend, force-push, or reference delete,
+ever. Commit messages carry no parentheses and no quotes. Run clang-format
+(`C:\Program Files\LLVM\bin\clang-format.exe`, on PATH — no PATH juggling needed) before every
+commit, and push every commit — an unpushed change is an unfinished change.
+
+R8 — Keep the specs alive. Census numbers, gate records, and status/gap rows in
+`specs/conformance_matrix.md` and the affected subsystem spec move in the same unit as the
+change that moved them, with real line numbers and real case counts. There is no separate
+progress ledger — if a change does not update its spec rows, it is unfinished.
+
+R9 — Be honest about uncertainty. If you did not run it, say "not run". If you are guessing,
+say "guess". Never present unverified code, output, or behavior as verified.
+
+R10 — No secrets, no destructive commands outside the repo. Tokens travel as files and
+headers, never as literals in sources or messages. The operator's directories — `ols/` and the
+fleet config directories — are read-only territory unless the task names them, and the same
+holds for any operator capture directory wherever it lives: read it only when a task names it,
+and never write, move or delete inside it.
+
+R11 — Build errors: fix, do not pivot. When the build fails: fix ONLY the first error; read
+the exact text before touching anything. If the same error survives two attempts, STOP and
+report the exact first error line and what source you are missing. Never end with a menu of
+alternatives — pick one path and state it.
+
+R12 — No scripts in the tree, ever. Every piece of fleet-cpp functionality ships as a C++
+compiled executable built by the root Makefile; the repo carries no `.ps1`, `.py`, `.sh`,
+`.pl`, or any other script as functionality, tooling, or plumbing — build steps, probes,
+witnesses, and gate scripts all live in C++ (test cases, tool binaries) or outside the repo.
+The browser-facing web surface (HTML/CSS/JS served to the client) is product UI, not a script
+in this sense; anything that runs as an interpreted program inside the repo is forbidden.

@@ -1,0 +1,947 @@
+// src/tests/test_webhygiene.cpp — the static web-hygiene laws (batch B7e).
+//
+// The recovered predecessor states its own static page laws
+// (~/recovered/ols-source/imagegen-readme.md:290-293: every id the scripts ask
+// for exists in the html, every class used is defined in the css, and NO inline
+// `style=` or `onclick=` attributes hide behind the CSP;
+// ~/recovered/ols-source/webui-test.js:871-872 records the same prohibitions as test assertions).
+// This TU ports the two that are GREEN on today's tree into pins, and leaves the rest as honest
+// deferred rows in the matrix rather than pinning a law the tree does not yet satisfy.
+//
+// PINNED here (measured green at e1b2ceb + this batch):
+//   (1) no inline event-handler attributes (`onclick=`, `onload=`, …) in any
+//       web/*.html markup — behaviour lives in the scripts, never in an attribute.
+//       Matched case-insensitively (B8d): `ONCLICK=` is the same attribute.
+//   (2) every id a script reaches for is defined somewhere in the web tree: in a
+//       page's markup (`id="x"`) OR created by a script itself (`st.id = "x"`,
+//       an innerHTML `'<input id="x">'`). A reference to an id defined nowhere is
+//       a dead reference. The dynamic-creation exemption is load-bearing: auth.js
+//       and common.js create fleet-auth-css / fleet-auth-field / fleet-auth-word /
+//       nav / topbar at runtime, so a markup-only reading would false-red them.
+//       Referring scripts include the inline `<script>` bodies in the pages (B8d);
+//       satisfaction is a whole-tree union, scoped in the case (A/B/C residues).
+//   Addendum 9 adds a consistency pin: the client request-body cap equals the
+//       server transport cap — common.js `UI.bodyBytes` == http_server.cpp
+//       `kMaxBodyBytes` (1 MiB) — so a 1-2 MiB body is refused client-side with
+//       the server's own number instead of slipping through to a 413.
+//   Addendum 10 adds the door-doctrine law: every door path the page scripts ask
+//       for must resolve against the servers' route tables, read from source;
+//       dead doors live on a capped, evidence-per-line exception ledger that
+//       only shrinks (B11).
+//   Addendum 11 adds the page-link law (doc batch unit F): every destination a
+//       page names in a same-origin link form must be answerable by a host that
+//       serves the linking bytes, evaluated per host and never against the
+//       union of hosts; dead ends live on their own capped ledger (kPageLink-
+//       Exceptions), a different concern with a different why-shape.
+//
+// DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
+//   (3) inline `style=` — DIRTY today (sessions.html x3, studio.html x6); pinning
+//       it red-first is forbidden, and moving the sites into classes is a UI
+//       refactor, not a trivial fix. Deferred with the count.
+//   (4) "every class used is defined in the css" — the static census is unreliable
+//       on this tree (page-specific classes, script-built markup), so a green pin
+//       cannot be asserted honestly yet. Deferred; needs a per-page harness.
+//
+// Suite name `webhygiene` is collision-checked both directions against every
+// existing suite (no suite contains it, it contains none of theirs), and FILTER=web
+// matches only here. Runs from the repo root like citelint, reading web/ over the
+// filesystem.
+//
+// Case count: 5.
+#include "core/compat/win_posix.hpp"
+#include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
+#include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <regex>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace {
+
+// The full text of one file; empty when unreadable (citelint's shape).
+std::string read_all(const std::filesystem::path& p) {
+  std::ifstream in(p, std::ios::binary);
+  if (!in)
+    return {};
+  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// Every file in web/ with the given extension, by name.
+std::vector<std::string> web_files(const char* ext) {
+  std::vector<std::string> out;
+  std::filesystem::directory_iterator it("web");
+  for (const auto& e : it) {
+    if (e.is_regular_file() && e.path().extension() == ext)
+      out.push_back(e.path().filename().string());
+  }
+  return out;
+}
+
+} // namespace
+
+FLEET_CASE(webhygiene, no_inline_event_handler_attributes_in_markup) {
+  // Law (1): the pages answer clicks and input from their scripts, never from an
+  // inline handler attribute. A tag-carried `on…=` followed by a quoted value is
+  // the markup form; script-side `el.onclick = fn` has no quoted value and is not
+  // what this law forbids. Matched case-INSENSITIVELY (B8d): HTML attribute names
+  // are case-insensitive, so `ONCLICK=`/`OnClick=` are the same attribute as
+  // `onclick=`. Measured against the tree 2026-12-11: no `on*=` attribute exists in
+  // any case, so this is hardening, not a fix to a live violation.
+  const std::regex attr(R"re(\<[a-zA-Z][^>]*\son[a-zA-Z]+\s*=\s*["'])re", std::regex::icase);
+  std::vector<std::string> bad;
+  for (const std::string& name : web_files(".html")) {
+    const std::string text = read_all("web/" + name);
+    auto begin = std::sregex_iterator(text.begin(), text.end(), attr);
+    for (auto it = begin; it != std::sregex_iterator(); ++it)
+      bad.push_back(name + ": " + it->str().substr(0, 60));
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: inline event-handler attribute in %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+FLEET_CASE(webhygiene, every_id_the_scripts_ask_for_is_defined_in_the_web_tree) {
+  // Law (2): a script may reach for an id only if that id is defined somewhere in
+  // the web tree — in a page's markup or created by a script. Collect the
+  // definitions first, then every literal reference, and fail on a reference with
+  // no definition.
+  //
+  // SCOPE (B8d disclosure): satisfaction is a whole-tree UNION — an id counts as
+  // defined if it exists ANYWHERE in web/ (page markup, an external script, or an
+  // inline script body), not necessarily on the page that reads it. Four residue
+  // classes this knowingly admits: (A) cross-page — a page reads an id another page
+  // defines; (B) comment-token — an id surviving only inside a comment counts;
+  // (C) never-executed — an id defined in code that never runs; (D) dynamic
+  // references — the reference regexes below are literal-only, so a reference built
+  // at runtime (template literal, string concatenation, a variable argument, a
+  // comma list like '#a, #b', any other accessor) is invisible to this pin.
+  // Measured 2026-12-11: zero dynamic selectors on this tree, so class (D) hides no
+  // live dead reference today; a future dynamic reference would need a runtime
+  // check, not this regex. A per-page DOM harness would tighten (A)-(C) to
+  // "defined where it runs"; the union is the honest static law this tree can pin
+  // today.
+  std::vector<std::string> html = web_files(".html");
+  std::vector<std::string> js = web_files(".js");
+
+  // Definitions: id="x" / id='x' in markup, and st.id = "x" / el.id='x' in scripts.
+  // One regex covers both shapes because `.id = "x"` contains `id = "x"`; the
+  // leading non-alphanumeric guard keeps `valid=`-style tails from matching.
+  const std::regex def_re(R"re((?:^|[^A-Za-z0-9])id\s*=\s*["']([A-Za-z][A-Za-z0-9_-]*)["'])re");
+  std::vector<std::string> defined;
+  const auto collect_defs = [&](const std::string& text) {
+    auto begin = std::sregex_iterator(text.begin(), text.end(), def_re);
+    for (auto it = begin; it != std::sregex_iterator(); ++it)
+      defined.push_back((*it)[1].str());
+  };
+  for (const std::string& name : html)
+    collect_defs(read_all("web/" + name));
+  for (const std::string& name : js)
+    collect_defs(read_all("web/" + name));
+
+  // References: getElementById('x'), querySelector(All)('#x'), and the $('#x') /
+  // $("#x") helper the pages use. Checked over the external scripts AND over every
+  // inline <script> body in the pages (B8d): an inline block is a real referrer.
+  const std::regex ref_ge(R"re(getElementById\s*\(\s*["']([A-Za-z][A-Za-z0-9_-]*)["']\s*\))re");
+  const std::regex ref_qs(R"re(querySelector(?:All)?\s*\(\s*["']#([A-Za-z][A-Za-z0-9_-]*))re");
+  const std::regex ref_dq(R"re(\$\s*\(\s*["']#([A-Za-z][A-Za-z0-9_-]*))re");
+  std::vector<std::string> dead;
+  const auto check_refs = [&](const std::string& text, const std::string& where) {
+    const std::regex* refs[] = {&ref_ge, &ref_qs, &ref_dq};
+    for (const std::regex* re : refs) {
+      auto begin = std::sregex_iterator(text.begin(), text.end(), *re);
+      for (auto it = begin; it != std::sregex_iterator(); ++it) {
+        const std::string id = (*it)[1].str();
+        bool defined_ok = false;
+        for (const std::string& d : defined)
+          if (d == id) {
+            defined_ok = true;
+            break;
+          }
+        if (!defined_ok)
+          dead.push_back(where + " reaches for #" + id + ", defined nowhere in web/");
+      }
+    }
+  };
+  for (const std::string& name : js)
+    check_refs(read_all("web/" + name), name);
+
+  // Inline <script> bodies are referrers too (B8d). Extracted by a bounded
+  // substring walk, NOT a lazy `.*?` regex: libstdc++'s recursive matcher
+  // overflows its stack on these page-sized inputs (measured 2026-12-11 —
+  // SIGSEGV, gdb backtrace ~150k _M_dfs frames), so extraction stays linear.
+  for (const std::string& name : html) {
+    const std::string text = read_all("web/" + name);
+    std::size_t pos = 0;
+    while ((pos = text.find("<script", pos)) != std::string::npos) {
+      const std::size_t gt = text.find('>', pos);
+      if (gt == std::string::npos)
+        break;
+      const std::size_t body = gt + 1;
+      const std::size_t end = text.find("</script", body);
+      if (end == std::string::npos)
+        break;
+      check_refs(text.substr(body, end - body), name + " (inline script)");
+      pos = end + 8; // strlen("</script")
+    }
+  }
+
+  for (const std::string& d : dead)
+    std::fprintf(stderr, "webhygiene: %s\n", d.c_str());
+  FLEET_CHECK_EQ(dead.size(), 0u);
+}
+
+FLEET_CASE(webhygiene, the_client_body_cap_matches_the_server_transport_cap) {
+  // Addendum 9: common.js gates a too-large request body client-side before it
+  // is uploaded; its cap must equal the server's transport cap — http_server.cpp
+  // kMaxBodyBytes = 1024 * 1024 (1 MiB) — or a 1-2 MiB body slips past the page
+  // and earns a server 413 naming a different number. BOTH literals are pinned
+  // here: the client copy alone would keep passing while the server drifted, and
+  // the case is named for the BAND, not one end of it. Bounded single-line
+  // regexes only (the page-sized lazy-quantifier segfault of B8d does not apply).
+  const std::string client = read_all("web/common.js");
+  const std::regex client_cap(R"re(UI\.bodyBytes\s*=\s*1024\s*\*\s*1024\b)re");
+  FLEET_CHECK(std::regex_search(client, client_cap));
+  const std::string server = read_all("src/core/http_server.cpp");
+  const std::regex server_cap(R"re(kMaxBodyBytes\s*=\s*1024\s*\*\s*1024\s*;)re");
+  FLEET_CHECK(std::regex_search(server, server_cap));
+}
+
+// Addendum 10 (B11) — the door-doctrine law. Every door path the page scripts
+// ask for — every string literal starting /api/, /voice/ or /git/ in any
+// web/*.js or in an inline <script> body, however it is called (ui.api,
+// ui.actDoor, ui.postJob, ui.lastReading, bare fetch, streamEvents) — must
+// RESOLVE against the servers' own route tables, read from source at run time,
+// never from a duplicate list kept here:
+//   exact    — equal to a registered same-path door;
+//   prefix   — starts with a registered segment-prefix door (the match law
+//              serves /voice/api/models/<id>/load, /voice/audio/<name>,
+//              /api/jobs/<id>/events, /git/<slug>/... through prefixes);
+//   fragment — a trailing-slash base that is a prefix of a registered door,
+//              the construction bases pages build ids on ("/api/project/",
+//              "/api/models/" when the door exists, ...).
+// Sources read: control_server.cpp srv.route/route_prefix registrations;
+// projectsvc.cpp doors(); imagesvc.cpp k_doors (trailing-slash entries are
+// prefixes, same as register_page_names routes them); voicesvc.cpp doors() +
+// its route_prefix segment handlers; configsvc.cpp doors(); sessionweb.cpp
+// srv.route registrations (sessions.html is served by the sessionweb tool, so
+// its five /api/sessions* doors resolve there, not on fleet-control); and
+// gitcore/serve.cpp Doors::mount's "/git/" route_prefix.
+// A path that resolves against none of them can only ever earn a 404: it is a
+// DEAD DOOR. Dead doors are carried in kExceptions — every entry is a measured
+// line of evidence (file, line, path, the ruling that records it as pending)
+// and names its own removal condition, the ledger is capped at its exact
+// current length, a site NOT on the ledger fails the case, and an entry whose
+// call site no longer measures fails too (stale) — so the list only ever
+// shrinks, and every shrink is a door that landed or a call that went away.
+// Of the seven ledger entries, five are dead PATHS — no route answers them at
+// all; two are dead OPERATIONS — their fragments resolve to prefix doors,
+// but the action asked for is refused (the why-strings cite the refusal sites).
+// Comment mentions are scanned too and must resolve like any other literal;
+// the pin is about what the tree claims, not only what it executes.
+FLEET_CASE(webhygiene, every_door_path_the_pages_call_resolves_against_the_server_route_tables) {
+  struct DoorTables {
+    std::vector<std::string> exact;
+    std::vector<std::string> prefix;
+  };
+  DoorTables tables;
+
+  // Fold every capture of `re` over one source file into a bucket. An
+  // unreadable file contributes nothing; the tripwires below turn a parse
+  // regression into a loud red instead of a wall of false dead sites.
+  const auto fold = [&tables](const char* file, const char* re, bool to_prefix) {
+    const std::string text = read_all(file);
+    if (text.empty())
+      return;
+    const std::regex rx(re);
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), rx); it != std::sregex_iterator();
+         ++it) {
+      const std::string path = (*it)[1].str();
+      (to_prefix ? tables.prefix : tables.exact).push_back(path);
+    }
+  };
+
+  fold("src/servers/control_server.cpp", R"re(\bsrv\.route\(\s*"([^"]+)")re", false);
+  fold("src/servers/control_server.cpp", R"re(\bsrv\.route_prefix\(\s*"([^"]+)")re", true);
+  fold("src/servers/projectsvc.cpp", R"re(\{\s*"(/api/[^"]+)")re", false);
+  fold("src/servers/configsvc.cpp", R"re(\{\s*"(/api/[^"]+)")re", false);
+  fold("src/servers/voicesvc.cpp", R"re(\{\s*"(/voice/[^"]+)")re", false);
+  fold("src/servers/voicesvc.cpp", R"re(\bsrv\.route_prefix\(\s*"([^"]+)")re", true);
+  fold("src/tools/sessionweb.cpp", R"re(\bsrv\.route\(\s*"([^"]+)")re", false);
+  fold("src/gitcore/serve.cpp", R"re(\bsrv\.route_prefix\(\s*"([^"]+)")re", true);
+  {
+    // imagesvc: table entries ending in "/" are segment prefixes (register_page_names
+    // routes them as route_prefix), everything else is a same-path door.
+    const std::string text = read_all("src/servers/imagesvc.cpp");
+    const std::regex rx(R"re(\{\s*"(/api/[^"]+)")re");
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), rx); it != std::sregex_iterator();
+         ++it) {
+      const std::string path = (*it)[1].str();
+      if (!path.empty() && path.back() == '/')
+        tables.prefix.push_back(path);
+      else
+        tables.exact.push_back(path);
+    }
+  }
+
+  // Tripwires: the tables must actually contain what the source says.
+  FLEET_CHECK(!tables.exact.empty());
+  FLEET_CHECK(!tables.prefix.empty());
+  bool saw_board = false, saw_voice_models = false, saw_git = false;
+  for (const auto& e : tables.exact)
+    saw_board = saw_board || e == "/api/board";
+  for (const auto& p : tables.prefix) {
+    saw_voice_models = saw_voice_models || p == "/voice/api/models/";
+    saw_git = saw_git || p == "/git/";
+  }
+  FLEET_CHECK(saw_board);        // control_server parse live
+  FLEET_CHECK(saw_voice_models); // voicesvc prefix parse live
+  FLEET_CHECK(saw_git);          // gitcore mount parse live
+
+  // ---- the call sites: every door-shaped literal in every page script ----
+  struct Site {
+    std::string file; // "web/<name>"
+    std::size_t line;
+    std::string path; // the literal, ${...} normalised to <x>
+  };
+  std::vector<Site> sites;
+  const std::regex lit(R"re((["'`])((?:/api/|/voice/|/git/)[A-Za-z0-9/_.?&=%:+~${},-]*)\1)re");
+  const std::regex tmpl(R"re(\$\{[^}]*\})re");
+  const auto line_at = [](const std::string& text, std::size_t pos) {
+    return static_cast<std::size_t>(std::count(text.begin(), text.begin() + pos, '\n')) + 1;
+  };
+  const auto scan_lits = [&](const std::string& file, const std::string& text,
+                             const std::string& page, std::size_t base) {
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), lit);
+         it != std::sregex_iterator(); ++it) {
+      const std::smatch& m = *it;
+      std::string path = m[2].str();
+      path = std::regex_replace(path, tmpl, "<x>");
+      sites.push_back(
+          {file, line_at(page, base + static_cast<std::size_t>(m.position())), std::move(path)});
+    }
+  };
+  for (const auto& name : web_files(".js")) {
+    const std::string text = read_all("web/" + name);
+    scan_lits("web/" + name, text, text, 0);
+  }
+  for (const auto& name : web_files(".html")) {
+    const std::string text = read_all("web/" + name);
+    std::size_t pos = 0;
+    while ((pos = text.find("<script", pos)) != std::string::npos) {
+      const std::size_t gt = text.find('>', pos);
+      if (gt == std::string::npos)
+        break;
+      const std::size_t body = gt + 1;
+      const std::size_t end = text.find("</script", body);
+      if (end == std::string::npos)
+        break;
+      scan_lits("web/" + name, text.substr(body, end - body), text, body);
+      pos = end + 8; // strlen("</script")
+    }
+  }
+
+  // ---- the ledger: measured dead doors, each with its ruling and exit ----
+  struct Exception {
+    const char* file;
+    int line;
+    const char* path;
+    const char* why;     // the measured evidence + ruling that it is pending
+    const char* removal; // the condition under which this entry retires
+  };
+  constexpr std::size_t kExceptionCount = 7;
+  static const Exception kExceptions[kExceptionCount] = {
+      {"web/network.js", 120, "/api/network",
+       "POST from the panel's control path; no /api/network door exists anywhere in src/ "
+       "(zero grep hits measured for B11); host-radio control belongs to control-mcp by "
+       "operator ruling 2026-12-11, recorded in matrix C",
+       "retires when the panel ships against real doors or is retired per the ruling"},
+      {"web/network.js", 1813, "/api/network/scan",
+       "the re-scan hand's ask; the same absent door and the same ruling as :120",
+       "retires with the panel's doors or its retirement"},
+      {"web/network.js", 1842, "/api/network",
+       "the panel's refresh read; the same absent door and ruling",
+       "retires with the panel's doors or its retirement"},
+      {"web/network.js", 1866, "/api/network",
+       "the panel's lastReading cache key; the same absent door and ruling",
+       "retires with the panel's doors or its retirement"},
+      {"web/app.js", 2721, "/api/models/",
+       "fragment of the download hand's POST /api/models/<id>/download; matrix E records "
+       "the door absent (X, not shipped at aa0c07b, door table imagesvc.cpp:815-847 measured)",
+       "retires when the door ships and matrix E turns it S"},
+      {"web/monitor.js", 1639, "/api/jobs/reorder",
+       "actDoor POST; the jobs handler knows the record, cancel and the events refusal "
+       "only (imagesvc.cpp:2340-2381), so reorder answers 405 (method_not_allowed :2380)",
+       "retires when a reorder action ships or the hand is dropped"},
+      {"web/voice.js", 1364, "/voice/api/models/",
+       "fragment of POST /voice/api/models/<id>/download; the models prefix handles load "
+       "and unload only (voicesvc.cpp:806-826 answers anything else), and matrix F's B5a "
+       "row records the download gap",
+       "retires when the download door ships or the hand is dropped"},
+  };
+  for (const auto& e : kExceptions) {
+    FLEET_CHECK(e.file != nullptr && e.path != nullptr);
+    FLEET_CHECK(e.why != nullptr && e.removal != nullptr);
+    FLEET_CHECK(e.why[0] != '\0' && e.removal[0] != '\0');
+    FLEET_CHECK(e.line > 0);
+  }
+
+  // ---- resolution ----
+  const auto strip_query = [](const std::string& p) {
+    const std::size_t q = p.find_first_of("?#");
+    return q == std::string::npos ? p : p.substr(0, q);
+  };
+  const auto resolves = [&](const std::string& p) {
+    const std::string base = strip_query(p);
+    for (const auto& e : tables.exact)
+      if (e == base)
+        return true;
+    for (const auto& r : tables.prefix)
+      if (base.rfind(r, 0) == 0)
+        return true;
+    if (!base.empty() && base.back() == '/')
+      for (const auto& e : tables.exact)
+        if (e.rfind(base, 0) == 0)
+          return true;
+    return false;
+  };
+
+  // ---- verdict: the inventory prints on every run; dead-and-unledgered
+  // fails; a stale ledger entry fails (the list only shrinks) ----
+  std::vector<std::string> dead, stale;
+  for (const auto& s : sites) {
+    const bool ok = resolves(s.path);
+    bool on_ledger = false;
+    for (const auto& e : kExceptions) {
+      if (s.file == e.file && static_cast<long long>(s.line) == e.line && s.path == e.path) {
+        on_ledger = true;
+        break;
+      }
+    }
+    // Two ledger entries are dead OPERATIONS, not dead paths: their
+    // fragments resolve to prefix doors, but the action asked for is refused
+    // (the why-strings cite the refusal sites). The print marks them so the
+    // inventory shows all seven ledger sites, not only the five dead paths.
+    const char* tag = ok ? (on_ledger ? "resolves+ledger  " : "resolves         ")
+                         : (on_ledger ? "EXCEPTED(dead)   " : "DEAD(no ledger)  ");
+    std::fprintf(stderr, "webhygiene-doors: %s %s:%zu %s\n", tag, s.file.c_str(), s.line,
+                 s.path.c_str());
+    if (!ok && !on_ledger)
+      dead.push_back(s.file + ":" + std::to_string(s.line) + " " + s.path +
+                     " resolves against no route table and is not on the ledger");
+  }
+  for (const auto& e : kExceptions) {
+    bool found = false;
+    for (const auto& s : sites) {
+      if (s.file == e.file && static_cast<long long>(s.line) == e.line && s.path == e.path) {
+        found = true;
+        break;
+      }
+    }
+    if (!found)
+      stale.push_back(std::string(e.file) + ":" + std::to_string(e.line) + " " + e.path +
+                      " is on the ledger but its call site no longer measures — "
+                      "remove the entry (that is the ledger shrinking)");
+  }
+  for (const auto& d : dead)
+    std::fprintf(stderr, "webhygiene: %s\n", d.c_str());
+  for (const auto& s : stale)
+    std::fprintf(stderr, "webhygiene: %s\n", s.c_str());
+  FLEET_CHECK_EQ(dead.size(), 0u);
+  FLEET_CHECK_EQ(stale.size(), 0u);
+}
+
+// Addendum 11 (doc batch unit F1) — the page-link law. A page can name a
+// same-origin destination in ways the door pin cannot see: static anchor hrefs,
+// the NAV array in common.js, stylesheet and script src attributes, CSS url(),
+// the dynamic script array in index.html, and the fetch of root in key-shim.js.
+// The door pin folds EVERY host's routes into one union table, which is correct
+// for asking whether a door exists anywhere and is precisely why it could not
+// see this bug class: sessions.html's five /api/sessions paths resolve on the
+// tool's table, so the union said fine, while the link to that page sat on a
+// host that registered none of them.
+//
+// The law, as briefed (self-contained re-brief): a link from A to D is a dead
+// end if there EXISTS a host that serves A's bytes on which D is absent from
+// that host's served set, or on which A's own door references fail that host's
+// route table. Never evaluate against the union — per host only. Two hosts
+// count: fleet-control and the sessionweb tool. memoryd is NOT a page host at
+// all: it serves no page bytes — kNoPageStaticDir is defined at memoryd.cpp:97
+// and set as its static dir at memoryd.cpp:649 (measured; the re-brief's cite
+// of :647 is two lines off and is not repeated here).
+//
+// Served sets, ground truth per host, never copied: fleet-control serves all
+// of web/ (control_server.cpp:107 kStaticDir = "web", set at :787); the tool
+// serves exactly its policy allowlist, read here from sessionweb_policy.hpp's
+// own sessionweb_static_allowlist() — a pin that copied the list would be
+// proving its own copy. Reachability rides on top: a file is scanned on a host
+// only if the host serves it AND the file is reachable from a page that host
+// serves, following that page's own script and style references transitively
+// (script src, stylesheet link href, quoted web-file names in inline <script>
+// bodies — index.html's dynamic panel array — and url() targets). After F0
+// the tool serves one page and that page loads nothing, so the tool scans
+// exactly sessions.html; the board's five pages pull the whole tree.
+//
+// Three things are NOT references and are skipped, the reason standing here in
+// the source (brief requirement):
+//   - CSS attribute selectors such as a[href="..."] (the #nav rules in
+//     style.css :477-3485 and common.js:47): a selector styles; it does not
+//     navigate (lead ruling, doc batch F1). Pinning them would fail the build
+//     on styling forever.
+//   - Runtime-computed destinations: the machine picker's chosen address,
+//     playUrl()'s fetched bytes, URL.createObjectURL, any src/href held in a
+//     variable. A static scan cannot see them; claiming otherwise would be a
+//     lie.
+//   - memoryd: not a page host (above).
+// Measured absent — nothing to scan: form/@action, window.open,
+// location.assign/replace, <use>, <object>, <embed>, manifest=, poster= (the
+// single grep hit for that family is prose at app.js:4375).
+//
+// Beyond the link law the pin runs the page-level law it implies: every html
+// page a host serves must have its own door references resolve on that host.
+// That is what puts sessions.html-on-fleet-control on the ledger: its five
+// /api/sessions* doors are registered on memoryd (memoryd.cpp:636-645) and on
+// the tool, and nowhere on the board.
+//
+// Dead ends ride kPageLinkExceptions — the same capped-list mechanism as the
+// door ledger, plus a kind and a host field: an unledgered finding fails, a
+// stale entry fails, the list only shrinks. Kept separate from the door ledger
+// on purpose: different concern, different why-shape. The static file set is
+// enumerated in process with std::filesystem; no git, no shell (R12).
+FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts_can_answer) {
+  // ---- the two page hosts, each with its own route table ----
+  struct RouteTable {
+    std::vector<std::string> exact;
+    std::vector<std::string> prefix;
+  };
+  RouteTable board, tool;
+  const auto fold = [](RouteTable& t, const char* file, const char* re, bool to_prefix) {
+    const std::string text = read_all(file);
+    if (text.empty())
+      return;
+    const std::regex rx(re);
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), rx); it != std::sregex_iterator();
+         ++it)
+      (to_prefix ? t.prefix : t.exact).push_back((*it)[1].str());
+  };
+  // fleet-control: the same folds, files and shapes as the door case above —
+  // kept in step with it by eye; if a fold changes there, it changes here.
+  fold(board, "src/servers/control_server.cpp", R"re(\bsrv\.route\(\s*"([^"]+)")re", false);
+  fold(board, "src/servers/control_server.cpp", R"re(\bsrv\.route_prefix\(\s*"([^"]+)")re", true);
+  fold(board, "src/servers/projectsvc.cpp", R"re(\{\s*"(/api/[^"]+)")re", false);
+  fold(board, "src/servers/configsvc.cpp", R"re(\{\s*"(/api/[^"]+)")re", false);
+  fold(board, "src/servers/voicesvc.cpp", R"re(\{\s*"(/voice/[^"]+)")re", false);
+  fold(board, "src/servers/voicesvc.cpp", R"re(\bsrv\.route_prefix\(\s*"([^"]+)")re", true);
+  fold(board, "src/gitcore/serve.cpp", R"re(\bsrv\.route_prefix\(\s*"([^"]+)")re", true);
+  {
+    // imagesvc's k_doors: a trailing-slash entry is a segment prefix, read the
+    // same way the door case reads it.
+    const std::string text = read_all("src/servers/imagesvc.cpp");
+    const std::regex rx(R"re(\{\s*"(/api/[^"]+)")re");
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), rx); it != std::sregex_iterator();
+         ++it) {
+      const std::string path = (*it)[1].str();
+      if (!path.empty() && path.back() == '/')
+        board.prefix.push_back(path);
+      else
+        board.exact.push_back(path);
+    }
+  }
+  // sessionweb: its five registrations.
+  fold(tool, "src/tools/sessionweb.cpp", R"re(\bsrv\.route\(\s*"([^"]+)")re", false);
+  // Tripwires: the tables must hold what the sources say.
+  FLEET_CHECK(!board.exact.empty());
+  FLEET_CHECK(!board.prefix.empty());
+  FLEET_CHECK(tool.exact.size() >= 5);
+  bool saw_sessions_door = false;
+  for (const auto& e : tool.exact)
+    saw_sessions_door = saw_sessions_door || e == "/api/sessions";
+  FLEET_CHECK(saw_sessions_door);
+
+  // ---- served sets, ground truth per host, never copied ----
+  // fleet-control serves all of web/ (control_server.cpp:107 kStaticDir = "web",
+  // set at :787), enumerated in process with std::filesystem (R12: no git, no
+  // shell). sessionweb serves exactly its policy allowlist, read from the
+  // header itself — a pin that copied the list would prove its own copy.
+  std::vector<std::string> static_files; // "/..." names, walked recursively
+  {
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator("web", ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+      if (it->is_regular_file()) {
+        std::error_code ec2;
+        const std::string rel = std::filesystem::relative(it->path(), "web", ec2).generic_string();
+        if (!ec2)
+          static_files.push_back("/" + rel);
+      }
+    }
+  }
+  FLEET_CHECK(!static_files.empty());
+  const std::set<std::string> board_served(static_files.begin(), static_files.end());
+  const std::set<std::string> tool_served = sessionweb_policy::sessionweb_static_allowlist();
+  FLEET_CHECK(tool_served.count("/sessions.html") == 1);
+
+  // ---- resolution against one host's own table (same shapes as the door case) ----
+  const auto strip_query = [](const std::string& p) {
+    const std::size_t q = p.find_first_of("?#");
+    return q == std::string::npos ? p : p.substr(0, q);
+  };
+  const auto resolves = [&strip_query](const RouteTable& t, const std::string& p) {
+    const std::string base = strip_query(p);
+    for (const auto& e : t.exact)
+      if (e == base)
+        return true;
+    for (const auto& r : t.prefix)
+      if (base.rfind(r, 0) == 0)
+        return true;
+    if (!base.empty() && base.back() == '/')
+      for (const auto& e : t.exact)
+        if (e.rfind(base, 0) == 0)
+          return true;
+    return false;
+  };
+  // A file's own door references: the door literals in its own text, template
+  // filler normalized to <x> exactly as the door case normalizes it. Fails when
+  // any of them does not resolve against the table.
+  const auto doorrefs_fail = [&resolves](const std::string& text, const RouteTable& t) {
+    const std::regex lit(R"re((["'`])((?:/api/|/voice/|/git/)[A-Za-z0-9/_.?&=%:+~${},-]*)\1)re");
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), lit);
+         it != std::sregex_iterator(); ++it) {
+      std::string p = (*it)[2].str();
+      const std::size_t brace = p.find("${");
+      if (brace != std::string::npos)
+        p = p.substr(0, brace) + "<x>";
+      if (p.empty() || p[0] != '/')
+        continue;
+      if (!resolves(t, p))
+        return true;
+    }
+    return false;
+  };
+
+  // ---- reachability: script and style references, transitively ----
+  // A file is scanned on a host only if the host serves it AND it is reachable
+  // from a page that host serves. Anchor hrefs are NOT edges: they are
+  // destination sites, evaluated below.
+  const auto is_name = [](const std::string& v) {
+    if (v.empty() || v[0] == '#')
+      return false;
+    if (v.rfind("//", 0) == 0)
+      return false;
+    for (const char ch : v) {
+      const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                      (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '/' || ch == '-';
+      if (!ok)
+        return false;
+    }
+    return true;
+  };
+  const auto refs_of = [&is_name](const std::string& name, const std::string& text) {
+    std::set<std::string> refs;
+    const auto take = [&refs, &is_name](const std::string& v) {
+      if (!is_name(v))
+        return;
+      std::string n = v;
+      if (n[0] != '/')
+        n = "/" + n;
+      refs.insert(n);
+    };
+    const std::regex sre(R"re(<script[^>]*\bsrc\s*=\s*["']([^"']+)["'])re");
+    const std::regex lre(R"re(<link[^>]*\bhref\s*=\s*["']([^"']+)["'])re");
+    const std::regex ure(R"re(url\(\s*["']?([^"')]+)["']?\s*\))re");
+    const std::regex fre(R"re(["']([A-Za-z0-9_.-]+\.(?:js|css|html|ico))["'])re");
+    for (const std::regex* re : {&sre, &lre, &ure}) {
+      for (auto it = std::sregex_iterator(text.begin(), text.end(), *re);
+           it != std::sregex_iterator(); ++it)
+        take((*it)[1].str());
+    }
+    const bool css = name.size() >= 4 && name.compare(name.size() - 4, 4, ".css") == 0;
+    if (!css) {
+      // quoted web-file names inside inline <script> bodies (index.html's
+      // dynamic panel array); attributes are sre/lre's, taken above.
+      std::size_t pos = 0;
+      while ((pos = text.find("<script", pos)) != std::string::npos) {
+        const std::size_t gt = text.find('>', pos);
+        if (gt == std::string::npos)
+          break;
+        const std::size_t end = text.find("</script", gt + 1);
+        if (end == std::string::npos)
+          break;
+        for (auto it = std::sregex_iterator(text.begin() + gt + 1, text.begin() + end, fre);
+             it != std::sregex_iterator(); ++it)
+          take((*it)[1].str());
+        pos = end + 8;
+      }
+    }
+    return refs;
+  };
+  const auto closure = [&](const std::set<std::string>& seeds) {
+    std::set<std::string> seen = seeds;
+    std::vector<std::string> work(seeds.begin(), seeds.end());
+    while (!work.empty()) {
+      const std::string f = work.back();
+      work.pop_back();
+      for (const auto& r : refs_of(f, read_all("web" + f)))
+        if (seen.insert(r).second)
+          work.push_back(r);
+    }
+    return seen;
+  };
+  std::set<std::string> board_seeds, tool_seeds;
+  for (const auto& f : static_files) {
+    if (f.size() >= 5 && f.compare(f.size() - 5, 5, ".html") == 0) {
+      board_seeds.insert(f);
+      if (tool_served.count(f) == 1)
+        tool_seeds.insert(f);
+    }
+  }
+  const std::set<std::string> board_reach = closure(board_seeds);
+  const std::set<std::string> tool_reach = closure(tool_seeds);
+  FLEET_CHECK(!board_reach.empty());
+  FLEET_CHECK(tool_reach.count("/sessions.html") == 1);
+
+  // ---- the sites: every link form in the reachable files ----
+  struct Site {
+    std::string from; // "web/<name>" — the same shape the ledger uses
+    std::size_t line;
+    std::string to;
+  };
+  const auto line_at = [](const std::string& text, std::size_t pos) {
+    return static_cast<std::size_t>(std::count(text.begin(), text.begin() + pos, '\n')) + 1;
+  };
+  const std::regex attr_re(R"re((?:href|src)\s*=\s*["']([^"']+)["'])re");
+  const std::regex url_re(R"re(url\(\s*["']?([^"')]+)["']?\s*\))re");
+  const std::regex file_re(R"re(["']([A-Za-z0-9_.-]+\.(?:js|css|html|ico))["'])re");
+  const std::regex root_re(R"re(fetch\(\s*["'](/)["'])re");
+  const std::regex nav_re(R"re(["']([A-Za-z0-9_.-]+\.html)["'])re");
+  const auto nav_sites = [&line_at, &nav_re](const std::string& text) {
+    std::vector<Site> out;
+    const std::size_t at = text.find("const NAV = [");
+    if (at == std::string::npos)
+      return out;
+    std::size_t depth = 0, close = std::string::npos;
+    for (std::size_t i = text.find('[', at); i < text.size(); ++i) {
+      if (text[i] == '[')
+        ++depth;
+      else if (text[i] == ']' && --depth == 0) {
+        close = i;
+        break;
+      }
+    }
+    if (close == std::string::npos)
+      return out;
+    const std::string block = text.substr(at, close - at + 1);
+    for (auto it = std::sregex_iterator(block.begin(), block.end(), nav_re);
+         it != std::sregex_iterator(); ++it)
+      out.push_back({"web/common.js",
+                     line_at(text, at + static_cast<std::size_t>((*it).position(1))),
+                     (*it)[1].str()});
+    return out;
+  };
+  const auto scan = [&](const std::set<std::string>& reach) {
+    std::vector<Site> out;
+    for (const auto& rf : reach) {
+      const std::string from = "web" + rf;
+      const std::string text = read_all(from);
+      const auto add = [&](const std::string& scan_text, const std::string& line_text,
+                           std::size_t base, const std::regex& re) {
+        for (auto it = std::sregex_iterator(scan_text.begin(), scan_text.end(), re);
+             it != std::sregex_iterator(); ++it) {
+          const std::string v = (*it)[1].str();
+          if (is_name(v))
+            out.push_back(
+                {from, line_at(line_text, base + static_cast<std::size_t>((*it).position(1))), v});
+        }
+      };
+      const bool html = rf.size() >= 5 && rf.compare(rf.size() - 5, 5, ".html") == 0;
+      const bool css = rf.size() >= 4 && rf.compare(rf.size() - 4, 4, ".css") == 0;
+      if (html) {
+        add(text, text, 0, attr_re);
+        add(text, text, 0, url_re);
+        std::size_t pos = 0;
+        while ((pos = text.find("<script", pos)) != std::string::npos) {
+          const std::size_t gt = text.find('>', pos);
+          if (gt == std::string::npos)
+            break;
+          const std::size_t body = gt + 1;
+          const std::size_t end = text.find("</script", body);
+          if (end == std::string::npos)
+            break;
+          add(text.substr(body, end - body), text, body, file_re); // dynamic script arrays
+          add(text.substr(body, end - body), text, body, root_re); // an inline root fetch, if any
+          pos = end + 8;
+        }
+      } else if (css) {
+        add(text, text, 0, url_re);
+      } else if (rf.size() >= 3 && rf.compare(rf.size() - 3, 3, ".js") == 0) {
+        add(text, text, 0, root_re);
+        if (rf == "/common.js")
+          for (auto& s : nav_sites(text))
+            out.push_back(s);
+      }
+    }
+    return out;
+  };
+  const std::vector<Site> board_sites = scan(board_reach);
+  const std::vector<Site> tool_sites = scan(tool_reach);
+  // What scan() deliberately does NOT scan, per the rule at the top: no
+  // a[href="..."] selector form — a selector styles, it does not navigate
+  // (lead ruling, doc batch F1); the #nav rules in style.css and common.js:47
+  // name pages without linking to them. Runtime-computed destinations are
+  // invisible to any static scan and are skipped, not claimed.
+
+  // ---- evaluation: per host, per site ----
+  // Dead on a host ⟺ the host serves the source's bytes (reachability already
+  // guarantees it) AND (the destination is absent from that host's served set
+  // OR the source's own door references fail that host's table). One dead host
+  // suffices; the ledger keys (kind, from, line, to, hosts).
+  struct Dead {
+    std::string from;
+    std::size_t line;
+    std::string to;
+    std::string hosts; // measured dead hosts, "+"-joined, fleet-control first
+  };
+  std::vector<Dead> dead;
+  const auto eval_host = [&](const std::vector<Site>& sites, const char* name,
+                             const std::set<std::string>& served, const RouteTable& routes) {
+    for (const auto& s : sites) {
+      std::string to = strip_query(s.to);
+      if (!to.empty() && to[0] != '/')
+        to = "/" + to;
+      if (to == "/")
+        to = "/index.html"; // serve_static maps the root (http_server.cpp:488-489)
+      const std::string src_text = read_all(s.from);
+      const bool absent = served.count(to) == 0;
+      const bool a_fails = !absent && doorrefs_fail(src_text, routes);
+      const bool why = absent || a_fails;
+      std::fprintf(stderr, "webhygiene-pagelinks: %-4s %s:%zu -> %s (on %s)\n", why ? "DEAD" : "ok",
+                   s.from.c_str(), s.line, to.c_str(), name);
+      if (!why)
+        continue;
+      bool merged = false;
+      for (auto& d : dead) {
+        if (d.from == s.from && d.line == s.line && d.to == to) {
+          if (d.hosts.find(name) == std::string::npos)
+            d.hosts = d.hosts.empty() ? name : d.hosts + "+" + name;
+          merged = true;
+          break;
+        }
+      }
+      if (!merged)
+        dead.push_back({s.from, s.line, to, name});
+    }
+  };
+  eval_host(board_sites, "fleet-control", board_served, board);
+  eval_host(tool_sites, "sessionweb", tool_served, tool);
+
+  // ---- the page-level law: every html page a host serves must answer its own
+  // doors on that host ----
+  struct Finding {
+    std::string kind;
+    std::string from;
+    std::string to;
+    std::string host;
+    std::size_t line;
+  };
+  std::vector<Finding> findings;
+  for (const auto& d : dead)
+    findings.push_back({"link", d.from, d.to, d.hosts, d.line});
+  for (const auto& f : static_files) {
+    if (f.size() < 5 || f.compare(f.size() - 5, 5, ".html") != 0)
+      continue;
+    if (doorrefs_fail(read_all("web" + f), board))
+      findings.push_back({"served-page", "web" + f, "", "fleet-control", 0});
+  }
+  for (const auto& f : tool_served) {
+    if (f.size() < 5 || f.compare(f.size() - 5, 5, ".html") != 0)
+      continue;
+    if (doorrefs_fail(read_all("web" + f), tool))
+      findings.push_back({"served-page", "web" + f, "", "sessionweb", 0});
+  }
+
+  // ---- the ledger ----
+  struct PageLinkException {
+    const char* kind; // "link" or "served-page"
+    const char* from;
+    int line;
+    const char* to;
+    const char* host;
+    const char* why;
+    const char* removal;
+  };
+  // The third entry's disposition, verbatim from the re-brief and the matrix
+  // §D row "sessions.html reachable on the board host": the page is no longer
+  // linked from any page on that host, it is reachable only by direct address,
+  // and whether the board should refuse it outright is the operator's
+  // decision, not ours.
+  constexpr std::size_t kPageLinkExceptionCount = 3;
+  static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
+      {"link", "web/sessions.html", 446, "/index.html", "fleet-control+sessionweb",
+       "sessions.html links index.html: dead on fleet-control because the page's own "
+       "five /api/sessions* doors are registered there nowhere (control_server registers "
+       "/api/board, /api/system, /api/peers, /api/monitor and the studio doors), and dead "
+       "on sessionweb because the tool's F0 allowlist serves only /sessions.html, so "
+       "index.html is absent from its served set",
+       "retires when F2 removes the link (ruled: F2 removes the two nav links at "
+       "sessions.html:446-447 and the ledger empties)"},
+      {"link", "web/sessions.html", 447, "/studio.html", "fleet-control+sessionweb",
+       "sessions.html links studio.html: the same two-host dead end — the page's own "
+       "doors fail on fleet-control, and the destination is absent from the tool's "
+       "served set",
+       "retires when F2 removes the link"},
+      {"served-page", "web/sessions.html", 0, "", "fleet-control",
+       "the board host serves sessions.html but registers none of its five /api/sessions "
+       "doors (they live on memoryd, memoryd.cpp:636-645, and on the tool). Disposition, "
+       "verbatim: the page is no longer linked from any page on that host, it is reachable "
+       "only by direct address, and whether the board should refuse it outright is the "
+       "operator's decision, not ours",
+       "retires when the operator's decision lands: the board refuses the page it cannot "
+       "serve, or the board carries the five doors (matrix §D)"},
+  };
+  for (const auto& e : kPageLinkExceptions) {
+    FLEET_CHECK(e.kind != nullptr && e.from != nullptr && e.to != nullptr && e.host != nullptr &&
+                e.why != nullptr && e.removal != nullptr);
+    FLEET_CHECK(e.why[0] != '\0');
+    FLEET_CHECK(e.removal[0] != '\0');
+    FLEET_CHECK(e.line >= 0);
+  }
+
+  std::vector<std::string> unledgered;
+  for (const auto& f : findings) {
+    bool on = false;
+    for (const auto& e : kPageLinkExceptions)
+      if (f.kind == e.kind && f.from == e.from && f.line == static_cast<std::size_t>(e.line) &&
+          f.to == e.to && f.host == e.host) {
+        on = true;
+        break;
+      }
+    if (!on)
+      unledgered.push_back(f.kind + " " + f.from + ":" + std::to_string(f.line) + " -> " + f.to +
+                           " dead on " + f.host + " and is not on the ledger");
+  }
+  std::vector<std::string> stale;
+  for (const auto& e : kPageLinkExceptions) {
+    bool found = false;
+    for (const auto& f : findings)
+      if (f.kind == e.kind && f.from == e.from && f.line == static_cast<std::size_t>(e.line) &&
+          f.to == e.to && f.host == e.host) {
+        found = true;
+        break;
+      }
+    if (!found)
+      stale.push_back(std::string(e.kind) + " " + e.from + ":" + std::to_string(e.line) + " -> " +
+                      e.to + " on " + e.host +
+                      " is on the ledger but no longer measures dead — remove the entry "
+                      "(that is the ledger shrinking)");
+  }
+  for (const auto& u : unledgered)
+    std::fprintf(stderr, "webhygiene: %s\n", u.c_str());
+  for (const auto& s : stale)
+    std::fprintf(stderr, "webhygiene: %s\n", s.c_str());
+  FLEET_CHECK_EQ(unledgered.size(), 0u);
+  FLEET_CHECK_EQ(stale.size(), 0u);
+}

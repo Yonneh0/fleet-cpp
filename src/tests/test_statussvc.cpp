@@ -1,0 +1,94 @@
+// test_statussvc.cpp — the three status doors the board page reads, pinned at
+// the JSON level: a stamp the page can count from, a peer table that is honestly
+// empty, and a ledger whose numbers are the ones handed in.
+#include "core/json.hpp"
+#include "core/test.hpp"
+#include "servers/statussvc.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+using fleet::Json;
+
+namespace {
+
+void write_file(const std::filesystem::path& p, const char* body) {
+  std::ofstream out(p);
+  out << body;
+}
+
+} // namespace
+
+FLEET_CASE(statussvc, system_door_states_its_own_stamps) {
+  const std::filesystem::path dir = "t_statussvc_web";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  write_file(dir / "a.txt", "older");
+  write_file(dir / "b.txt", "newer");
+  // b must outrank a by a stated margin, not by directory order.
+  const auto now = std::filesystem::file_time_type::clock::now();
+  std::filesystem::last_write_time(dir / "a.txt", now - std::chrono::seconds(30));
+
+  const std::optional<Json> doc = Json::parse(fleet::statussvc::system_json(dir.string()));
+  FLEET_CHECK(doc.has_value());
+  const Json& j = *doc;
+  FLEET_CHECK(j.is_object());
+  const Json* compiled_at = j.find("compiled_at");
+  const Json* webui_at = j.find("webui_at");
+  const Json* webui_file = j.find("webui_file");
+  const Json* hostname = j.find("hostname");
+  const Json* os = j.find("os");
+  FLEET_CHECK(compiled_at != nullptr && compiled_at->is_int64() && compiled_at->as_int64() > 0);
+  FLEET_CHECK(webui_at != nullptr && webui_at->is_int64());
+  FLEET_CHECK(webui_file != nullptr && webui_file->is_string());
+  FLEET_CHECK_EQ(webui_file->as_string(), std::string("b.txt"));
+  FLEET_CHECK(hostname != nullptr && hostname->is_string());
+  FLEET_CHECK(os != nullptr && (os->as_string() == "linux" || os->as_string() == "windows"));
+  const Json* backend = j.find("backend");
+  FLEET_CHECK(backend != nullptr);
+  FLEET_CHECK_EQ(backend->as_string(), std::string("ggml-vulkan"));
+  std::filesystem::remove_all(dir);
+}
+
+FLEET_CASE(statussvc, peers_door_keeps_no_table) {
+  const std::optional<Json> doc = Json::parse(fleet::statussvc::peers_json());
+  FLEET_CHECK(doc.has_value());
+  const Json& j = *doc;
+  const Json* peers = j.find("peers");
+  FLEET_CHECK(peers != nullptr && peers->is_array());
+  FLEET_CHECK_EQ(peers->size(), static_cast<std::size_t>(0));
+  const Json* self = j.find("self");
+  FLEET_CHECK(self != nullptr && self->is_object());
+  const Json* name = self->find("name");
+  FLEET_CHECK(name != nullptr && name->is_string());
+}
+
+FLEET_CASE(statussvc, monitor_door_states_the_ledger_it_was_handed) {
+  fleet::statussvc::counts c;
+  c.retained = 3;
+  c.active = 2;
+  c.last_image_s = 4.5;
+  const std::optional<Json> doc = Json::parse(fleet::statussvc::monitor_json(c));
+  FLEET_CHECK(doc.has_value());
+  const Json& j = *doc;
+  const Json* queue = j.find("queue");
+  FLEET_CHECK(queue != nullptr);
+  const Json* standing = queue->find("standing");
+  const Json* unmeasured = queue->find("unmeasured");
+  FLEET_CHECK(standing != nullptr && standing->as_int64() == 2);
+  FLEET_CHECK(unmeasured != nullptr && unmeasured->as_int64() == 2);
+  const Json* summary = j.find("summary");
+  FLEET_CHECK(summary != nullptr);
+  const Json* retained = summary->find("retained");
+  FLEET_CHECK(retained != nullptr && retained->as_int64() == 3);
+  const Json* image = summary->find("image");
+  FLEET_CHECK(image != nullptr);
+  const Json* last = image->find("last_s");
+  FLEET_CHECK(last != nullptr && last->as_double() == 4.5);
+  const Json* jobs = j.find("jobs");
+  const Json* models = j.find("models");
+  FLEET_CHECK(jobs != nullptr && jobs->is_array() && jobs->size() == 0);
+  FLEET_CHECK(models != nullptr && models->is_array() && models->size() == 0);
+}

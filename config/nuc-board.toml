@@ -1,0 +1,188 @@
+# nuc-board.toml — the NUC's own board table. Not a replacement for config/board.toml:
+# this one names the three boxes THIS box can observe, from THIS box.
+#
+#   fleet-control --config config/nuc-board.toml
+#
+# It is deployment state — real addresses, real usernames, the path to a bearer token — and
+# unlike the two live files listed in .gitignore:8-9 (config/board.toml, config/memoryd.toml)
+# this path is not ignored, so it can be committed as published deployment state.
+#
+# THREE SYNTAX FACTS MEASURED AGAINST THIS REPO'S OWN PARSER (src/core/toml.cpp), not general
+# TOML advice (carried from config/board.example.toml:10-:21):
+#   1. INLINE TABLES ARE A HARD ERROR — "inline tables are not supported". `serve = { port = 8080 }`
+#      will not load. Use the dotted form used below.
+#   2. `[hosts.serve]` AS A SECTION HEADER FAILS once `[[hosts]]` exists ("cannot extend non-table
+#      key"). Dotted keys inside a [[hosts]] element DO work.
+#   3. KEYS THE LOADER DOES NOT KNOW ARE REFUSALS, never ignored (config.cpp:49-59): one typo
+#      stops boot. That is the design.
+#
+# FIELD RULES (config.cpp:130-162, as config/board.example.toml:23-:26 restates them): `id`
+# required and unique; `os` defaults to "linux" and must be "linux"/"windows"; `transport`
+# defaults to "ssh" and must be "ssh"/"none"; `host`, `user`, `key` are required non-empty
+# UNLESS transport = "none"; an empty serve.url stays empty, so every serve here spells out.
+#
+# EXEC POLICY IS NOT HERE. The walled-garden rule, the os=windows rule and the transport="none"
+# rule are hardcoded in collector::exec_forbidden (src/servers/collector.cpp:671-, and the
+# transport clause is quoted at :658-:659) so no edit here removes them.
+#
+# EVERY MEASUREMENT BEHIND THIS FILE IS DATED 2026-12-03, taken FROM THE NUC (yonneh@10.255.0.9,
+# hostname `nuc`, id -un `yonneh`). Where a path does not exist yet, this file says so; the
+# config precedes the secrets.
+
+# ─── 10.255.0.9 ─ THIS box. transport = "none" is the honest choice, not a simplification:
+#     measured from here, `ssh -o BatchMode=yes -o IdentityFile=/home/yonneh/.ssh/id_ai
+#     yonneh@10.255.0.9 hostname` exits 255 with "Host key verification failed" — the box's own
+#     address is not one of the six host keys in /home/yonneh/.ssh/known_hosts, so nothing about
+#     this box is reachable over ssh FROM this box as configured. A transport="none" host with no
+#     serve is, in the collector's own words (collector.cpp:1293-:1294), "unobservable by every
+#     mechanism we have. It stays "down" with a null age forever, which is the honest reading of
+#     that config." — except that the memoryd probe still runs here, because the address gate
+#     (collector.cpp:1369 if (rt.cfg.host == memoryd_host()) scrape_memory(rt, e);) compares the
+#     host STRING below with the [memory] endpoint at the bottom of this file. Keep those two
+#     strings identical; a mismatch is a silent un-polled memoryd, not an error.
+#     The NUC serves nothing: "Nothing serves here: no :8080". Its GPU row
+#     is therefore never synthesised (collector::synthesize_serve_gpu needs the scrape); gpu = true
+#     below is a fact about the chassis (the RX Vega M GH, 4 GB HBM2), not a
+#     claim that the board can read it. To make this box self-observable, register its own host key
+#     and flip transport to "ssh" — one command, and this row says which part was measured false.
+[[hosts]]
+id = "nuc"
+name = "NUC"
+role = "dev"
+os = "linux"
+host = "10.255.0.9"
+transport = "none"
+gpu = true
+
+# ─── 10.255.0.4 ─ UM780: the only other box this box can actually reach over ssh, measured:
+#     `ssh -o BatchMode=yes -o IdentityFile=/home/yonneh/.ssh/id_ai yonneh@10.255.0.4 hostname`
+#     exits 0 and answers `um780`. The key it uses is the one listed here on this box:
+#     /home/yonneh/.ssh/id_ai (-rw------- , 387 bytes). Its :8080 answered too:
+#     `curl -s -m 3 http://10.255.0.4:8080/metrics` → HTTP 200 — and that is where the 2026-12-03
+#     measurement stopped, which is why this row used to carry a serve and no longer does.
+#
+#     NO SERVE ROW HERE, AND THAT IS THE MEASUREMENT (D-7, scrape1, re-measured 2026-12-05 from
+#     this box with the ONE sanctioned UM780 touch, a single GET to the serve's own endpoint):
+#       HTTP/1.1 200 OK / Server: llama.cpp
+#       Content-Type: text/plain; version=0.0.4      ← NOT application/json
+#       body = `# HELP llamacpp:prompt_tokens_total …` (Prometheus text exposition, 2959 B,
+#       49 lines, sha256 882eed6fd3d9225c…, all 16 series `llamacpp:*`)
+#     So :8080 is a stock llama.cpp server. It answers, and it will NEVER carry the fleet serve
+#     schema, because it publishes none of the eight fields serve_row_from_body requires
+#     (engine.model, live.state, totals.requests, engine.context, engine.vram_free_mib,
+#     hardware.gpu_util, hardware.gpu_temp, hardware.gpu_power — collector.cpp:794-806) and
+#     carries no gpu/vram/model/context series at all. HTTP 200 was read as "its serve answered
+#     too"; the honest reading is "a llama.cpp metrics port answered". A 200 on a path is not a
+#     schema.
+#
+#     WHAT THAT COST THE BOARD BEFORE: every tick the scrape got that text, the gate refused it,
+#     and the failure lane emitted — the live ring census read 301 rows, of which 142 were
+#     `um780 serve fail bad_json` (~every 20 s = the kFailRepeatEvery=10 throttle on a 2 s tick)
+#     plus 19 `serve fail TIMEOUT`: 161 of 301 rows, 53 % of the ring, describing a serve that
+#     was never a fleet serve.
+#
+#     WHY REMOVAL AND NOT A TOLERANT PARSER: the strict gate is the contract (a serve row is
+#     live/perf parity or it is absent — G15 honest absence), and there is nothing to tolerate
+#     into it: Prometheus counters map to none of the eight fields, so parsing them would mean
+#     inventing model names and GPU temperatures. That is arithmetic dressed as a measurement,
+#     the exact thing collector.cpp:886-889 already refuses for ctx_used. The parser's rejection
+#     of this body is CORRECT behavior and is pinned by a case in test_collector.cpp.
+#
+#     NOTHING ELSE IS LOST BY DROPPING IT: for a transport="ssh" host the ladder owns the state
+#     and the scrape never moves it (collector.cpp:1327-1333), and the synthetic serve GPU row is
+#     sshless-only (synthesize_serve_gpu returns at :909), so um780's gpus[] come from its probe
+#     either way. The row renders serves: [] — honest absence — instead of ok:false + eight nulls.
+#     To re-enable when a fleet-schema serve actually stands on that box, restore the two lines:
+#       serve.port = 8080
+#       serve.url = "http://10.255.0.4:8080"
+[[hosts]]
+id = "um780"
+name = "UM780"
+role = "inference"
+os = "linux"
+host = "10.255.0.4"
+user = "yonneh"
+key = "/home/yonneh/.ssh/id_ai"
+transport = "ssh"
+gpu = true
+
+# ─── 10.255.0.6 ─ R9: reachable in HTTP, not in ssh, from this box. Measured: the same probe
+#     against 10.255.0.6 exits 255 "Host key verification failed" (its host key is not in this
+#     box's known_hosts), while `curl -s -m 3 http://10.255.0.6:8080/metrics` answers HTTP 200.
+#     So the card is built from the scrape alone — which is also what the walled-garden policy
+#     would force: an exec there is refused in code before any session is opened. Do not "fix"
+#     this row to transport = "ssh" from here without first registering the host key; a row that
+#     claims ssh this box cannot do is the lie this file exists to prevent.
+#
+#     R9 IS THE CONTROL FOR THE UM780 ROW ABOVE (re-measured 2026-12-05, scrape1, same single-GET
+#     class): this 200 carries `Content-Type: application/json`, 15,721 B, and the fleet serve
+#     schema whole — engine/live/totals/hardware/hardware_static/history/conversation_cache, with
+#     all eight gate fields present (model qwen3.8-flash-next-unsloth-ud-iq4_xs-v31, requests
+#     5068, context 262144, gpu_util 100, gpu_temp 80, gpu_power 284.487). The board row renders
+#     ok:true. Same path, same port, same probe; one serve speaks fleet, the other speaks
+#     Prometheus. That is why the um780 entry was a config artifact and this one is not.
+[[hosts]]
+id = "r9"
+name = "R9"
+role = "inference"
+os = "linux"
+host = "10.255.0.6"
+transport = "none"
+gpu = true
+serve.port = 8080
+serve.url = "http://10.255.0.6:8080"
+
+# ─── ops: RETIRED (N3, 2026-12-11) — host control belongs to control-mcp; this board is a
+#     VIEWER, and a config still declaring [[ops]] is refused at boot by the loader's
+#     unknown-key law. The old block lives in git history (98dae58).
+
+[meta]
+# TO BE CREATED — this config was written before the secret exists. Measured today: /home/yonneh/.fleet
+# does not exist at all (the operator's purge removed it), so the path the other table named
+# (/home/yonneh/.fleet/token) is not a path on this box. The token for THIS board is created at
+# bring-up, in the directory the fleet's existing token already lives in:
+#
+#   printf '%s' "$(openssl rand -hex 32)" > /home/yonneh/.config/fleet/control.token && chmod 600 /home/yonneh/.config/fleet/control.token
+#
+# MUST be mode 0600: auth refuses startup on any group or world bit (src/core/auth.cpp). The
+# token's bytes live in that file only: never here, never in
+# a log, never in a Result message.
+token_file = "/home/yonneh/.config/fleet/control.token"
+interval_s = 2                     # collector poll period; age > 3 * interval_s is stale
+
+[memory]
+# The ruled NUC endpoint, byte-for-byte: 10.255.0.9:9121 (the compiled default is
+# collector.hpp:129 inline constexpr const char* kMemorydHost = "10.255.0.9";). The gate at
+# collector.cpp:1369 compares a host row's `host` string with this value, so the `nuc` row above
+# and these two lines are ONE fact — change one and you have silently stopped polling memoryd.
+# Its token file is the one real token measured on this box:
+#   ls -l .config/fleet/memoryd.token → -rw------- 1 yonneh yonneh 65 Dec  2 15:16
+# mode 0600 as required, 65 bytes, contents never read or copied anywhere. If memoryd is not
+# running here, these are inert and the board answers with the degraded memoryd card, not a
+# missing host (config/board.example.toml:101-:104).
+host = "10.255.0.9"
+port = 9121
+token_file = "/home/yonneh/.config/fleet/memoryd.token"
+
+# ─── studio: the mount pack (the mount ruling; phase C, landed 2026-12-06) ───
+# Both studios' doors register on THIS daemon — one origin, one token, one gate with the
+# board. data_root is the ONE knob (Option A — every studio path derives from it; zero
+# getenv anywhere):
+#   <data_root>/projects/registry.json          the project table
+#   <data_root>/images/{weights,outputs,refs}   the image studio's three directories
+#   <data_root>/images/prefs.json               the image studio's prefs file
+# Bring-up on this box, once, before the first boot that names this root:
+#   mkdir -p /home/yonneh/studio/projects /home/yonneh/studio/images/weights \
+#            /home/yonneh/studio/images/outputs /home/yonneh/studio/images/refs
+# engine_lib = "" means NO engine library stands beside this server — a normal, REPORTED
+# state, not an error: /api/image/models answers every card with the reason none stands
+# (the imagesvc why_not sentence). The engine pack (separate; not SF) fills this in when
+# a library exists; the loader never stats the path, the daemon only dlopens what is named.
+[studio]
+data_root = "/home/yonneh/studio"
+engine_lib = ""
+# voice_lib names the dlopen target for the TTS seam (src/tts/seam.hpp); empty is the
+# reported-absence state. This line has stood live on the NUC since the 2026-12-10 audio
+# witness (engine load→speak→wav at that path) but sat uncommitted on the box until
+# `git restore` during the 2026-12-11 branch move re-exposed it — restored as tracked.
+voice_lib = "/home/yonneh/studio/lib/libfleet-tts.so"

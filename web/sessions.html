@@ -1,0 +1,1232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Session Forensics — Browse · Extract · Stitch</title>
+    <!--
+  SF-3 session-forensics page (specs/sessions_spec.md). Self-contained: it borrows only the
+  fleet board's design tokens from style.css and talks to the sessionweb doors
+  (/api/sessions*). Doors: GET /api/sessions (the FULL list, cached server-side),
+  GET /api/sessions/detail?file=… (one session's parsed conversation surface),
+  GET /api/sessions/inventory (payload metadata), POST /api/sessions/extract
+  (ARM→CONFIRM into the quarantine dir), POST /api/sessions/stitch.
+
+  The page's job (operator order 2026-12-05): go back through previous sessions
+  and recover the instructions. So the detail view renders what the operator
+  said (user messages), what the agent said (chat), what it did (tool calls)
+  and what it touched (files + file tree). Server-side caps are real and the
+  page renders them: when totals exceed returned rows, the note says so.
+
+  Forensic law: inventory rows carry tag/len/sha256 only — payload bytes leave
+  the server only through the ARM→CONFIRM extract into the quarantine dir. A
+  stitch that reports gaps or conflicts is REFUSED, never patched. The detail
+  door serves conversation text on 127.0.0.1 only; it is not a quarantine road.
+-->
+    <style>
+      :root {
+        --bg: #0a0c0f;
+        --top: #101318;
+        --panel: #14171c;
+        --line: #23272e;
+        --line2: #1b1f24;
+        --tx: #e8eaed;
+        --tx2: #c8ccd2;
+        --dim: #8b9199;
+        --dim2: #5b626b;
+        --cyan: #2dd4d6;
+        --green: #41d184;
+        --amber: #e8b33c;
+        --red: #e46060;
+        --gray: #7d838c;
+        --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--tx);
+        font:
+          14px/1.35 -apple-system,
+          "Segoe UI",
+          Roboto,
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #top {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        height: 46px;
+        padding: 0 16px;
+        background: var(--top);
+        border-bottom: 1px solid var(--line);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+      #top .spacer {
+        flex: 1;
+      }
+      #top a {
+        color: var(--dim);
+        text-decoration: none;
+        font-size: 12.5px;
+      }
+      #top a:hover {
+        color: var(--tx);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .mark {
+        width: 11px;
+        height: 11px;
+        border-radius: 2px;
+        background: var(--cyan);
+      }
+      .ttl {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .sub {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      main {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 20px 16px 60px;
+      }
+      section {
+        margin-bottom: 34px;
+      }
+      h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--dim);
+        margin: 0 0 10px;
+        font-weight: 600;
+      }
+      h3 {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--dim);
+        margin: 18px 0 8px;
+        font-weight: 600;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      button,
+      select,
+      input[type="number"],
+      input[type="text"] {
+        background: var(--panel);
+        color: var(--tx);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 11px;
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--dim2);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button.armed {
+        border-color: var(--amber);
+        color: var(--amber);
+        background: rgba(232, 179, 60, 0.08);
+      }
+      input[type="number"] {
+        width: 84px;
+      }
+      input[type="text"] {
+        flex: 1;
+        min-width: 280px;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      label {
+        color: var(--dim);
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tablewrap {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: auto;
+        max-height: 420px;
+      }
+      .tablewrap.tall {
+        max-height: 560px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 12.5px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 7px 10px;
+        border-bottom: 1px solid var(--line2);
+        white-space: nowrap;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: var(--panel);
+        color: var(--dim);
+        font-weight: 600;
+        text-transform: uppercase;
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        z-index: 1;
+      }
+      tbody tr {
+        cursor: pointer;
+      }
+      tbody tr:hover {
+        background: var(--line2);
+      }
+      tbody tr.sel {
+        background: rgba(45, 212, 214, 0.1);
+      }
+      td.mono,
+      .mono {
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      td.wrap {
+        white-space: pre-wrap;
+        word-break: break-word;
+        min-width: 420px;
+        max-width: 760px;
+      }
+      td.clip {
+        max-width: 420px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dim {
+        color: var(--dim);
+      }
+      .tag {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 10px;
+        font-size: 10.5px;
+        border: 1px solid var(--line);
+        color: var(--tx2);
+      }
+      .tag.read-result {
+        color: var(--cyan);
+        border-color: rgba(45, 212, 214, 0.4);
+      }
+      .tag.write-payload {
+        color: var(--amber);
+        border-color: rgba(232, 179, 60, 0.4);
+      }
+      .tag.numbered-block {
+        color: var(--green);
+        border-color: rgba(65, 209, 132, 0.4);
+      }
+      .tag.image-b64 {
+        color: var(--red);
+        border-color: rgba(228, 96, 96, 0.4);
+      }
+      .num {
+        text-align: right;
+        font-family: var(--mono);
+      }
+      .export-btn {
+        padding: 3px 9px;
+        font-size: 11.5px;
+      }
+      .stats {
+        color: var(--dim);
+        font-size: 12px;
+        margin: 8px 0;
+        font-family: var(--mono);
+      }
+      #log {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: var(--top);
+        border-top: 1px solid var(--line);
+        color: var(--tx2);
+        font-family: var(--mono);
+        font-size: 12px;
+        padding: 8px 16px;
+        min-height: 20px;
+        max-height: 120px;
+        overflow: auto;
+      }
+      #log .err {
+        color: var(--red);
+      }
+      #log .ok {
+        color: var(--green);
+      }
+      .report {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px 14px;
+        margin-top: 10px;
+        font-family: var(--mono);
+        font-size: 12.5px;
+        background: var(--panel);
+      }
+      .report .row {
+        display: flex;
+        gap: 10px;
+        padding: 2px 0;
+      }
+      .report .k {
+        color: var(--dim);
+        min-width: 150px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 10px;
+        font-weight: 700;
+        font-size: 11px;
+      }
+      .badge.ok {
+        background: rgba(65, 209, 132, 0.15);
+        color: var(--green);
+      }
+      .badge.gaps,
+      .badge.conflicts {
+        background: rgba(228, 96, 96, 0.15);
+        color: var(--red);
+      }
+      .badge.empty {
+        background: rgba(125, 131, 140, 0.15);
+        color: var(--gray);
+      }
+      .hint {
+        color: var(--dim2);
+        font-size: 11.5px;
+        margin-top: 6px;
+      }
+      .empty-note {
+        color: var(--dim);
+        padding: 14px;
+      }
+      /* chat view */
+      .chat {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        max-height: 520px;
+        overflow: auto;
+        padding: 10px 12px;
+      }
+      .msg {
+        margin: 0 0 12px;
+      }
+      .msg .who {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        margin-bottom: 3px;
+      }
+      .msg.user .who {
+        color: var(--cyan);
+      }
+      .msg.assistant .who {
+        color: var(--amber);
+      }
+      .msg .when {
+        color: var(--dim2);
+        font-weight: 400;
+        text-transform: none;
+        font-family: var(--mono);
+        font-size: 10.5px;
+      }
+      .msg .body {
+        white-space: pre-wrap;
+        word-break: break-word;
+        color: var(--tx2);
+        font-size: 13px;
+        border-left: 2px solid var(--line);
+        padding-left: 10px;
+      }
+      .msg.user .body {
+        border-left-color: rgba(45, 212, 214, 0.45);
+      }
+      .msg.assistant .body {
+        border-left-color: rgba(232, 179, 60, 0.35);
+      }
+      .cut {
+        color: var(--dim2);
+        font-size: 11px;
+        font-style: italic;
+      }
+      /* file tree */
+      .tree {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        padding: 10px 12px;
+        font-family: var(--mono);
+        font-size: 12px;
+        min-width: 300px;
+        max-width: 560px;
+        max-height: 420px;
+        overflow: auto;
+        flex: 0 1 auto;
+      }
+      .tree details {
+        margin: 0;
+      }
+      .tree summary {
+        cursor: pointer;
+        color: var(--cyan);
+        list-style: none;
+      }
+      .tree summary::before {
+        content: "▸ ";
+        color: var(--dim2);
+      }
+      .tree details[open] > summary::before {
+        content: "▾ ";
+      }
+      .tree .leaf {
+        padding-left: 18px;
+        color: var(--tx2);
+        word-break: break-all;
+      }
+      .tree .dirkids {
+        padding-left: 14px;
+        border-left: 1px solid var(--line2);
+        margin-left: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="top">
+      <div class="brand">
+        <span class="mark"></span><span class="ttl">Session Forensics</span>
+      </div>
+      <div class="sub">
+        browse · recover instructions · extract · stitch · SF-3
+      </div>
+      <div class="spacer"></div>
+      <a href="index.html">board</a>
+      <a href="studio.html">studio</a>
+    </div>
+    <main>
+      <section id="sec-sessions">
+        <h2>Sessions <span id="sessions-count" class="dim"></span></h2>
+        <div class="toolbar">
+          <button id="reload-sessions">Reload</button>
+          <input
+            id="sessions-search"
+            type="text"
+            placeholder="filter: id, project, preview…"
+          />
+          <span id="sessions-status" class="dim"></span>
+        </div>
+        <div class="tablewrap tall">
+          <table id="sessions-table">
+            <thead>
+              <tr>
+                <th>project</th>
+                <th>session</th>
+                <th>created</th>
+                <th class="num">size</th>
+                <th class="num">events</th>
+                <th class="num">user msgs</th>
+                <th class="num">tool calls</th>
+                <th>preview</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="hint">
+          Every session in the corpus, newest first. Click a row to open its
+          detail: chat, user messages, tool calls, files, file tree. The first
+          load decodes the whole corpus once (server cache); later loads answer
+          from memory.
+        </div>
+      </section>
+
+      <section id="sec-detail" hidden>
+        <h2>Session detail</h2>
+        <div id="detail-head" class="report"></div>
+        <div id="detail-trunc" class="hint"></div>
+
+        <h3>Chat</h3>
+        <div id="chat" class="chat">
+          <div class="empty-note">no conversation</div>
+        </div>
+
+        <h3>User messages <span id="um-count" class="dim"></span></h3>
+        <div class="tablewrap">
+          <table id="um-table">
+            <thead>
+              <tr>
+                <th>time</th>
+                <th class="num">line</th>
+                <th>message</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <h3>Tool calls <span id="tc-count" class="dim"></span></h3>
+        <div class="tablewrap">
+          <table id="tc-table">
+            <thead>
+              <tr>
+                <th>time</th>
+                <th>tool</th>
+                <th>file</th>
+                <th>arguments</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <h3>Files</h3>
+        <div
+          style="
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+          "
+        >
+          <div
+            class="tablewrap"
+            style="flex: 1; min-width: 340px; max-height: 420px"
+          >
+            <table id="files-table">
+              <thead>
+                <tr>
+                  <th>path</th>
+                  <th class="num">tool calls</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="file-tree" class="tree"></div>
+        </div>
+      </section>
+
+      <section id="sec-payloads">
+        <h2>Payloads</h2>
+        <div class="toolbar">
+          <select id="session-filter">
+            <option value="">all sessions</option>
+          </select>
+          <select id="tag-filter">
+            <option value="">all tags</option>
+            <option value="read-result">read-result</option>
+            <option value="write-payload">write-payload</option>
+            <option value="numbered-block">numbered-block</option>
+            <option value="image-b64">image-b64</option>
+          </select>
+          <label
+            >floor <input id="floor" type="number" value="64" min="0"
+          /></label>
+          <button id="load-inventory">Load inventory</button>
+        </div>
+        <div id="inv-stats" class="stats"></div>
+        <div class="tablewrap">
+          <table id="inv-table">
+            <thead>
+              <tr>
+                <th>tag</th>
+                <th class="num">len</th>
+                <th>sha256</th>
+                <th class="num">line</th>
+                <th>session</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="hint">
+          Export is ARM → CONFIRM. The payload is written verbatim to the
+          server's quarantine dir with a provenance sidecar — never into the
+          indexed tree.
+        </div>
+      </section>
+
+      <section id="sec-stitch">
+        <h2>Stitch a file</h2>
+        <div class="toolbar">
+          <input
+            id="stitch-path"
+            type="text"
+            placeholder="path substring, e.g. fleet-cpp\src\gitcore\objects.h"
+          />
+          <button id="stitch-btn">Stitch</button>
+        </div>
+        <div id="stitch-report"></div>
+        <div class="hint">
+          Rebuilds a file from the line-numbered read payloads whose path
+          carries the substring. Gaps or disagreeing duplicate reads are
+          reported and the write is refused — no winner is ever picked.
+        </div>
+      </section>
+    </main>
+    <div id="log"></div>
+
+    <script>
+      "use strict";
+      const $ = (s) => document.querySelector(s);
+      const esc = (s) =>
+        String(s).replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      const fmtBytes = (n) =>
+        n < 1024
+          ? n + " B"
+          : n < 1048576
+            ? (n / 1024).toFixed(1) + " KB"
+            : (n / 1048576).toFixed(2) + " MB";
+      const fmtMs = (ms) => {
+        const n = Number(ms);
+        if (!ms || isNaN(n) || n <= 0) return "—";
+        return new Date(n).toLocaleString();
+      };
+
+      function log(msg, cls) {
+        const el = $("#log");
+        const line = document.createElement("div");
+        if (cls) line.className = cls;
+        line.textContent = msg;
+        el.appendChild(line);
+        while (el.childElementCount > 6) el.removeChild(el.firstChild);
+        el.scrollTop = el.scrollHeight;
+      }
+
+      async function api(path, opts) {
+        const res = await fetch(path, opts);
+        const text = await res.text();
+        let body = null;
+        try {
+          body = JSON.parse(text);
+        } catch (e) {
+          /* non-JSON */
+        }
+        if (!res.ok) {
+          const msg = body && body.error ? body.error : "HTTP " + res.status;
+          throw new Error(msg);
+        }
+        return body;
+      }
+
+      // ---- sessions -------------------------------------------------------------
+      let sessions = [];
+      let selId = "";
+
+      function sessionRow(s) {
+        const tr = document.createElement("tr");
+        tr.dataset.id = s.id;
+        tr.dataset.file = s.file || "";
+        if (s.id === selId) tr.classList.add("sel");
+        const preview = s.preview
+          ? s.preview.replace(/\s+/g, " ").slice(0, 90)
+          : "";
+        tr.innerHTML =
+          '<td class="mono dim">' +
+          esc(s.project || "—") +
+          "</td>" +
+          '<td class="mono" title="' +
+          esc(s.id) +
+          '">' +
+          esc(s.id.slice(0, 13)) +
+          "…</td>" +
+          "<td>" +
+          esc(fmtMs(s.created)) +
+          "</td>" +
+          '<td class="num">' +
+          esc(fmtBytes(s.bytes)) +
+          "</td>" +
+          '<td class="num">' +
+          esc(s.events) +
+          "</td>" +
+          '<td class="num">' +
+          esc(s.user_messages) +
+          "</td>" +
+          '<td class="num">' +
+          esc(s.tool_calls) +
+          "</td>" +
+          '<td class="clip dim" title="' +
+          esc(s.preview || "") +
+          '">' +
+          esc(preview) +
+          "</td>";
+        tr.addEventListener("click", () => selectSession(s));
+        return tr;
+      }
+
+      function renderSessions() {
+        const q = $("#sessions-search").value.trim().toLowerCase();
+        const tb = $("#sessions-table tbody");
+        tb.innerHTML = "";
+        let shown = 0;
+        for (const s of sessions) {
+          if (q) {
+            const hay = (
+              s.id +
+              " " +
+              (s.project || "") +
+              " " +
+              (s.preview || "")
+            ).toLowerCase();
+            if (!hay.includes(q)) continue;
+          }
+          tb.appendChild(sessionRow(s));
+          shown++;
+        }
+        $("#sessions-count").textContent =
+          sessions.length + " session(s)" + (q ? " · " + shown + " match" : "");
+        const sel = $("#session-filter");
+        const prev = sel.value;
+        sel.innerHTML = '<option value="">all sessions</option>';
+        for (const s of sessions) {
+          const o = document.createElement("option");
+          o.value = s.id;
+          o.textContent =
+            (s.project ? s.project + " · " : "") + s.id.slice(0, 13) + "…";
+          sel.appendChild(o);
+        }
+        sel.value = prev;
+      }
+
+      async function loadSessions() {
+        const status = $("#sessions-status");
+        status.textContent =
+          "loading — the first call decodes the whole corpus once…";
+        $("#reload-sessions").disabled = true;
+        try {
+          const t0 = Date.now();
+          sessions = await api("/api/sessions");
+          sessions.sort(
+            (a, b) => Number(b.created || 0) - Number(a.created || 0),
+          );
+          renderSessions();
+          status.textContent =
+            "loaded in " + ((Date.now() - t0) / 1000).toFixed(1) + "s";
+          log("sessions: " + sessions.length + " loaded", "ok");
+        } catch (e) {
+          status.textContent = "";
+          log("sessions: " + e.message, "err");
+        } finally {
+          $("#reload-sessions").disabled = false;
+        }
+      }
+
+      // ---- session detail -------------------------------------------------------
+      async function selectSession(s) {
+        selId = s.id;
+        document
+          .querySelectorAll("#sessions-table tbody tr")
+          .forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === s.id));
+        $("#session-filter").value = s.id;
+        const sec = $("#sec-detail");
+        sec.hidden = false;
+        $("#detail-head").innerHTML =
+          '<div class="row"><span class="k">loading…</span><span></span></div>';
+        $("#detail-trunc").textContent = "";
+        try {
+          const d = await api(
+            "/api/sessions/detail?file=" + encodeURIComponent(s.file || ""),
+          );
+          renderDetail(d);
+          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (e) {
+          $("#detail-head").innerHTML =
+            '<div class="row"><span class="k">error</span><span class="mono">' +
+            esc(e.message) +
+            "</span></div>";
+          log("detail: " + e.message, "err");
+        }
+      }
+
+      function renderDetail(d) {
+        let head = "";
+        const row = (k, v, cls) =>
+          '<div class="row"><span class="k">' +
+          k +
+          "</span><span" +
+          (cls ? ' class="' + cls + '"' : "") +
+          ">" +
+          v +
+          "</span></div>";
+        head += row("session id", esc(d.session_id), "mono");
+        head += row("file", esc(d.file), "mono");
+        if (d.cwd) head += row("cwd", esc(d.cwd), "mono");
+        head += row("created", esc(fmtMs(d.created)));
+        head += row("events", esc(d.total_events), "mono");
+        $("#detail-head").innerHTML = head;
+
+        // honesty: server caps are real; totals say what the file holds
+        const t = d.totals || {};
+        const notes = [];
+        for (const [label, tot, got] of [
+          ["user messages", t.user_messages, d.user_messages.length],
+          [
+            "assistant messages",
+            t.assistant_messages,
+            d.assistant_messages.length,
+          ],
+          ["tool calls", t.tool_calls, d.tool_calls.length],
+          ["tool results", t.tool_results, d.tool_results.length],
+        ]) {
+          if (tot > got)
+            notes.push(
+              label + ": " + got + " of " + tot + " returned (row cap)",
+            );
+        }
+        const anyTextCut =
+          d.user_messages.some((m) => m.truncated) ||
+          d.assistant_messages.some((m) => m.truncated);
+        if (anyTextCut)
+          notes.push("some message texts hit the server's character cap");
+        $("#detail-trunc").textContent = notes.length
+          ? "capped: " + notes.join(" · ")
+          : "";
+
+        renderChat(d);
+        renderUserMessages(d);
+        renderToolCalls(d);
+        renderFiles(d);
+      }
+
+      // chat: user + assistant merged in time order; user first on ties
+      function renderChat(d) {
+        const merged = [];
+        for (const m of d.user_messages)
+          merged.push({
+            time: m.time,
+            role: "user",
+            text: m.text,
+            truncated: m.truncated,
+          });
+        for (const m of d.assistant_messages)
+          merged.push({
+            time: m.time,
+            role: "assistant",
+            text: m.text,
+            truncated: m.truncated,
+          });
+        merged.sort(
+          (a, b) =>
+            (a.time || 0) - (b.time || 0) || (a.role === "user" ? -1 : 1),
+        );
+        const chat = $("#chat");
+        chat.innerHTML = "";
+        if (!merged.length) {
+          chat.innerHTML = '<div class="empty-note">no conversation</div>';
+          return;
+        }
+        for (const m of merged) {
+          const div = document.createElement("div");
+          div.className = "msg " + m.role;
+          div.innerHTML =
+            '<div class="who">' +
+            (m.role === "user" ? "user" : "assistant") +
+            ' <span class="when">' +
+            esc(fmtMs(m.time)) +
+            "</span></div>" +
+            '<div class="body">' +
+            esc(m.text) +
+            "</div>" +
+            (m.truncated
+              ? '<div class="cut">text truncated by the server cap</div>'
+              : "");
+          chat.appendChild(div);
+        }
+      }
+
+      function renderUserMessages(d) {
+        const tb = $("#um-table tbody");
+        tb.innerHTML = "";
+        $("#um-count").textContent = "(" + d.user_messages.length + ")";
+        if (!d.user_messages.length) {
+          tb.innerHTML =
+            '<tr><td colspan="3" class="empty-note">no user messages</td></tr>';
+          return;
+        }
+        for (const m of d.user_messages) {
+          const tr = document.createElement("tr");
+          tr.style.cursor = "default";
+          tr.innerHTML =
+            "<td>" +
+            esc(fmtMs(m.time)) +
+            "</td>" +
+            '<td class="num">' +
+            esc(m.line) +
+            "</td>" +
+            '<td class="wrap">' +
+            esc(m.text) +
+            (m.truncated ? ' <span class="cut">(truncated)</span>' : "") +
+            "</td>";
+          tb.appendChild(tr);
+        }
+      }
+
+      function renderToolCalls(d) {
+        const tb = $("#tc-table tbody");
+        tb.innerHTML = "";
+        $("#tc-count").textContent = "(" + d.tool_calls.length + ")";
+        if (!d.tool_calls.length) {
+          tb.innerHTML =
+            '<tr><td colspan="4" class="empty-note">no tool calls</td></tr>';
+          return;
+        }
+        for (const c of d.tool_calls) {
+          const tr = document.createElement("tr");
+          tr.style.cursor = "default";
+          tr.innerHTML =
+            "<td>" +
+            esc(fmtMs(c.time)) +
+            "</td>" +
+            '<td class="mono">' +
+            esc(c.name) +
+            "</td>" +
+            '<td class="mono dim clip" title="' +
+            esc(c.file) +
+            '">' +
+            esc(c.file || "—") +
+            "</td>" +
+            '<td class="mono clip" title="' +
+            esc(c.args) +
+            '">' +
+            esc(c.args) +
+            (c.args_truncated ? "…" : "") +
+            "</td>";
+          tb.appendChild(tr);
+        }
+      }
+
+      // files: unique paths touched + per-path tool-call counts + the tree
+      function renderFiles(d) {
+        const counts = new Map();
+        for (const c of d.tool_calls)
+          if (c.file) counts.set(c.file, (counts.get(c.file) || 0) + 1);
+        const tb = $("#files-table tbody");
+        tb.innerHTML = "";
+        const tree = $("#file-tree");
+        tree.innerHTML = "";
+        if (!d.files.length) {
+          tb.innerHTML =
+            '<tr><td colspan="2" class="empty-note">no file references</td></tr>';
+          tree.innerHTML = '<div class="empty-note">no file references</div>';
+          return;
+        }
+        for (const p of d.files) {
+          const tr = document.createElement("tr");
+          tr.style.cursor = "default";
+          tr.innerHTML =
+            '<td class="mono" style="white-space:normal;word-break:break-all">' +
+            esc(p) +
+            "</td>" +
+            '<td class="num">' +
+            (counts.get(p) || 0) +
+            "</td>";
+          tb.appendChild(tr);
+        }
+        // tree: split on both separators; directories collapse via <details>
+        const root = { dirs: new Map(), files: [] };
+        for (const p of d.files) {
+          const parts = p.split(/[\\/]+/).filter(Boolean);
+          let node = root;
+          for (let i = 0; i < parts.length - 1; i++) {
+            if (!node.dirs.has(parts[i]))
+              node.dirs.set(parts[i], { dirs: new Map(), files: [] });
+            node = node.dirs.get(parts[i]);
+          }
+          node.files.push(parts[parts.length - 1]);
+        }
+        function renderNode(node, depth) {
+          const frag = document.createDocumentFragment();
+          const names = [...node.dirs.keys()].sort();
+          for (const name of names) {
+            const det = document.createElement("details");
+            if (depth < 2) det.open = true;
+            const sum = document.createElement("summary");
+            sum.textContent = name + "\\";
+            det.appendChild(sum);
+            const kids = document.createElement("div");
+            kids.className = "dirkids";
+            kids.appendChild(renderNode(node.dirs.get(name), depth + 1));
+            det.appendChild(kids);
+            frag.appendChild(det);
+          }
+          for (const f of [...node.files].sort()) {
+            const div = document.createElement("div");
+            div.className = "leaf";
+            div.textContent = f;
+            frag.appendChild(div);
+          }
+          return frag;
+        }
+        tree.appendChild(renderNode(root, 0));
+      }
+
+      // ---- inventory ------------------------------------------------------------
+      async function loadInventory() {
+        const params = new URLSearchParams();
+        const sess = $("#session-filter").value;
+        const tag = $("#tag-filter").value;
+        const floor = $("#floor").value;
+        if (sess) params.set("session", sess);
+        if (tag) params.set("tag", tag);
+        if (floor !== "") params.set("floor", floor);
+        const qs = params.toString();
+        try {
+          const inv = await api(
+            "/api/sessions/inventory" + (qs ? "?" + qs : ""),
+          );
+          $("#inv-stats").textContent =
+            "files_scanned " +
+            inv.files_scanned +
+            " · floor " +
+            inv.floor +
+            " · lines " +
+            inv.stats.lines +
+            " · above_floor " +
+            inv.stats.above_floor +
+            " · tagged " +
+            inv.stats.tagged +
+            " · rows " +
+            inv.rows.length;
+          const tb = $("#inv-table tbody");
+          tb.innerHTML = "";
+          if (!inv.rows.length) {
+            tb.innerHTML =
+              '<tr><td colspan="6" class="empty-note">no payloads match</td></tr>';
+            return;
+          }
+          for (const r of inv.rows) {
+            const tr = document.createElement("tr");
+            tr.style.cursor = "default";
+            tr.innerHTML =
+              '<td><span class="tag ' +
+              esc(r.tag) +
+              '">' +
+              esc(r.tag) +
+              "</span></td>" +
+              '<td class="num">' +
+              esc(r.len) +
+              "</td>" +
+              '<td class="mono" title="' +
+              esc(r.sha256) +
+              '">' +
+              esc(r.sha256.slice(0, 16)) +
+              "…</td>" +
+              '<td class="num">' +
+              esc(r.line) +
+              "</td>" +
+              '<td class="mono dim">' +
+              esc(r.session.slice(0, 8)) +
+              "</td>" +
+              '<td><button class="export-btn" data-sha="' +
+              esc(r.sha256) +
+              '">Export</button></td>';
+            tb.appendChild(tr);
+          }
+        } catch (e) {
+          log("inventory: " + e.message, "err");
+        }
+      }
+
+      // ---- export (ARM → CONFIRM) ----------------------------------------------
+      let armedBtn = null,
+        armedTimer = null;
+      function disarm() {
+        if (armedBtn) {
+          armedBtn.classList.remove("armed");
+          armedBtn.textContent = "Export";
+        }
+        armedBtn = null;
+        if (armedTimer) {
+          clearTimeout(armedTimer);
+          armedTimer = null;
+        }
+      }
+      document.addEventListener("click", async (ev) => {
+        const btn = ev.target.closest(".export-btn");
+        if (!btn) return;
+        if (btn === armedBtn) {
+          // second click while armed → CONFIRMED
+          const sha = btn.dataset.sha;
+          disarm();
+          btn.disabled = true;
+          btn.textContent = "…";
+          try {
+            const r = await api("/api/sessions/extract", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sha256: sha }),
+            });
+            log(
+              "exported " +
+                sha.slice(0, 16) +
+                "… (" +
+                r.tag +
+                ", " +
+                r.len +
+                " B) → " +
+                r.payload,
+              "ok",
+            );
+            btn.textContent = "Exported";
+          } catch (e) {
+            log("extract: " + e.message, "err");
+            btn.textContent = "Export";
+            btn.disabled = false;
+          }
+          return;
+        }
+        // first click → ARM
+        disarm();
+        armedBtn = btn;
+        btn.classList.add("armed");
+        btn.textContent = "Confirm?";
+        armedTimer = setTimeout(disarm, 4000);
+      });
+
+      // ---- stitch ---------------------------------------------------------------
+      async function doStitch() {
+        const path = $("#stitch-path").value.trim();
+        const out = $("#stitch-report");
+        if (!path) {
+          log("stitch: enter a path substring", "err");
+          return;
+        }
+        out.innerHTML = "";
+        // The stitch door answers 409 when it refuses (gaps/conflicts) — but the body in
+        // that case is the REPORT, not an error, so parse it regardless of the HTTP status.
+        let rep;
+        try {
+          const res = await fetch("/api/sessions/stitch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: path }),
+          });
+          rep = JSON.parse(await res.text());
+        } catch (e) {
+          log("stitch: " + e.message, "err");
+          return;
+        }
+        let html = '<div class="report">';
+        html +=
+          '<div class="row"><span class="k">status</span><span class="badge ' +
+          esc(rep.status) +
+          '">' +
+          esc(rep.status) +
+          "</span></div>";
+        html +=
+          '<div class="row"><span class="k">chunks</span><span>' +
+          rep.chunks +
+          "</span></div>";
+        html +=
+          '<div class="row"><span class="k">numbers</span><span>' +
+          rep.numbers +
+          " / max " +
+          rep.max_number +
+          "</span></div>";
+        html +=
+          '<div class="row"><span class="k">overlaps</span><span>' +
+          rep.overlaps +
+          "</span></div>";
+        if (rep.gap_numbers && rep.gap_numbers.length)
+          html +=
+            '<div class="row"><span class="k">gap_numbers</span><span>' +
+            rep.gap_numbers.map(esc).join(", ") +
+            "</span></div>";
+        if (rep.conflicts && rep.conflicts.length)
+          html +=
+            '<div class="row"><span class="k">conflicts</span><span>' +
+            rep.conflicts.length +
+            " (first: " +
+            esc(rep.conflicts[0]) +
+            ")</span></div>";
+        if (rep.sha256)
+          html +=
+            '<div class="row"><span class="k">sha256</span><span class="mono">' +
+            esc(rep.sha256) +
+            "</span></div>";
+        if (rep.output)
+          html +=
+            '<div class="row"><span class="k">output</span><span class="mono">' +
+            esc(rep.output) +
+            "</span></div>";
+        html += "</div>";
+        out.innerHTML = html;
+        if (rep.status === "ok")
+          log("stitch ok: " + rep.numbers + " lines → " + rep.output, "ok");
+        else log("stitch " + rep.status + " — reconstruction refused", "err");
+      }
+
+      // ---- wire up ---------------------------------------------------------------
+      $("#reload-sessions").addEventListener("click", loadSessions);
+      $("#sessions-search").addEventListener("input", renderSessions);
+      $("#load-inventory").addEventListener("click", loadInventory);
+      $("#session-filter").addEventListener("change", () => {
+        const id = $("#session-filter").value;
+        const s = sessions.find((x) => x.id === id);
+        if (s) selectSession(s);
+      });
+      $("#tag-filter").addEventListener("change", loadInventory);
+      $("#floor").addEventListener("change", loadInventory);
+      $("#stitch-btn").addEventListener("click", doStitch);
+      $("#stitch-path").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") doStitch();
+      });
+
+      loadSessions();
+    </script>
+  </body>
+</html>

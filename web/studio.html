@@ -1,0 +1,5023 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Studio — Projects</title>
+    <!--
+  Studio page — the project studio's phase D: the studio bar, the [+]
+  sheet (spec §5.2), and the three-column code tab (spec §5.3: files | viewer | facts).
+
+  Door-say law (G15): this page renders ONLY what the doors answered. Every reading on
+  screen comes from a door's own JSON; every absence is a sentence — the door's or,
+  where the door does not exist yet, a named one — never a blank and never a guess.
+  The gaps this page wears on its face: whole-tree byte share (the tree door lists
+  one directory),
+  license hash table (the facts door's table is not stood), import-copy-in (the new
+  door registers in place; copying is a later road), virtualized long files (the
+  read cap is 8 MiB and the page renders what the door sends).
+
+  Doors used (all ride the fleet token gate — auth.js, one token, same origin as the
+  board): GET /api/project/list, GET /api/project/status?id=, GET /api/project/log?id=&limit=,
+  GET /api/project/tree?id=&dir=&rev=, GET /api/project/file?id=&rel=&rev=,
+  GET /api/project/file-outline?id=&rel=&rev=, GET /api/project/history?id=&path=&rev=,
+  GET /api/project/meta?id=, POST /api/project/meta?id=, POST /api/project/projects/new,
+  POST /api/project/projects/adopt, GET /api/image/models.
+
+  Shapes read from the door code, not guessed: list = array of {id,name,branch,dirty,
+  bare,words} (projectsvc.cpp list door), status = {id,name,branch,dirty,bare,ahead?,
+  behind?,words?}, tree = {dir,rev,tree,entries:[{name,kind,mode,oid,size?}],words?}
+  with kind in {tree,blob,link}, file = {rel,rev,binary,content?,words?}, outline =
+  {rel,rev,lang,symbols:[{name,kind,line}],words?}, history = {rows:[{sha,subject,
+  author,when,change}],words?}, meta = {planned:[{text,done}],words?} (or the stored
+  object as-is), log = {rows:[{sha,subject,author,when,...}]} (imagesvc-style rows).
+  A refusal anywhere is rendered as the door's own quartet (code/message/detail/hint),
+  never as a generic error.
+-->
+    <style>
+      :root {
+        --bg: #0a0c0f;
+        --top: #101318;
+        --panel: #14171c;
+        --line: #23272e;
+        --tx: #e8eaed;
+        --tx2: #c8ccd2;
+        --dim: #8b9199;
+        --dim2: #5b626b;
+        --cyan: #2dd4d6;
+        --green: #41d184;
+        --amber: #e8b33c;
+        --red: #e46060;
+        --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--tx);
+        font:
+          14px/1.45 -apple-system,
+          "Segoe UI",
+          Roboto,
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #top {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 46px;
+        padding: 0 16px;
+        background: var(--top);
+        border-bottom: 1px solid var(--line);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .mark {
+        width: 11px;
+        height: 11px;
+        border-radius: 2px;
+        background: var(--cyan);
+      }
+      .ttl {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .sub {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      #top a {
+        color: var(--dim);
+        text-decoration: none;
+        font-size: 12.5px;
+      }
+      #top a:hover {
+        color: var(--tx);
+      }
+      select,
+      input[type="text"],
+      button {
+        font: inherit;
+        color: var(--tx);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 5px 9px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--dim2);
+      }
+      button.primary {
+        border-color: var(--cyan);
+        color: var(--cyan);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      main {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 18px 16px 60px;
+      }
+      section {
+        margin-bottom: 26px;
+      }
+      h2 {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--dim);
+        margin: 0 0 10px;
+        font-weight: 600;
+      }
+      h3 {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--dim);
+        margin: 14px 0 7px;
+        font-weight: 600;
+      }
+      .note {
+        color: var(--dim);
+        font-size: 13px;
+      }
+      .note.small {
+        font-size: 12px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 13px;
+      }
+      th {
+        text-align: left;
+        color: var(--dim);
+        font-weight: 600;
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      td {
+        padding: 7px 10px;
+        border-bottom: 1px solid #1b1f24;
+        vertical-align: top;
+      }
+      tr.click {
+        cursor: pointer;
+      }
+      tr.click:hover td {
+        background: #14171c;
+      }
+      .mono {
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .pill {
+        display: inline-block;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 11px;
+        color: var(--dim);
+        margin-right: 6px;
+      }
+      .pill.dirty {
+        color: var(--amber);
+        border-color: #3a3222;
+      }
+      .pill.bare {
+        color: var(--red);
+        border-color: #3a2626;
+      }
+      .pill.ok {
+        color: var(--green);
+        border-color: #22352a;
+      }
+      .quartet {
+        border: 1px solid #3a2626;
+        border-left: 3px solid var(--red);
+        border-radius: 6px;
+        padding: 10px 12px;
+        margin: 8px 0;
+        background: #16100f;
+      }
+      .quartet .qmsg {
+        color: var(--tx);
+      }
+      .quartet .qhint,
+      .quartet .qcode {
+        color: var(--dim);
+        font-size: 12px;
+        margin-top: 4px;
+      }
+      .quartet .qcode {
+        font-family: var(--mono);
+      }
+
+      /* --- the sheet (§5.2) --- */
+      #sheet-back {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        z-index: 40;
+        display: none;
+      }
+      #sheet {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 400px;
+        max-width: 92vw;
+        background: var(--panel);
+        border-left: 1px solid var(--line);
+        z-index: 41;
+        display: none;
+        flex-direction: column;
+        padding: 18px;
+        overflow-y: auto;
+      }
+      body.sheet-open #sheet-back,
+      body.sheet-open #sheet {
+        display: flex;
+      }
+      #sheet h2 {
+        margin-bottom: 14px;
+      }
+      #sheet label {
+        display: block;
+        font-size: 12px;
+        color: var(--dim);
+        margin: 12px 0 4px;
+      }
+      #sheet input[type="text"],
+      #sheet select {
+        width: 100%;
+      }
+      #sheet .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      #sheet .row input[type="checkbox"] {
+        margin: 0;
+      }
+      #sheet .acts {
+        margin-top: 18px;
+        display: flex;
+        gap: 8px;
+      }
+      .slugprev {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--cyan);
+        margin-top: 4px;
+      }
+      .hintline {
+        font-size: 12px;
+        color: var(--dim);
+        margin-top: 4px;
+      }
+      #sheet .gapnote {
+        border: 1px dashed var(--line);
+        border-radius: 6px;
+        padding: 8px 10px;
+        margin-top: 14px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      #sheet-out {
+        margin-top: 14px;
+      }
+
+      /* --- the builds tab (§5.6) --- */
+      .bldlog {
+        font-family: var(--mono);
+        font-size: 12px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px;
+        margin: 6px 0 0;
+        max-height: 320px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      #viewbuilds .issrow button {
+        margin-left: 6px;
+      }
+      #bldformhost input,
+      #bldformhost select {
+        box-sizing: border-box;
+      }
+
+      /* --- the code tab (§5.3): files | viewer | facts --- */
+      #codewrap {
+        display: none;
+      }
+      #codegrid {
+        display: grid;
+        grid-template-columns: 250px minmax(0, 1fr) 300px;
+        gap: 10px;
+        align-items: start;
+      }
+      @media (max-width: 1000px) {
+        #codegrid {
+          grid-template-columns: 210px minmax(0, 1fr);
+        }
+        #factscol {
+          grid-column: 1 / -1;
+        }
+      }
+      @media (max-width: 680px) {
+        #codegrid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .col {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px;
+        min-width: 0;
+      }
+      .colhead {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--dim);
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+
+      /* files column */
+      #filesearch {
+        width: 100%;
+        margin-bottom: 8px;
+      }
+      .tree ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .tree li {
+        margin: 0;
+      }
+      .trow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 6px;
+        border-radius: 5px;
+        cursor: pointer;
+        font-size: 13px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .trow:hover {
+        background: #1a1e24;
+      }
+      .trow.sel {
+        background: #14262a;
+        outline: 1px solid #1f4a4d;
+      }
+      .trow .tw {
+        width: 12px;
+        color: var(--dim);
+        font-family: var(--mono);
+        flex: none;
+      }
+      .trow .tn {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .trow .tsz {
+        margin-left: auto;
+        color: var(--dim2);
+        font-size: 11px;
+        font-family: var(--mono);
+        flex: none;
+      }
+      .trow .tage {
+        margin-left: 8px;
+        color: var(--dim);
+        font-size: 11px;
+        font-family: var(--mono);
+        flex: none;
+      }
+      .trow .tcs {
+        margin-left: 8px;
+        color: var(--dim);
+        font-size: 11px;
+        max-width: 40%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: none;
+      }
+      .trow .tdot {
+        margin-left: 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #d29922;
+        flex: none;
+      }
+      .trow.dir .tn {
+        color: var(--tx);
+      }
+      .trow.blob .tn {
+        color: var(--tx2);
+      }
+      .trow.dim .tn {
+        color: var(--dim2);
+      }
+      .tkids {
+        padding-left: 14px;
+      }
+      #treefoot {
+        margin-top: 10px;
+      }
+
+      /* viewer column */
+      #vhead {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      #vpath {
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--tx);
+        word-break: break-all;
+      }
+      #vactions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-left: auto;
+      }
+      #vactions button {
+        font-size: 12px;
+        padding: 3px 8px;
+      }
+      #vbody {
+        position: relative;
+      }
+      #vcode-wrap {
+        display: flex;
+        font-family: var(--mono);
+        font-size: 12.5px;
+        line-height: 1.55;
+        overflow: auto;
+        max-height: 62vh;
+        background: #0d1013;
+        border: 1px solid #1b1f24;
+        border-radius: 6px;
+      }
+      #vgutter {
+        flex: none;
+        text-align: right;
+        color: var(--dim2);
+        padding: 8px 8px 8px 10px;
+        user-select: none;
+        border-right: 1px solid #1b1f24;
+        background: #0d1013;
+        position: sticky;
+        left: 0;
+      }
+      #vgutter div {
+        cursor: pointer;
+      }
+      #vgutter div:hover {
+        color: var(--cyan);
+      }
+      #vcode {
+        margin: 0;
+        padding: 8px 12px;
+        white-space: pre;
+        flex: 1;
+      }
+      #vcode .ln-hit {
+        background: rgba(232, 179, 60, 0.12);
+      }
+      .vmsg {
+        padding: 10px 2px;
+      }
+      .blamewrap {
+        margin-top: 10px;
+      }
+      .blamerow {
+        display: flex;
+        gap: 10px;
+        padding: 2px 0;
+        font-size: 0.9em;
+      }
+      .blameline {
+        min-width: 3.5em;
+        text-align: right;
+        opacity: 0.75;
+      }
+      .blamesubj {
+        flex: 1;
+      }
+      .blamewhen {
+        opacity: 0.75;
+      }
+      #vfind {
+        display: none;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      #vfind.on {
+        display: flex;
+      }
+      #vfind input {
+        flex: 1;
+      }
+
+      /* facts column */
+      .fsec {
+        margin-bottom: 16px;
+      }
+      .frow {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 3px 0;
+        font-size: 13px;
+      }
+      .frow .fk {
+        color: var(--dim);
+        flex: none;
+        min-width: 74px;
+        font-size: 12px;
+      }
+      .frow .fv {
+        min-width: 0;
+        word-break: break-word;
+      }
+      .nothing {
+        color: var(--dim2);
+        font-style: italic;
+      }
+      .planrow {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        padding: 3px 0;
+      }
+      .planrow input[type="checkbox"] {
+        margin-top: 3px;
+      }
+      .planrow .pt {
+        flex: 1;
+        min-width: 0;
+        word-break: break-word;
+      }
+      .planrow.done .pt {
+        color: var(--dim2);
+        text-decoration: line-through;
+      }
+      .planrow button {
+        padding: 0 6px;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      .planadd {
+        display: flex;
+        gap: 6px;
+        margin-top: 7px;
+      }
+      .planadd input {
+        flex: 1;
+        min-width: 0;
+      }
+      .symrow {
+        display: flex;
+        gap: 7px;
+        padding: 2px 0;
+        font-size: 12.5px;
+        cursor: pointer;
+        border-radius: 4px;
+      }
+      .symrow:hover {
+        background: #1a1e24;
+      }
+      .symrow .sk {
+        color: var(--dim2);
+        font-family: var(--mono);
+        font-size: 11px;
+        flex: none;
+        min-width: 64px;
+      }
+      .symrow .sn {
+        font-family: var(--mono);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .symrow .sl {
+        margin-left: auto;
+        color: var(--dim2);
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+
+      /* toast */
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: 26px;
+        transform: translateX(-50%);
+        background: #14262a;
+        border: 1px solid #1f4a4d;
+        color: var(--tx);
+        padding: 7px 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        z-index: 60;
+        display: none;
+        max-width: 80vw;
+      }
+
+      details > summary {
+        cursor: pointer;
+        color: var(--dim);
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      footer {
+        color: var(--dim2);
+        font-size: 12px;
+        margin-top: 30px;
+        line-height: 1.6;
+      }
+
+      /* --- phase E: tab strip + issues tab (namespaced ps-/iss-, spec §5.1/§5.4) --- */
+      .ps-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0 0 16px;
+      }
+      .ps-tab {
+        font-size: 12.5px;
+        padding: 5px 13px;
+      }
+      .ps-tab[aria-pressed="true"] {
+        border-color: var(--cyan);
+        color: var(--cyan);
+      }
+      .ps-tab:disabled {
+        opacity: 0.45;
+      }
+      .iss-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      #issstate {
+        display: flex;
+        gap: 6px;
+      }
+      .iss-bar input[type="text"] {
+        min-width: 220px;
+        flex: 1;
+      }
+      .iss-count {
+        color: var(--dim);
+        font-size: 12px;
+        margin-left: auto;
+      }
+      .issword {
+        color: var(--dim);
+        font-size: 12px;
+        margin: 4px 0 10px;
+      }
+      .issrow {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        margin-bottom: 6px;
+        cursor: pointer;
+        background: var(--panel);
+      }
+      .issrow:hover {
+        border-color: var(--dim2);
+      }
+      .issrow.sel {
+        border-color: var(--cyan);
+      }
+      .issrow .iid {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--dim2);
+        flex: none;
+      }
+      .issrow .itt {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .issrow.closed .itt {
+        color: var(--dim);
+        text-decoration: line-through;
+      }
+      .issdot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--green);
+      }
+      .issdot.shut {
+        background: var(--dim2);
+      }
+      .issev {
+        font-size: 10.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--dim);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 1px 7px;
+        flex: none;
+      }
+      .issev.blocker {
+        color: var(--red);
+        border-color: #3a2626;
+      }
+      .issev.bug {
+        color: var(--amber);
+        border-color: #3a3222;
+      }
+      .issfiletags {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--dim);
+        flex: none;
+        max-width: 40%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tagrow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .tagrow button {
+        font-size: 10px;
+        padding: 0 6px;
+      }
+      .tagform {
+        display: flex;
+        gap: 4px;
+        margin-top: 4px;
+      }
+      .tagform input {
+        width: 84px;
+        font-size: 11px;
+        font-family: var(--mono);
+      }
+      .tagform button {
+        font-size: 10px;
+        padding: 0 8px;
+      }
+      .issdetail {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        padding: 14px 16px;
+        margin: 10px 0 16px;
+      }
+      .issdetail h3 {
+        margin-top: 0;
+      }
+      .issmeta {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--dim);
+        margin-bottom: 10px;
+      }
+      .issbody {
+        white-space: pre-wrap;
+        font-size: 13px;
+        color: var(--tx2);
+        margin: 8px 0;
+      }
+      .isslabel {
+        display: inline-block;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 1px 9px;
+        font-size: 11px;
+        color: var(--dim);
+        margin: 0 5px 5px 0;
+      }
+      .issfiletag {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--tx2);
+        background: #101318;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 2px 8px;
+        margin: 0 6px 6px 0;
+        display: inline-block;
+      }
+      .isscomment {
+        border-left: 2px solid var(--line);
+        padding: 4px 0 4px 10px;
+        margin: 8px 0;
+      }
+      .isscomment .who {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .isscomment .cbody {
+        white-space: pre-wrap;
+        font-size: 13px;
+        color: var(--tx2);
+      }
+      .isslink {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--cyan);
+        margin-right: 8px;
+      }
+      .issform {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        padding: 12px 14px;
+        margin: 10px 0;
+      }
+      .issform label {
+        display: block;
+        font-size: 12px;
+        color: var(--dim);
+        margin: 10px 0 4px;
+      }
+      .issform input[type="text"],
+      .issform input[type="number"],
+      .issform select,
+      .issform textarea {
+        width: 100%;
+        font: inherit;
+        color: var(--tx);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 9px;
+      }
+      .issform textarea {
+        min-height: 90px;
+        resize: vertical;
+      }
+      .issform .row2 {
+        display: flex;
+        gap: 8px;
+      }
+      .issform .row2 > * {
+        flex: 1;
+        min-width: 0;
+      }
+      .issacts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .issacts button.danger {
+        border-color: #3a2626;
+        color: var(--red);
+      }
+      .issout:empty {
+        display: none;
+      }
+      .issout {
+        margin-top: 8px;
+      }
+      .issok {
+        color: var(--green);
+        font-size: 12.5px;
+        margin-top: 6px;
+      }
+      .issfilehint {
+        font-size: 11px;
+        color: var(--dim2);
+        margin: 2px 0 8px;
+      }
+      .issfilerow {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      .issfilerow input[type="text"] {
+        flex: 1;
+        min-width: 0;
+        width: auto;
+      }
+      .issfilerow .issline {
+        flex: 0 0 58px;
+      }
+      .issfilerow .isscommit {
+        flex: 0 0 110px;
+      }
+      .issfilerow button {
+        flex: none;
+      }
+      .issfilerow {
+        position: relative;
+      }
+      .ta-drop {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        z-index: 30;
+        background: #12161b;
+        border: 1px solid #333b44;
+        max-height: 220px;
+        overflow: auto;
+      }
+      .ta-item {
+        padding: 4px 8px;
+        cursor: pointer;
+      }
+      .ta-item:hover {
+        background: #1c232b;
+      }
+    </style>
+  </head>
+  <body class="studio">
+    <div id="top">
+      <div class="brand">
+        <div class="mark"></div>
+        <div class="ttl">Studio</div>
+        <div class="sub">projects</div>
+      </div>
+      <select id="psel" title="project" style="min-width: 180px">
+        <option value="">— no project —</option>
+      </select>
+      <button id="pnew" class="primary" title="new project">[+] new</button>
+      <button id="padopt" title="register a directory that already stands">
+        adopt…
+      </button>
+      <div class="spacer"></div>
+      <a href="index.html">board</a>
+      <span
+        title="The session forensics page belongs to the sessionweb tool, not to this host: run sessionweb with a corpus root, then open http://127.0.0.1:9333/sessions.html on the fleet box's loopback."
+        >sessions · sessionweb tool · 127.0.0.1:9333</span
+      >
+    </div>
+
+    <main>
+      <nav id="pstabs" class="ps-tabs" aria-label="studio views">
+        <button
+          type="button"
+          class="ps-tab"
+          data-tab="code"
+          aria-pressed="true"
+          title="the code door family — live"
+        >
+          code
+        </button>
+        <button
+          type="button"
+          class="ps-tab"
+          data-tab="issues"
+          aria-pressed="false"
+          title="the eight issue doors — live"
+        >
+          issues
+        </button>
+        <button
+          type="button"
+          class="ps-tab"
+          data-tab="pulls"
+          aria-pressed="false"
+          title="the nine pull doors — live"
+        >
+          pulls
+        </button>
+        <button
+          type="button"
+          class="ps-tab"
+          data-tab="builds"
+          aria-pressed="false"
+          title="the seven build doors — live"
+        >
+          builds
+        </button>
+        <button
+          type="button"
+          class="ps-tab"
+          data-tab="remotes"
+          aria-pressed="false"
+          title="the remote doors — live"
+        >
+          remotes
+        </button>
+        <button
+          type="button"
+          class="ps-tab"
+          data-tab="settings"
+          aria-pressed="false"
+          title="the studio settings door — live"
+        >
+          settings
+        </button>
+      </nav>
+
+      <section id="statsline" class="note small"></section>
+
+      <div id="viewcode">
+        <section id="codewrap">
+          <div id="codegrid">
+            <div class="col" id="filescolumn">
+              <div class="colhead">Files</div>
+              <div class="branchrow">
+                <select id="branchsel" title="branch" style="min-width: 140px" hidden></select>
+                <span id="branchwords" class="note small"></span>
+              </div>
+              <div id="projfacts" class="note small"></div>
+              <div id="railreadme" class="note small"></div>
+              <input
+                type="text"
+                id="filesearch"
+                placeholder="filter loaded paths…"
+              />
+              <div class="tree" id="tree"></div>
+              <div id="treefoot" class="note small"></div>
+            </div>
+            <div class="col" id="viewercolumn">
+              <div class="colhead">Viewer</div>
+              <div id="vhead">
+                <span id="vpath" class="note">no file open</span>
+                <div id="vactions"></div>
+              </div>
+              <div id="vfind">
+                <input
+                  type="text"
+                  id="vfindbox"
+                  placeholder="find in this file…"
+                />
+                <button id="vfindclear">×</button>
+              </div>
+              <div id="vbody">
+                <div class="note vmsg" id="vmsg">
+                  Open a file from the Files column. The viewer reads the file
+                  door at HEAD; history and outline are the history and
+                  file-outline doors.
+                </div>
+              </div>
+            </div>
+            <div class="col" id="factscol">
+              <div class="colhead">Facts</div>
+              <div class="fsec" id="factsmeta">
+                <h3>Planned (meta door)</h3>
+                <div id="metalist" class="note">reading the meta door…</div>
+              </div>
+              <div class="fsec" id="factsoutline">
+                <h3>Outline (file-outline door)</h3>
+                <div id="outlinelist" class="note">
+                  no file open — the outline door reads per file.
+                </div>
+              </div>
+              <div class="fsec" id="factsmachine">
+                <h3>Machine facts</h3>
+                <div id="machinelist" class="note">reading…</div>
+              </div>
+              <div class="fsec" id="factsbuilds">
+                <h3>Builds (builds door)</h3>
+                <div id="buildchip" class="note">
+                  pick a project — the chip follows it.
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <details id="logsec">
+            <summary>Repository log (log door, 20 newest)</summary>
+            <div id="repolog" style="margin-top: 10px"></div>
+          </details>
+        </section>
+
+        <section>
+          <details id="imgsec">
+            <summary>Image models (image doors)</summary>
+            <div id="models" style="margin-top: 10px"></div>
+          </details>
+        </section>
+      </div>
+      <!-- /viewcode -->
+
+      <div id="viewissues" hidden>
+        <div class="iss-bar">
+          <div id="issstate" role="group" aria-label="state filter">
+            <button
+              type="button"
+              class="ps-tab"
+              data-state="open"
+              aria-pressed="true"
+            >
+              open
+            </button>
+            <button
+              type="button"
+              class="ps-tab"
+              data-state="closed"
+              aria-pressed="false"
+            >
+              closed
+            </button>
+            <button
+              type="button"
+              class="ps-tab"
+              data-state="all"
+              aria-pressed="false"
+            >
+              all
+            </button>
+          </div>
+          <input
+            type="text"
+            id="issfile"
+            placeholder="file filter — repo-relative path, exact match"
+            autocomplete="off"
+          />
+          <label class="note small">
+            <input type="checkbox" id="isscompact" /> compact rows
+          </label>
+          <button type="button" id="issrefresh">refresh</button>
+          <button type="button" id="issnew" class="primary">new issue</button>
+          <span id="isscount" class="iss-count"></span>
+        </div>
+        <div id="isswords" class="issword"></div>
+        <div id="isslist" aria-live="polite"></div>
+        <div id="issdetail"></div>
+        <div id="issformhost"></div>
+      </div>
+
+      <div id="viewpulls" hidden>
+        <div class="iss-bar">
+          <div id="pullstate" role="group" aria-label="state filter">
+            <button
+              type="button"
+              class="ps-tab"
+              data-state="open"
+              aria-pressed="true"
+            >
+              open
+            </button>
+            <button
+              type="button"
+              class="ps-tab"
+              data-state="merged"
+              aria-pressed="false"
+            >
+              merged
+            </button>
+            <button
+              type="button"
+              class="ps-tab"
+              data-state="closed"
+              aria-pressed="false"
+            >
+              closed
+            </button>
+            <button
+              type="button"
+              class="ps-tab"
+              data-state="all"
+              aria-pressed="false"
+            >
+              all
+            </button>
+          </div>
+          <button type="button" id="pullrefresh">refresh</button>
+          <button type="button" id="pullnew" class="primary">new pull</button>
+          <span id="pullcount" class="iss-count"></span>
+        </div>
+        <div id="pullwords" class="issword"></div>
+        <div id="pulllist" aria-live="polite"></div>
+        <div id="pulldetail"></div>
+        <div id="pullformhost"></div>
+      </div>
+
+      <div id="viewbuilds" hidden>
+        <div class="iss-bar">
+          <button type="button" id="bldrefresh">refresh</button>
+          <button type="button" id="bldnew" class="primary">
+            new definition
+          </button>
+          <span id="bldcount" class="iss-count"></span>
+        </div>
+        <div id="bldrefuse"></div>
+        <div id="bldwords" class="issword"></div>
+        <div class="colhead">definitions</div>
+        <div id="blddefs" aria-live="polite"></div>
+        <div class="colhead" style="margin-top: 14px">
+          runs — newest first
+        </div>
+        <div id="bldruns" aria-live="polite"></div>
+        <div id="bldlogwrap" hidden>
+          <div class="colhead">
+            run log <span id="bldlogmeta" class="note small"></span>
+          </div>
+          <pre id="bldlog" class="bldlog"></pre>
+        </div>
+        <div id="bldformhost"></div>
+      </div>
+
+      <div id="viewremotes" hidden>
+        <div class="iss-bar">
+          <button type="button" id="remrefresh">refresh</button>
+          <span id="remcount" class="iss-count"></span>
+        </div>
+        <div id="remrefuse"></div>
+        <div id="remwords" class="issword"></div>
+        <div class="colhead">remote table</div>
+        <div id="rlist" aria-live="polite"></div>
+        <form id="raddform" class="issform" autocomplete="off">
+          <label for="rname">name</label>
+          <input
+            type="text"
+            id="rname"
+            placeholder="github"
+            autocomplete="off"
+          />
+          <label for="rurl">url</label>
+          <input
+            type="text"
+            id="rurl"
+            placeholder="http://host:port/git/slug"
+            autocomplete="off"
+          />
+          <div class="hintline">
+            the add door answers add, rename and remove; fetch, pull and push
+            stand at their own doors and ride the row buttons
+          </div>
+          <div class="row2">
+            <button type="submit" class="primary">add remote</button>
+          </div>
+        </form>
+        <form id="rrenameform" class="issform" autocomplete="off">
+          <label for="rfrom">rename from</label>
+          <input
+            type="text"
+            id="rfrom"
+            placeholder="origin"
+            autocomplete="off"
+          />
+          <label for="rto">rename to</label>
+          <input
+            type="text"
+            id="rto"
+            placeholder="upstream"
+            autocomplete="off"
+          />
+          <div class="row2">
+            <button type="submit">rename remote</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="viewsettings" hidden>
+        <div class="iss-bar">
+          <button type="button" id="setrefresh">refresh</button>
+        </div>
+        <div id="setwords" class="issword"></div>
+        <div id="setrefuse"></div>
+        <form id="setform" class="issform" autocomplete="off">
+          <label for="set-branch">default branch</label>
+          <input
+            type="text"
+            id="set-branch"
+            placeholder="main"
+            autocomplete="off"
+          />
+          <label for="set-protected">protected branches</label>
+          <input
+            type="text"
+            id="set-protected"
+            placeholder="main, release"
+            autocomplete="off"
+          />
+          <div class="hintline">
+            comma-separated — the merge door will not fast-forward over them
+            without a pull
+          </div>
+          <label>merge-style policy</label>
+          <div class="row2">
+            <label
+              ><input type="checkbox" id="set-ms-ff" value="ff" /> ff</label
+            >
+            <label
+              ><input type="checkbox" id="set-ms-mc" value="merge-commit" />
+              merge-commit</label
+            >
+            <label
+              ><input type="checkbox" id="set-ms-sq" value="squash" />
+              squash</label
+            >
+          </div>
+          <label for="set-threshold">approval threshold</label>
+          <input type="number" id="set-threshold" min="1" step="1" value="1" />
+          <div class="hintline">
+            approvals a pull needs before the merge door will land it
+          </div>
+          <div class="issacts">
+            <button type="submit" class="primary">save settings</button>
+          </div>
+        </form>
+        <div id="setout" class="issout"></div>
+        <div class="hintline">
+          not yet standing: issue-label vocabulary, repo size stats with [gc
+          now], and bundle export/import — each waits on the door that writes
+          it, named here so the tab does not pretend the fields do not exist.
+        </div>
+      </div>
+
+      <footer>
+        This page renders only what the doors answered. Project doors ride
+        /api/project/*, image doors /api/image/*; the daemon's boot log names
+        every registered door per boot. Gaps named on the page: whole-tree byte share, the license hash
+        table, import copy-in, virtualized long files.
+      </footer>
+    </main>
+
+    <div id="sheet-back"></div>
+    <div id="sheet" role="dialog" aria-modal="true" aria-label="new project">
+      <h2>New project</h2>
+      <div id="sheet-body">
+        <label for="f-name">Name</label>
+        <input type="text" id="f-name" autocomplete="off" />
+        <div class="slugprev" id="f-slug"></div>
+        <label for="f-branch">Branch</label>
+        <input type="text" id="f-branch" value="main" autocomplete="off" />
+        <div class="row">
+          <input type="checkbox" id="f-readme" checked /><label
+            for="f-readme"
+            style="margin: 0"
+            >initial commit carries a README</label
+          >
+        </div>
+        <label for="f-license">License</label>
+        <select id="f-license">
+          <option value="none" selected>none</option>
+          <option value="MIT">MIT</option>
+          <option value="BSD-3">BSD-3</option>
+        </select>
+        <div class="hintline">
+          Apache-2.0 and GPL-3.0 are NOT in the picker: the studio does not
+          embed those texts, and the door refuses what it cannot write.
+        </div>
+        <div class="acts">
+          <button id="f-create" class="primary">create</button>
+          <button id="f-cancel">cancel</button>
+        </div>
+        <div class="gapnote">
+          Import from a folder: the new door registers and creates; copying a
+          folder in (then one commit) lands with the import road — named here
+          so the sheet does not pretend the button does not exist.
+        </div>
+        <div id="sheet-out"></div>
+      </div>
+      <div id="sheet-adoptbody" hidden>
+        <label for="a-name">Name</label>
+        <input type="text" id="a-name" autocomplete="off" />
+        <label for="a-dir">Directory on this machine</label>
+        <input
+          type="text"
+          id="a-dir"
+          placeholder="/home/you/some/repo"
+          autocomplete="off"
+        />
+        <div class="hintline">
+          Registers a directory that already stands (repo or not — the list
+          door will say what it reads). Copy-in with a first commit is the
+          import road, named above.
+        </div>
+        <div class="acts">
+          <button id="a-go" class="primary">adopt</button>
+          <button id="a-cancel">cancel</button>
+        </div>
+        <div id="adopt-out"></div>
+      </div>
+    </div>
+
+    <div id="toast"></div>
+
+    <script>
+      // The page declares its own probe (auth.js:2-3). The probe answers ONE law:
+      // machine reachable + credential valid (auth.js:190-222). /api/board is the
+      // control daemon's own door — same /api/ token gate, measured 401 without a
+      // token / 200 with one in ~0.8ms on the NUC. /api/project/list rides the same
+      // gate but walks the whole repo registry (measured 8.38s), so as a probe it
+      // always blows the 4s PROBE_MS (auth.js:71) and maps to 'down' — the studio
+      // could never unlock. A feature door's latency is its own defect, not the
+      // probe's job. Trade-off, stated: on a project-only webd host /api/board is
+      // absent, so the card says "no door here" — webd is a dev host; the studio's
+      // home is fleet-control, where this probe is correct and fast.
+      window.FLEET_AUTH_PROBE = "/api/board";
+    </script>
+    <script src="auth.js"></script>
+    <script>
+      (function () {
+        "use strict";
+        var booted = false;
+        var state = {
+          projects: [],
+          current: null,
+          rev: "", // selected branch; "" means HEAD as the door reads it
+          tree: {},
+          file: null,
+          blame: null, // per-line attribution of the open file; null = off
+          outline: null,
+          mode: "view", // view | history
+          meta: null,
+          filter: "",
+          tab: "code", // code | issues (spec §5.1)
+          iss: null, // issues-tab state, built lazily by issState()
+          pul: null, // pulls-tab state, built lazily by pullState()
+          bld: null, // builds-tab state, built lazily on first use
+        };
+
+        function el(tag, cls, text) {
+          var e = document.createElement(tag);
+          if (cls) e.className = cls;
+          if (text !== undefined) e.textContent = text;
+          return e;
+        }
+        function clear(node) {
+          while (node.firstChild) node.removeChild(node.firstChild);
+        }
+        function $(id) {
+          return document.getElementById(id);
+        }
+
+        // One honesty quartet, in the door's own words (code/message/detail/hint). A refusal
+        // is rendered as the refusal the door wrote — never softened, never replaced.
+        function quartet(host, j) {
+          var box = el("div", "quartet");
+          box.appendChild(
+            el(
+              "div",
+              "qmsg",
+              (j && j.message) || "(the door said nothing with it)",
+            ),
+          );
+          if (j && j.detail) box.appendChild(el("div", "qhint", j.detail));
+          if (j && j.hint) box.appendChild(el("div", "qhint", j.hint));
+          if (j && j.code) box.appendChild(el("div", "qcode", String(j.code)));
+          host.appendChild(box);
+        }
+
+        function authHeaders() {
+          var tok = window.fleetAuth ? fleetAuth.token() : null;
+          return tok ? { Authorization: "Bearer " + tok } : {};
+        }
+
+        function getJSON(path, cb) {
+          fetch(path, { headers: authHeaders() })
+            .then(function (r) {
+              return r.text().then(function (t) {
+                var j = null;
+                try {
+                  j = t ? JSON.parse(t) : null;
+                } catch (e) {
+                  j = null;
+                }
+                return { status: r.status, body: j };
+              });
+            })
+            .then(function (x) {
+              if (x.status === 401 && window.fleetAuth) fleetAuth.relock();
+              cb(x.status, x.body);
+            })
+            .catch(function (err) {
+              cb(0, {
+                code: "network",
+                message: "the daemon did not answer: " + String(err),
+                detail: "",
+                hint: "check that fleet-control is running on this origin",
+              });
+            });
+        }
+
+        function postJSON(path, obj, cb) {
+          var h = authHeaders();
+          h["Content-Type"] = "application/json";
+          fetch(path, {
+            method: "POST",
+            headers: h,
+            body: JSON.stringify(obj || {}),
+          })
+            .then(function (r) {
+              return r.text().then(function (t) {
+                var j = null;
+                try {
+                  j = t ? JSON.parse(t) : null;
+                } catch (e) {
+                  j = null;
+                }
+                return { status: r.status, body: j };
+              });
+            })
+            .then(function (x) {
+              if (x.status === 401 && window.fleetAuth) fleetAuth.relock();
+              cb(x.status, x.body);
+            })
+            .catch(function (err) {
+              cb(0, {
+                code: "network",
+                message: "the daemon did not answer: " + String(err),
+                detail: "",
+                hint: "check that fleet-control is running on this origin",
+              });
+            });
+        }
+
+        // A body is a refusal quartet when it carries the door's code/message instead of data.
+        function isRefusal(b) {
+          return !b || b.code !== undefined || b.message !== undefined;
+        }
+
+        function toast(msg) {
+          var t = $("toast");
+          t.textContent = msg;
+          t.style.display = "block";
+          clearTimeout(toast._h);
+          toast._h = setTimeout(function () {
+            t.style.display = "none";
+          }, 2600);
+        }
+
+        function copyText(s) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(s).then(
+              function () {
+                toast("copied: " + s);
+              },
+              function () {
+                toast("the clipboard refused: " + s);
+              },
+            );
+          } else toast("this page has no clipboard road: " + s);
+        }
+
+        // --- the id-gated doors ------------------------------------------------------
+        function cur() {
+          return state.current;
+        }
+        function q(extra) {
+          return "?id=" + encodeURIComponent(cur()) + (extra || "");
+        }
+
+        // --- projects ---------------------------------------------------------------
+        function loadProjects(prefer) {
+          getJSON("/api/project/list", function (status, body) {
+            var sel = $("psel");
+            clear(sel);
+            if (status !== 200 || isRefusal(body)) {
+              sel.appendChild(el("option", null, "(the list door refused)"));
+              var host = $("statsline");
+              clear(host);
+              quartet(host, body);
+              return;
+            }
+            state.projects = Array.isArray(body) ? body : [];
+            sel.appendChild(el("option", "", "— no project —"));
+            state.projects.forEach(function (p) {
+              var o = el(
+                "option",
+                "",
+                (p.name || p.id) + "  (" + (p.branch || "?") + ")",
+              );
+              o.value = p.id;
+              sel.appendChild(o);
+            });
+            var want =
+              prefer ||
+              readIdFromUrl() ||
+              (state.current &&
+              state.projects.some(function (p) {
+                return p.id === state.current;
+              })
+                ? state.current
+                : "") ||
+              (state.projects.length === 1 ? state.projects[0].id : "");
+            if (want) {
+              sel.value = want;
+              selectProject(want, true);
+            } else {
+              state.current = null;
+              $("codewrap").style.display = "none";
+              $("statsline").textContent = state.projects.length
+                ? "Pick a project above, or press [+] new."
+                : "No projects are registered. Press [+] new to create one, or adopt… to register a directory that already stands.";
+              if (state.tab === "issues") issNoProject();
+              if (state.tab === "settings") setNoProject();
+              if (state.tab === "remotes") remNoProject();
+            }
+          });
+        }
+
+        function readIdFromUrl() {
+          var m = /[?&]id=([^&]+)/.exec(location.search);
+          return m ? decodeURIComponent(m[1]) : "";
+        }
+
+        function selectProject(id, fromUrl) {
+          state.current = id || null;
+          state.rev = "";
+          state.tree = {};
+          state.file = null;
+          state.outline = null;
+          state.mode = "view";
+          if (state.iss) state.iss.selected = null;
+          clear($("issdetail"));
+          clear($("issformhost"));
+          $("isscount").textContent = "";
+          $("isswords").textContent = "";
+          if (state.pul) state.pul.selected = null;
+          clear($("pulldetail"));
+          clear($("pullformhost"));
+          $("pullcount").textContent = "";
+          $("pullwords").textContent = "";
+          if (fromUrl !== true) {
+            history.replaceState(null, "", studioUrl());
+          }
+          if (!id) {
+            $("codewrap").style.display = "none";
+            clear($("projfacts"));
+            resetViewer();
+            if (state.tab === "issues") issNoProject();
+            if (state.tab === "pulls") pullNoProject();
+            if (state.tab === "settings") setNoProject();
+            if (state.tab === "remotes") remNoProject();
+            return;
+          }
+          $("codewrap").style.display = "block";
+          loadStatus();
+          loadBranches();
+          loadProjectFacts();
+          loadTree("");
+          loadMeta();
+          loadRepoLog();
+          loadMachineFacts();
+          resetViewer(
+            'select "' + id + '" — open a file from the Files column.',
+          );
+          loadOutline(null);
+          if (state.tab === "builds") bldLoad();
+          else bldStopPoll();
+          bldChip();
+          if (state.tab === "issues") issLoadList();
+          if (state.tab === "pulls") pullLoadList();
+          if (state.tab === "settings") setLoad();
+          if (state.tab === "remotes") remLoadList();
+        }
+
+        $("branchsel").addEventListener("change", function () {
+          state.rev = this.value;
+          state.tree = {};
+          clear($("tree"));
+          loadTree("");
+          if (state.file && state.file.rel) openFile(state.file.rel);
+        });
+
+        $("psel").addEventListener("change", function () {
+          selectProject(this.value || null);
+        });
+
+        function loadStatus() {
+          var host = $("statsline");
+          clear(host);
+          host.appendChild(el("span", "note", "reading status…"));
+          getJSON("/api/project/status" + q(), function (s, b) {
+            clear(host);
+            if (s !== 200 || isRefusal(b)) {
+              quartet(host, b);
+              return;
+            }
+            var line = el("div");
+            line.appendChild(el("span", "mono", b.id + ""));
+            if (b.branch)
+              line.appendChild(el("span", "pill", "branch " + b.branch));
+            if (b.bare) line.appendChild(el("span", "pill bare", "bare"));
+            if (b.dirty) line.appendChild(el("span", "pill dirty", "dirty"));
+            if (!b.bare && b.dirty === false)
+              line.appendChild(el("span", "pill ok", "clean"));
+            if (typeof b.ahead === "number")
+              line.appendChild(el("span", "pill", "ahead " + b.ahead));
+            if (typeof b.behind === "number")
+              line.appendChild(el("span", "pill", "behind " + b.behind));
+            host.appendChild(line);
+            if (b.words) host.appendChild(el("div", "note small", b.words));
+          });
+        }
+
+        // --- files column -----------------------------------------------------------
+        // The rev rides with every tree ask: a branch picked in the Files column
+        // head must reach the directories expanded beneath it too.
+        function treeUrl(dir) {
+          return (
+            "/api/project/tree" +
+            q(dir ? "&dir=" + encodeURIComponent(dir) : "") +
+            (state.rev ? "&rev=" + encodeURIComponent(state.rev) : "")
+          );
+        }
+
+        // The branch list is the door's answer (branches_json): names, the head
+        // flag, and the door's own words when a count could not be read. The
+        // select carries names; a refusal renders as words, never as a silent
+        // empty list.
+        function loadBranches() {
+          var sel = $("branchsel");
+          var words = $("branchwords");
+          clear(words);
+          sel.hidden = true;
+          clear(sel);
+          if (!cur()) return;
+          getJSON("/api/project/branches" + q(), function (s, b) {
+            if (s !== 200 || isRefusal(b)) {
+              if (isRefusal(b) && b && b.message)
+                words.appendChild(el("span", "", b.message));
+              return;
+            }
+            var rows = Array.isArray(b) ? b : [];
+            rows.forEach(function (row) {
+              if (!row || typeof row.name !== "string" || row.name === "")
+                return;
+              var opt = document.createElement("option");
+              opt.value = row.name;
+              opt.textContent = row.name;
+              if (state.rev === row.name) opt.selected = true;
+              else if (!state.rev && row.head) opt.selected = true;
+              sel.appendChild(opt);
+            });
+            rows.forEach(function (row) {
+              if (row && row.head && row.words && $("branchwords").childElementCount === 0)
+                $("branchwords").appendChild(el("span", "", row.words));
+            });
+            if (sel.options.length) sel.hidden = false;
+          });
+        }
+
+        // The project facts row: counts only what the doors answered. A refusal
+        // renders as its own words; a count is never made up to fill the row.
+        function loadProjectFacts() {
+          var host = $("projfacts");
+          clear(host);
+          if (!cur()) return;
+          getJSON("/api/project/status" + q(), function (sl, lb) {
+            if (!cur()) return;
+            if (sl !== 200 || isRefusal(lb)) {
+              if (isRefusal(lb) && lb && lb.message)
+                host.appendChild(el("div", "", "commits: " + lb.message));
+            } else if (lb && typeof lb.commits === "number") {
+              host.appendChild(el("div", "", "commits " + lb.commits));
+            }
+            // The rail's creation line: the door answers created_at only when the
+            // registry holds one; absent stays absent, never guessed.
+            if (lb && typeof lb.created_at === "string" && lb.created_at.length >= 10)
+              host.appendChild(el("div", "", "created " + lb.created_at.slice(0, 10)));
+            getJSON("/api/project/branches" + q(), function (sb, bb) {
+            if (!cur()) return;
+            if (sb !== 200 || !Array.isArray(bb) || isRefusal(bb)) {
+              if (isRefusal(bb) && bb && bb.message)
+                host.appendChild(el("div", "", "branches: " + bb.message));
+              return;
+            }
+            host.appendChild(el("div", "", "branches " + bb.length));
+            getJSON("/api/project/tags" + q(), function (st, tb) {
+              if (!cur()) return;
+              if (st !== 200 || isRefusal(tb)) {
+                if (isRefusal(tb) && tb && tb.message)
+                  host.appendChild(el("div", "", "tags: " + tb.message));
+                else host.appendChild(el("div", "", "tags door did not answer"));
+                return;
+              }
+              var rows = Array.isArray(tb) ? tb : [];
+              host.appendChild(el("div", "", "tags " + rows.length));
+              var words = el("div", "tagwords note small");
+              host.appendChild(words);
+              function showTagWords(b, s) {
+                words.textContent =
+                  b && b.message ? b.message : "the tag door answered " + s;
+              }
+              rows.forEach(function (row) {
+                if (!row || typeof row.name !== "string") return;
+                var line = el("div", "tagrow");
+                line.appendChild(el("span", "", row.name));
+                var take = el("button", null, "take");
+                take.addEventListener("click", function () {
+                  postJSON(
+                    "/api/project/tags/delete" + q(),
+                    { name: row.name },
+                    function (s, b) {
+                      if (s === 200 && b && b.code === "OK") loadProjectFacts();
+                      else showTagWords(b, s);
+                    },
+                  );
+                });
+                line.appendChild(take);
+                host.appendChild(line);
+              });
+              var form = el("div", "tagform");
+              var nin = document.createElement("input");
+              nin.type = "text";
+              nin.placeholder = "tag";
+              var rin = document.createElement("input");
+              rin.type = "text";
+              rin.placeholder = "rev";
+              var stand = el("button", null, "stand");
+              stand.addEventListener("click", function () {
+                var nm = nin.value.trim();
+                if (!nm) return;
+                var body = { name: nm };
+                var rv = rin.value.trim();
+                if (rv) body.rev = rv;
+                postJSON("/api/project/tags" + q(), body, function (s, b) {
+                  if (s === 200 && b && b.code === "OK") loadProjectFacts();
+                  else showTagWords(b, s);
+                });
+              });
+              form.appendChild(nin);
+              form.appendChild(rin);
+              form.appendChild(stand);
+              host.appendChild(form);
+              if (lb && typeof lb.created_at === "string" && lb.created_at.length >= 10)
+                host.appendChild(
+                  el("div", "", "created " + lb.created_at.slice(0, 10)),
+                );
+            });
+            });
+          });
+        }
+
+        function loadTree(dir) {
+          var host = $("tree");
+          if (dir === "") {
+            clear(host);
+          }
+          var rowHost =
+            dir === "" ? host : state.tree[dir] && state.tree[dir].host;
+          if (!rowHost) return;
+          rowHost.appendChild(el("div", "note small", "reading…"));
+          getJSON(
+            treeUrl(dir),
+            function (s, b) {
+              // the reading note belongs to whoever appended it
+              var notes = rowHost.querySelectorAll(".note.small");
+              for (var i = notes.length - 1; i >= 0; i--)
+                if (notes[i].textContent === "reading…") notes[i].remove();
+              if (s !== 200 || isRefusal(b)) {
+                quartet(rowHost, b);
+                return;
+              }
+              var entries = b && Array.isArray(b.entries) ? b.entries : [];
+              entries.sort(function (x, y) {
+                var xd = x.kind === "tree" ? 0 : 1,
+                  yd = y.kind === "tree" ? 0 : 1;
+                if (xd !== yd) return xd - yd;
+                return String(x.name).localeCompare(String(y.name));
+              });
+              var ul = el("ul");
+              entries.forEach(function (e) {
+                ul.appendChild(treeRow(dir, e));
+              });
+              rowHost.appendChild(ul);
+              if (b.words)
+                rowHost.appendChild(el("div", "note small", b.words));
+              if (dir === "")
+                $("treefoot").textContent =
+                  entries.length +
+                  " entries at the root" +
+                  (b.words ? " — words above" : "") +
+                  "; folders open on demand (the tree door lists one directory).";
+              // The rail's README link: it stands only when the tree door
+              // answered a README at the root — door-say, no guess.
+              if (dir === "") {
+                var rr = $("railreadme");
+                clear(rr);
+                for (var ri = 0; ri < entries.length; ri++) {
+                  var re = entries[ri];
+                  if (
+                    re.kind === "blob" &&
+                    (re.name === "README.md" || re.name === "README")
+                  ) {
+                    var rbtn = el("button", "", "README");
+                    (function (nm) {
+                      rbtn.addEventListener("click", function () {
+                        openFile(nm);
+                      });
+                    })(re.name);
+                    rr.appendChild(rbtn);
+                  }
+                }
+              }
+              applyFilter();
+            },
+          );
+        }
+
+        function ageText(iso) {
+          var then = new Date(iso);
+          if (isNaN(then.getTime())) return "";
+          var secs = Math.floor((Date.now() - then.getTime()) / 1000);
+          if (secs < 0) secs = 0;
+          if (secs < 60) return "just now";
+          var mins = Math.floor(secs / 60);
+          if (mins < 60) return mins + "m ago";
+          var hours = Math.floor(mins / 60);
+          if (hours < 24) return hours + "h ago";
+          var days = Math.floor(hours / 24);
+          if (days < 30) return days + "d ago";
+          var months = Math.floor(days / 30);
+          if (months < 12) return months + "mo ago";
+          return Math.floor(months / 12) + "y ago";
+        }
+
+        function treeRow(dir, e) {
+          var li = el("li");
+          var row = el("div", "trow " + (e.kind === "tree" ? "dir" : "blob"));
+          row.setAttribute("data-name", e.name);
+          row.setAttribute("data-path", dir ? dir + "/" + e.name : e.name);
+          var tw = el(
+            "span",
+            "tw",
+            e.kind === "tree" ? "▸" : e.kind === "link" ? "↪" : "·",
+          );
+          var tn = el("span", "tn", e.name);
+          row.appendChild(tw);
+          row.appendChild(tn);
+          if (typeof e.when === "string" && e.when !== "") {
+            var label = ageText(e.when);
+            if (label !== "") {
+              var age = el("span", "tage", label);
+              age.title = e.when;
+              row.appendChild(age);
+            }
+          }
+          if (typeof e.commit === "string" && e.commit !== "") {
+            var subj =
+              typeof e.subject === "string" && e.subject !== ""
+                ? e.subject
+                : e.commit.slice(0, 8);
+            var cs = el("span", "tcs", subj);
+            cs.title = e.commit;
+            row.appendChild(cs);
+          }
+          if (typeof e.issues === "number" && e.issues > 0) {
+            var dot = el("span", "tdot");
+            dot.title =
+              e.issues === 1
+                ? "1 issue touches this file"
+                : e.issues + " issues touch this file";
+            row.appendChild(dot);
+          }
+          if (e.kind === "blob" && typeof e.size === "number") {
+            row.appendChild(
+              el(
+                "span",
+                "tsz",
+                e.size < 1024
+                  ? e.size + " B"
+                  : (e.size / 1024).toFixed(1) + " KiB",
+              ),
+            );
+          }
+          row.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            if (e.kind === "tree")
+              toggleDir(li, row, tw, dir ? dir + "/" + e.name : e.name);
+            else openFile(row.getAttribute("data-path"));
+          });
+          li.appendChild(row);
+          var kids = el("div", "tkids");
+          kids.style.display = "none";
+          li.appendChild(kids);
+          li._kids = kids;
+          li._loaded = false;
+          return li;
+        }
+
+        function toggleDir(li, row, tw, path) {
+          var kids = li._kids;
+          var open = kids.style.display !== "none";
+          if (open) {
+            kids.style.display = "none";
+            tw.textContent = "▸";
+            return;
+          }
+          kids.style.display = "block";
+          tw.textContent = "▾";
+          if (!li._loaded) {
+            li._loaded = true;
+            state.tree[path] = { host: kids };
+            // loadTree appends into kids; refetch semantics: the host starts empty
+            kids.appendChild(el("div", "note small", "reading…"));
+            getJSON(
+              treeUrl(path),
+              function (s, b) {
+                var notes = kids.querySelectorAll(".note.small");
+                for (var i = notes.length - 1; i >= 0; i--)
+                  if (notes[i].textContent === "reading…") notes[i].remove();
+                if (s !== 200 || isRefusal(b)) {
+                  quartet(kids, b);
+                  return;
+                }
+                var entries = b && Array.isArray(b.entries) ? b.entries : [];
+                entries.sort(function (x, y) {
+                  var xd = x.kind === "tree" ? 0 : 1,
+                    yd = y.kind === "tree" ? 0 : 1;
+                  if (xd !== yd) return xd - yd;
+                  return String(x.name).localeCompare(String(y.name));
+                });
+                var ul = el("ul");
+                entries.forEach(function (e) {
+                  ul.appendChild(treeRow(path, e));
+                });
+                kids.appendChild(ul);
+                if (b.words) kids.appendChild(el("div", "note small", b.words));
+                applyFilter();
+              },
+            );
+          }
+        }
+
+        var filterTimer = null;
+        $("filesearch").addEventListener("input", function () {
+          var v = this.value;
+          clearTimeout(filterTimer);
+          filterTimer = setTimeout(function () {
+            state.filter = v.trim().toLowerCase();
+            applyFilter();
+          }, 180);
+        });
+
+        function applyFilter() {
+          var f = state.filter;
+          var rows = document.querySelectorAll("#tree .trow");
+          for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            var hit =
+              !f ||
+              (r.getAttribute("data-path") || "").toLowerCase().indexOf(f) !==
+                -1;
+            r.parentElement.style.display = hit ? "" : "none";
+          }
+        }
+
+        // --- viewer ------------------------------------------------------------------
+        function resetViewer(msg) {
+          state.file = null;
+          state.outline = null;
+          state.mode = "view";
+          $("vpath").textContent = msg || "no file open";
+          var acts = $("vactions");
+          clear(acts);
+          var body = $("vbody");
+          clear(body);
+          body.appendChild(
+            el("div", "note vmsg", msg || "Open a file from the Files column."),
+          );
+          $("vfind").classList.remove("on");
+        }
+
+        function openFile(rel) {
+          if (!cur()) return;
+          state.mode = "view";
+          state.outline = null; // the previous file's language must not colour this one
+          $("vpath").textContent = rel;
+          getJSON(
+            "/api/project/file" +
+              q("&rel=" + encodeURIComponent(rel)) +
+              (state.rev ? "&rev=" + encodeURIComponent(state.rev) : ""),
+            function (s, b) {
+              if (s !== 200 || isRefusal(b)) {
+                var body = $("vbody");
+                clear(body);
+                quartet(body, b);
+                return;
+              }
+              state.file = { rel: rel, body: b };
+              renderFileActions(rel, b);
+              renderFileBody(rel, b);
+              loadOutline(rel);
+              var sel = document.querySelector("#tree .trow.sel");
+              if (sel) sel.classList.remove("sel");
+              var row = document.querySelector(
+                '#tree .trow[data-path="' + cssEsc(rel) + '"]',
+              );
+              if (row) row.classList.add("sel");
+              var h = parseInt((location.hash.match(/^#L(\d+)$/) || [])[1], 10);
+              if (h)
+                setTimeout(function () {
+                  jumpToLine(h);
+                }, 30);
+            },
+          );
+          // history button resets to view mode when re-clicked later
+        }
+
+        function cssEsc(s) {
+          return s.replace(/(["\\])/g, "\\$1");
+        }
+
+        function renderFileActions(rel, b) {
+          var acts = $("vactions");
+          clear(acts);
+          function btn(label, fn, title) {
+            var x = el("button", null, label);
+            if (title) x.title = title;
+            x.addEventListener("click", fn);
+            acts.appendChild(x);
+            return x;
+          }
+          btn(
+            "history",
+            function () {
+              showHistory(rel);
+            },
+            "the commits that touched this path (history door)",
+          );
+          btn(
+            "find",
+            function () {
+              $("vfind").classList.toggle("on");
+              $("vfindbox").focus();
+            },
+            "filter lines in this file",
+          );
+          btn(
+            "copy",
+            function () {
+              if (b.binary) {
+                toast("the door withholds the bytes — binary");
+                return;
+              }
+              copyText(b.content);
+            },
+            "copy the whole file",
+          );
+          btn(
+            "download",
+            function () {
+              if (b.binary) {
+                toast("the door withholds the bytes — binary");
+                return;
+              }
+              var blob = new Blob([b.content], { type: "text/plain" });
+              var a = el("a");
+              a.href = URL.createObjectURL(blob);
+              a.download = rel.split("/").pop();
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(function () {
+                URL.revokeObjectURL(a.href);
+                a.remove();
+              }, 400);
+            },
+            "save the file as the door answered it",
+          );
+          var blame = btn(
+            "blame",
+            function () {
+              toggleBlame(rel);
+            },
+            "which commit last touched each line (blame door)",
+          );
+          if (state.blame && state.blame.on) blame.classList.add("on");
+        }
+
+        function renderFileBody(rel, b) {
+          var body = $("vbody");
+          clear(body);
+          if (b.binary) {
+            body.appendChild(
+              el(
+                "div",
+                "note vmsg",
+                b.words || "the door withholds these bytes as binary.",
+              ),
+            );
+            return;
+          }
+          var wrap = el("div");
+          wrap.id = "vcode-wrap";
+          var gut = el("div");
+          gut.id = "vgutter";
+          var pre = el("pre");
+          pre.id = "vcode";
+          var code = el("code");
+          var lines = b.content.split("\n");
+          if (lines.length && lines[lines.length - 1] === "") lines.pop();
+          code.textContent = lines.join("\n");
+          pre.appendChild(code);
+          for (var i = 1; i <= lines.length; i++) {
+            (function (n) {
+              var d = el("div", null, String(n));
+              d.addEventListener("click", function () {
+                copyText(rel + ":" + n);
+                location.hash = "L" + n;
+              });
+              gut.appendChild(d);
+            })(i);
+          }
+          wrap.appendChild(gut);
+          wrap.appendChild(pre);
+          body.appendChild(wrap);
+          if (state.blame && state.blame.on) renderBlamePane(body);
+          // highlight: the outline door names the language; fall back to the extension map
+          var lang = (state.outline && state.outline.lang) || extLang(rel);
+          if (lang && window.hljs) {
+            try {
+              var grammar = hljs.getLanguage(lang) ? lang : null;
+              if (grammar) hljs.highlightElement(code);
+            } catch (e) {
+              /* a highlight that fails leaves plain text — never a broken file */
+            }
+          }
+          if (location.hash && /^#L\d+$/.test(location.hash)) {
+            var h = parseInt(location.hash.slice(2), 10);
+            setTimeout(function () {
+              jumpToLine(h);
+            }, 30);
+          }
+        }
+
+        function toggleBlame(rel) {
+          if (state.blame && state.blame.on) {
+            state.blame = null;
+            if (state.file) renderFileBody(rel, state.file.body);
+            return;
+          }
+          getJSON("/api/project/blame" + q("&path=" + encodeURIComponent(rel)), function (s, b) {
+            if (s !== 200 || isRefusal(b)) {
+              toast((b && b.message) || "the blame door did not answer");
+              return;
+            }
+            state.blame = { on: true, rows: b.rows || [], commits: b.commits || [] };
+            if (state.file) renderFileBody(rel, state.file.body);
+          });
+        }
+
+        function renderBlamePane(host) {
+          var byOid = {};
+          (state.blame.commits || []).forEach(function (c) {
+            byOid[c.oid] = c;
+          });
+          var box = el("div", "note vmsg blamewrap");
+          box.appendChild(el("div", null, "blame: each line and the commit that last touched it"));
+          (state.blame.rows || []).forEach(function (r) {
+            var c = byOid[r.commit] || {};
+            var row = el("div", "blamerow");
+            row.appendChild(el("span", "blameline", String(r.line)));
+            row.appendChild(
+              el(
+                "span",
+                "blamesubj",
+                r.commit
+                  ? (c.subject || "(no subject)") + " (" + r.commit.slice(0, 7) + ")"
+                  : "unattributed",
+              ),
+            );
+            row.appendChild(el("span", "blamewhen", c.when || ""));
+            box.appendChild(row);
+          });
+          host.appendChild(box);
+        }
+
+        function extLang(rel) {
+          var m = /\.([A-Za-z0-9]+)$/.exec(rel);
+          if (!m) return null;
+          var map = {
+            cpp: "cpp",
+            cxx: "cpp",
+            cc: "cpp",
+            c: "c",
+            h: "cpp",
+            hpp: "cpp",
+            hxx: "cpp",
+            py: "python",
+            js: "javascript",
+            jsx: "javascript",
+            ts: "typescript",
+            tsx: "typescript",
+            rs: "rust",
+            go: "go",
+            sh: "bash",
+            bash: "bash",
+            zsh: "bash",
+            md: "markdown",
+            json: "json",
+            toml: "ini",
+            yaml: "yaml",
+            yml: "yaml",
+            html: "xml",
+            css: "css",
+            java: "java",
+            rb: "ruby",
+            php: "php",
+            cs: "csharp",
+            sql: "sql",
+            mk: "makefile",
+            cmake: "cmake",
+          };
+          return map[m[1].toLowerCase()] || null;
+        }
+
+        function jumpToLine(n) {
+          var gut = $("vgutter");
+          if (!gut) return;
+          var d = gut.children[n - 1];
+          if (!d) return;
+          d.scrollIntoView({ block: "center" });
+          d.style.color = "var(--amber)";
+          setTimeout(function () {
+            d.style.color = "";
+          }, 1600);
+        }
+
+        // find-in-file
+        $("vfindbox").addEventListener("input", function () {
+          var v = this.value.toLowerCase();
+          if (!$("vcode-wrap")) return;
+          var gut = $("vgutter");
+          if (!gut) return;
+          var text =
+            state.file && state.file.body && !state.file.body.binary
+              ? state.file.body.content
+              : "";
+          var lines = text.split("\n");
+          for (var i = 0; i < gut.children.length; i++) {
+            var hit = v && lines[i] && lines[i].toLowerCase().indexOf(v) !== -1;
+            gut.children[i].style.color = hit ? "var(--amber)" : "";
+          }
+        });
+        $("vfindclear").addEventListener("click", function () {
+          $("vfindbox").value = "";
+          $("vfind").classList.remove("on");
+          var gut = $("vgutter");
+          if (gut)
+            for (var i = 0; i < gut.children.length; i++)
+              gut.children[i].style.color = "";
+        });
+
+        // history view (the history door)
+        function showHistory(rel) {
+          if (state.mode === "history") {
+            // back to file
+            if (state.file) {
+              renderFileActions(state.file.rel, state.file.body);
+              renderFileBody(state.file.rel, state.file.body);
+            }
+            state.mode = "view";
+            return;
+          }
+          state.mode = "history";
+          $("vpath").textContent = rel + " — history (history door)";
+          var body = $("vbody");
+          clear(body);
+          body.appendChild(
+            el("div", "note vmsg", "reading the history door…"),
+          );
+          getJSON(
+            "/api/project/history" + q("&path=" + encodeURIComponent(rel)),
+            function (s, b) {
+              clear(body);
+              if (s !== 200 || isRefusal(b)) {
+                quartet(body, b);
+                return;
+              }
+              var rows = b && Array.isArray(b.rows) ? b.rows : [];
+              if (!rows.length) {
+                body.appendChild(
+                  el(
+                    "div",
+                    "note vmsg",
+                    "the history door answered: no commit in this line of work touched " +
+                      rel +
+                      ".",
+                  ),
+                );
+              } else {
+                var tbl = el("table");
+                rows.forEach(function (r) {
+                  var tr = el("tr");
+                  tr.appendChild(el("td", "mono", r.sha.slice(0, 8)));
+                  tr.appendChild(el("td", null, r.subject || ""));
+                  tr.appendChild(el("td", "note", r.change || ""));
+                  tr.appendChild(el("td", "note", r.when || ""));
+                  tr.appendChild(el("td", "note", r.author || ""));
+                  tbl.appendChild(tr);
+                });
+                body.appendChild(tbl);
+              }
+              if (b && b.words) body.appendChild(el("div", "note", b.words));
+              var back = el("button", null, "← back to file");
+              back.style.marginTop = "10px";
+              back.addEventListener("click", function () {
+                showHistory(rel);
+              });
+              body.appendChild(back);
+            },
+          );
+        }
+
+        // --- outline (facts) ----------------------------------------------------------
+        function loadOutline(rel) {
+          var host = $("outlinelist");
+          clear(host);
+          state.outline = null;
+          if (!rel || !cur()) {
+            host.appendChild(
+              el(
+                "div",
+                "note small",
+                "no file open — the outline door reads per file.",
+              ),
+            );
+            return;
+          }
+          host.appendChild(
+            el("div", "note small", "reading the outline door…"),
+          );
+          getJSON(
+            "/api/project/file-outline" + q("&rel=" + encodeURIComponent(rel)),
+            function (s, b) {
+              clear(host);
+              if (s !== 200 || isRefusal(b)) {
+                quartet(host, b);
+                return;
+              }
+              state.outline = b;
+              if (b.words) host.appendChild(el("div", "note small", b.words));
+              var syms = b && Array.isArray(b.symbols) ? b.symbols : [];
+              if (!syms.length && !b.words) {
+                host.appendChild(
+                  el(
+                    "div",
+                    "note small",
+                    "the outline door found no pattern in this file.",
+                  ),
+                );
+              }
+              syms.forEach(function (sm) {
+                var r = el("div", "symrow");
+                r.appendChild(el("span", "sk", sm.kind || ""));
+                r.appendChild(el("span", "sn", sm.name || ""));
+                r.appendChild(el("span", "sl", "L" + sm.line));
+                r.addEventListener("click", function () {
+                  jumpToLine(sm.line);
+                });
+                host.appendChild(r);
+              });
+              if (host.querySelector(".symrow") === null && !b.words) return;
+            },
+          );
+          // re-render the file body so the highlight language can come from the outline
+          if (state.file && state.file.rel === rel)
+            renderFileBody(rel, state.file.body);
+        }
+
+        // --- meta (planned checklist) --------------------------------------------------
+        function loadMeta() {
+          var host = $("metalist");
+          clear(host);
+          host.appendChild(el("div", "note small", "reading the meta door…"));
+          getJSON("/api/project/meta" + q(), function (s, b) {
+            clear(host);
+            if (s !== 200 || isRefusal(b)) {
+              quartet(host, b);
+              return;
+            }
+            state.meta = b;
+            if (b.words) host.appendChild(el("div", "note small", b.words));
+            var planned = b && Array.isArray(b.planned) ? b.planned : [];
+            if (!planned.length && !b.words) {
+              host.appendChild(
+                el(
+                  "div",
+                  "note small",
+                  "the checklist is empty — the door says so below.",
+                ),
+              );
+            }
+            planned.forEach(function (item, idx) {
+              var row = el("div", "planrow" + (item.done ? " done" : ""));
+              var cb = el("input");
+              cb.type = "checkbox";
+              cb.checked = !!item.done;
+              cb.addEventListener("change", function () {
+                var next = planned.slice();
+                next[idx] = { text: item.text, done: cb.checked };
+                postMeta(next);
+              });
+              row.appendChild(cb);
+              row.appendChild(el("div", "pt", item.text || ""));
+              var del = el("button", null, "×");
+              del.title = "remove this line";
+              del.addEventListener("click", function () {
+                var next = planned.slice();
+                next.splice(idx, 1);
+                postMeta(next);
+              });
+              row.appendChild(del);
+              host.appendChild(row);
+            });
+            var add = el("div", "planadd");
+            var inp = el("input");
+            inp.type = "text";
+            inp.placeholder = "add a planned feature…";
+            var btn = el("button", null, "add");
+            function submit() {
+              var t = inp.value.trim();
+              if (!t) return;
+              var next = planned.slice();
+              next.push({ text: t, done: false });
+              inp.value = "";
+              postMeta(next);
+            }
+            btn.addEventListener("click", submit);
+            inp.addEventListener("keydown", function (e) {
+              if (e.key === "Enter") submit();
+            });
+            add.appendChild(inp);
+            add.appendChild(btn);
+            host.appendChild(add);
+          });
+        }
+
+        function postMeta(planned) {
+          postJSON(
+            "/api/project/meta" + q(),
+            { planned: planned },
+            function (s, b) {
+              if (s === 200 && b && b.code === "OK") {
+                toast(b.message || "the door answered OK.");
+                loadMeta();
+                return;
+              }
+              var host = $("metalist");
+              var old = host.querySelector(".quartet");
+              if (old) old.remove();
+              quartet(host, b);
+            },
+          );
+        }
+
+        // --- machine facts -------------------------------------------------------------
+        function loadMachineFacts() {
+          var host = $("machinelist");
+          clear(host);
+          host.appendChild(
+            el(
+              "div",
+              "note small",
+              "asking the tree door whether a LICENSE stands…",
+            ),
+          );
+          getJSON("/api/project/tree" + q(), function (s, b) {
+            clear(host);
+            function row(k, v, cls) {
+              var r = el("div", "frow");
+              r.appendChild(el("div", "fk", k));
+              r.appendChild(el("div", "fv" + (cls ? " " + cls : ""), v));
+              host.appendChild(r);
+            }
+            if (s !== 200 || isRefusal(b)) {
+              quartet(host, b);
+              return;
+            }
+            var entries = b && Array.isArray(b.entries) ? b.entries : [];
+            var lic = entries.filter(function (e) {
+              return (
+                /^licen[sc]e(\.(md|txt))?$/i.test(e.name) ||
+                /^copying$/i.test(e.name)
+              );
+            })[0];
+            if (lic) {
+              row(
+                "license",
+                lic.name +
+                  " stands (" +
+                  (typeof lic.size === "number"
+                    ? lic.size + " B"
+                    : "size unknown") +
+                  ")",
+              );
+              row(
+                "license table",
+                "the machine says nothing here — hash-match against a built-in table is the facts door’s next road",
+                "nothing",
+              );
+            } else {
+              row(
+                "license",
+                "no LICENSE file at the root — the machine says nothing more",
+                "nothing",
+              );
+            }
+            row(
+              "languages",
+              "the tree door lists one directory at a time; whole-tree byte share needs a walk door the studio has not stood — the machine says nothing here",
+              "nothing",
+            );
+            row(
+              "dependencies",
+              "the machine says nothing here — no door parses manifests yet",
+              "nothing",
+            );
+            row(
+              "architectures",
+              "the machine says nothing here — no door reads CI/manifest hints yet",
+              "nothing",
+            );
+            if (b && b.words)
+              host.appendChild(el("div", "note small", b.words));
+          });
+        }
+
+        // --- repo log (kept from phase C) ----------------------------------------------
+        var logBound = false;
+        function loadRepoLog() {
+          var host = $("repolog");
+          clear(host);
+          host.appendChild(
+            el(
+              "div",
+              "note small",
+              "open the log to read it — the door is asked on open, and it reads the project in the bar.",
+            ),
+          );
+          if (logBound) return;
+          logBound = true;
+          $("logsec").addEventListener("toggle", function () {
+            if (!$("logsec").open || !cur()) return;
+            clear(host);
+            host.appendChild(
+              el("div", "note small", "reading the log door…"),
+            );
+            getJSON("/api/project/log" + q("&limit=20"), function (s, b) {
+              clear(host);
+              if (s !== 200 || isRefusal(b)) {
+                quartet(host, b);
+                return;
+              }
+              var rows = b && Array.isArray(b.rows) ? b.rows : [];
+              if (!rows.length) {
+                host.appendChild(
+                  el(
+                    "div",
+                    "note small",
+                    "the log door answered: no commits yet.",
+                  ),
+                );
+                return;
+              }
+              var tbl = el("table");
+              rows.forEach(function (r) {
+                var tr = el("tr");
+                tr.appendChild(el("td", "mono", (r.sha || "").slice(0, 8)));
+                tr.appendChild(el("td", null, r.subject || ""));
+                tr.appendChild(el("td", "note", r.when || ""));
+                tr.appendChild(el("td", "note", r.author || ""));
+                tbl.appendChild(tr);
+              });
+              host.appendChild(tbl);
+              if (b.words) host.appendChild(el("div", "note small", b.words));
+            });
+          });
+        }
+
+        // --- the sheet (§5.2) -----------------------------------------------------------
+        function slugify(name) {
+          // the preview of the door's own slug law: lowercase, runs of non-alphanumerics
+          // become one dash, trimmed. The door has the last word — a refusal names itself.
+          return String(name || "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "");
+        }
+        $("f-name").addEventListener("input", function () {
+          $("f-slug").textContent = slugify(this.value)
+            ? "id: " + slugify(this.value)
+            : "";
+        });
+
+        function openSheet(mode) {
+          document.body.classList.add("sheet-open");
+          var create = mode !== "adopt";
+          $("sheet-body").hidden = !create;
+          $("sheet-adoptbody").hidden = create;
+          $("sheet").querySelector("h2").textContent = create
+            ? "New project"
+            : "Adopt a directory";
+          clear($("sheet-out"));
+          clear($("adopt-out"));
+          if (create)
+            setTimeout(function () {
+              $("f-name").focus();
+            }, 30);
+          else
+            setTimeout(function () {
+              $("a-dir").focus();
+            }, 30);
+        }
+        function closeSheet() {
+          document.body.classList.remove("sheet-open");
+        }
+        $("pnew").addEventListener("click", function () {
+          openSheet("create");
+        });
+        $("padopt").addEventListener("click", function () {
+          openSheet("adopt");
+        });
+        $("f-cancel").addEventListener("click", closeSheet);
+        $("a-cancel").addEventListener("click", closeSheet);
+        $("sheet-back").addEventListener("click", closeSheet);
+        $("sheet").addEventListener("keydown", function (e) {
+          if (e.key !== "Tab") return;
+          var f = $("sheet").querySelectorAll("button, input, select");
+          var vis = [];
+          for (var i = 0; i < f.length; i++)
+            if (f[i].offsetParent !== null) vis.push(f[i]);
+          if (!vis.length) return;
+          var first = vis[0],
+            last = vis[vis.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        });
+        document.addEventListener("keydown", function (e) {
+          if (
+            e.key === "Escape" &&
+            document.body.classList.contains("sheet-open")
+          )
+            closeSheet();
+        });
+
+        $("f-create").addEventListener("click", function () {
+          var name = $("f-name").value.trim();
+          if (!name) {
+            $("f-name").focus();
+            return;
+          }
+          var body = {
+            name: name,
+            readme: $("f-readme").checked,
+            license: $("f-license").value,
+          };
+          var br = $("f-branch").value.trim();
+          if (br && br !== "main") body.branch = br;
+          var out = $("sheet-out");
+          clear(out);
+          out.appendChild(el("div", "note small", "asking the new door…"));
+          postJSON("/api/project/projects/new", body, function (s, b) {
+            clear(out);
+            if (s === 200 && b && b.code === "OK") {
+              var nid =
+                b.id || (typeof b.detail === "string" ? b.detail : "") || "";
+              toast(
+                "the door answered — ID " + (nid || "(see the list)") + ".",
+              );
+              closeSheet();
+              loadProjects(nid || undefined);
+              return;
+            }
+            quartet(out, b);
+          });
+        });
+
+        $("a-go").addEventListener("click", function () {
+          var name = $("a-name").value.trim();
+          var dir = $("a-dir").value.trim();
+          if (!name) {
+            $("a-name").focus();
+            return;
+          }
+          if (!dir) {
+            $("a-dir").focus();
+            return;
+          }
+          var out = $("adopt-out");
+          clear(out);
+          out.appendChild(el("div", "note small", "asking the adopt door…"));
+          postJSON(
+            "/api/project/projects/adopt",
+            { name: name, dir: dir },
+            function (s, b) {
+              clear(out);
+              if (s === 200 && b && b.code === "OK") {
+                toast(b.message || "the door answered OK.");
+                closeSheet();
+                loadProjects();
+                return;
+              }
+              quartet(out, b);
+            },
+          );
+        });
+
+        // --- image models (kept from phase C) -------------------------------------------
+        function loadImage() {
+          var host = $("models");
+          clear(host);
+          var asked = false;
+          $("imgsec").addEventListener("toggle", function ask2() {
+            if (!$("imgsec").open || asked) return;
+            asked = true;
+            host.appendChild(
+              el("div", "note small", "reading /api/image/models…"),
+            );
+            getJSON("/api/image/models", function (status, body) {
+              clear(host);
+              if (status !== 200 || isRefusal(body)) {
+                quartet(host, body);
+                return;
+              }
+              if (!Array.isArray(body)) {
+                quartet(host, {
+                  message: "the models door did not answer with a list",
+                  hint: "",
+                });
+                return;
+              }
+              var tbl = el("table");
+              var thead = el("tr");
+              ["name", "file", "holds"].forEach(function (h) {
+                thead.appendChild(el("th", null, h));
+              });
+              tbl.appendChild(thead);
+              body.forEach(function (c) {
+                var tr = el("tr");
+                tr.appendChild(el("td", null, c.name || c.id || "(unnamed)"));
+                tr.appendChild(el("td", "mono", c.file || ""));
+                var st = el("td");
+                st.appendChild(
+                  el(
+                    "span",
+                    "pill" + (c.in_use ? " ok" : ""),
+                    c.holds || "unknown",
+                  ),
+                );
+                if (c.why_not) st.appendChild(el("div", "note", c.why_not));
+                if (c.unreadable)
+                  st.appendChild(el("div", "note", c.unreadable));
+                tr.appendChild(st);
+                tbl.appendChild(tr);
+              });
+              host.appendChild(tbl);
+            });
+          });
+        }
+
+        // --- phase E: tab strip + issues tab (spec §5.1 / §5.4) --------------------
+        // Wire shapes verified against the eight issue doors in projectsvc.cpp:
+        //   GET  /api/project/issues?id=&state=&file=&compact=&limit=   -> {issues,words?}
+        //   GET  /api/project/issues/get?id=&issue=                      -> full record
+        //   POST /api/project/issues?id=                                (create)
+        //   POST /api/project/issues/edit?id=&issue=                     title/body/severity/files/labels
+        //   POST /api/project/issues/comment?id=&issue=                  body
+        //   POST /api/project/issues/close?id=&issue=   /  reopen?id=&issue=
+        //   POST /api/project/issues/link?id=&issue=                     prs?, commits?
+        // A mutation succeeded only when status===200 && body.code==="OK"; anything else is a
+        // refusal quartet, rendered verbatim. isRefusal() would misfire on "OK" bodies (they
+        // carry code+message), so it is deliberately NOT used for POST results here.
+
+        function issState() {
+          if (!state.iss)
+            state.iss = {
+              filter: "open",
+              file: "",
+              compact: false,
+              selected: null,
+            };
+          return state.iss;
+        }
+
+        function readTabFromUrl() {
+          var m = /[?&]tab=([^&]*)/.exec(location.search);
+          var t = m ? decodeURIComponent(m[1]) : "";
+          return t === "issues" ||
+            t === "code" ||
+            t === "pulls" ||
+            t === "builds" ||
+            t === "remotes" ||
+            t === "settings"
+            ? t
+            : "";
+        }
+
+        function initialTab() {
+          var t = readTabFromUrl();
+          if (t) return t;
+          try {
+            var s =
+              window.localStorage && localStorage.getItem("ols-project-tab");
+            if (
+              s === "issues" ||
+              s === "code" ||
+              s === "pulls" ||
+              s === "builds" ||
+              s === "remotes" ||
+              s === "settings"
+            )
+              return s;
+          } catch (e) {}
+          return "code";
+        }
+
+        function studioUrl() {
+          var parts = [];
+          if (cur()) parts.push("id=" + encodeURIComponent(cur()));
+          if (state.tab) parts.push("tab=" + state.tab);
+          return (
+            location.pathname + (parts.length ? "?" + parts.join("&") : "")
+          );
+        }
+
+        function applyTabUI() {
+          var btns = document.querySelectorAll("#pstabs .ps-tab[data-tab]");
+          for (var i = 0; i < btns.length; i++)
+            btns[i].setAttribute(
+              "aria-pressed",
+              btns[i].getAttribute("data-tab") === state.tab ? "true" : "false",
+            );
+          $("viewcode").hidden = state.tab !== "code";
+          $("viewissues").hidden = state.tab !== "issues";
+          $("viewpulls").hidden = state.tab !== "pulls";
+          $("viewbuilds").hidden = state.tab !== "builds";
+          $("viewremotes").hidden = state.tab !== "remotes";
+          $("viewsettings").hidden = state.tab !== "settings";
+        }
+
+        function setTab(name) {
+          if (
+            name !== "code" &&
+            name !== "issues" &&
+            name !== "pulls" &&
+            name !== "builds" &&
+            name !== "remotes" &&
+            name !== "settings"
+          )
+            return;
+          state.tab = name;
+          try {
+            if (window.localStorage)
+              localStorage.setItem("ols-project-tab", name);
+          } catch (e) {}
+          applyTabUI();
+          history.replaceState(null, "", studioUrl());
+          if (name === "issues") {
+            if (cur()) issLoadList();
+            else issNoProject();
+          }
+          if (name === "pulls") {
+            if (cur()) pullLoadList();
+            else pullNoProject();
+          }
+          if (name === "builds") {
+            if (cur()) bldLoad();
+            else bldNoProject();
+          } else {
+            bldStopPoll();
+          }
+          if (name === "remotes") {
+            if (cur()) remLoadList();
+            else remNoProject();
+          }
+          if (name === "settings") {
+            if (cur()) setLoad();
+            else setNoProject();
+          }
+        }
+
+        function initTabs() {
+          state.tab = initialTab();
+          var btns = document.querySelectorAll("#pstabs .ps-tab[data-tab]");
+          for (var i = 0; i < btns.length; i++) {
+            (function (b) {
+              b.addEventListener("click", function () {
+                setTab(b.getAttribute("data-tab"));
+              });
+            })(btns[i]);
+          }
+          applyTabUI();
+        }
+
+        function issNoProject() {
+          clear($("isslist"));
+          $("isscount").textContent = "";
+          $("isswords").textContent = "";
+          clear($("issdetail"));
+          clear($("issformhost"));
+          $("isslist").appendChild(
+            el(
+              "div",
+              "note",
+              "Pick a project above — the issue doors answer per project.",
+            ),
+          );
+        }
+
+        function issLoadList() {
+          if (!cur()) {
+            issNoProject();
+            return;
+          }
+          var s = issState();
+          var host = $("isslist");
+          clear(host);
+          host.appendChild(el("div", "note", "reading the issues door…"));
+          var extra = "&state=" + encodeURIComponent(s.filter);
+          if (s.file) extra += "&file=" + encodeURIComponent(s.file);
+          if (s.compact) extra += "&compact=1";
+          getJSON("/api/project/issues" + q(extra), function (st, b) {
+            clear(host);
+            if (st !== 200 || isRefusal(b)) {
+              quartet(host, b);
+              $("isscount").textContent = "";
+              return;
+            }
+            var rows = b && Array.isArray(b.issues) ? b.issues : [];
+            $("isscount").textContent =
+              rows.length + (rows.length === 1 ? " issue" : " issues");
+            $("isswords").textContent = (b && b.words) || "";
+            if (!rows.length) {
+              host.appendChild(
+                el(
+                  "div",
+                  "note",
+                  "no issue carries this filter — the door says nothing more.",
+                ),
+              );
+              return;
+            }
+            rows.forEach(function (r) {
+              host.appendChild(issRow(r));
+            });
+          });
+        }
+
+        function issRow(r) {
+          var st = issState();
+          var row = el(
+            "div",
+            "issrow" +
+              (r.state === "closed" ? " closed" : "") +
+              (st.selected === r.id ? " sel" : ""),
+          );
+          row.setAttribute("data-id", r.id);
+          row.setAttribute("role", "button");
+          row.tabIndex = 0;
+          row.appendChild(
+            el("span", "issdot" + (r.state === "closed" ? " shut" : "")),
+          );
+          row.appendChild(el("span", "iid", r.id));
+          row.appendChild(el("span", "itt", r.title || "(untitled)"));
+          if (r.severity)
+            row.appendChild(el("span", "issev " + r.severity, r.severity));
+          var files = Array.isArray(r.files) ? r.files : [];
+          if (files.length) {
+            var tag = files
+              .map(function (f) {
+                return typeof f === "string" ? f : f && f.path ? f.path : "?";
+              })
+              .join("  ·  ");
+            row.appendChild(el("span", "issfiletags", tag));
+          }
+          if (Array.isArray(r.labels) && r.labels.length)
+            row.appendChild(el("span", "issfiletags", r.labels.join("  ·  ")));
+          if (typeof r.comments_count === "number")
+            row.appendChild(
+              el(
+                "span",
+                "iid",
+                r.comments_count +
+                  (r.comments_count === 1 ? " comment" : " comments"),
+              ),
+            );
+          if (r.updated_at) row.appendChild(el("span", "iid", r.updated_at));
+          function open() {
+            issOpen(r.id);
+          }
+          row.addEventListener("click", open);
+          row.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              open();
+            }
+          });
+          return row;
+        }
+
+        function issOpen(id) {
+          issState().selected = id;
+          var rows = document.querySelectorAll("#isslist .issrow");
+          for (var i = 0; i < rows.length; i++)
+            rows[i].classList.toggle(
+              "sel",
+              rows[i].getAttribute("data-id") === id,
+            );
+          var host = $("issdetail");
+          clear(host);
+          host.appendChild(el("div", "note", "reading the issue door…"));
+          getJSON(
+            "/api/project/issues/get" + q("&issue=" + encodeURIComponent(id)),
+            function (st, b) {
+              clear(host);
+              if (st !== 200 || isRefusal(b)) {
+                quartet(host, b);
+                return;
+              }
+              issRenderDetail(host, b);
+            },
+          );
+        }
+
+        function issRenderDetail(host, r) {
+          var box = el("div", "issdetail");
+          var head = el("div", "issmeta");
+          head.appendChild(
+            el("span", "issev " + (r.severity || "note"), r.severity || "note"),
+          );
+          head.appendChild(
+            document.createTextNode(
+              "  " +
+                r.id +
+                "  ·  " +
+                (r.state || "?") +
+                "  ·  filed " +
+                (r.created_at || "?") +
+                "  ·  updated " +
+                (r.updated_at || "?"),
+            ),
+          );
+          box.appendChild(head);
+          box.appendChild(el("h3", null, r.title || "(untitled)"));
+          if (r.body) box.appendChild(el("div", "issbody", r.body));
+          var files = Array.isArray(r.files) ? r.files : [];
+          if (files.length) {
+            var fw = el("div");
+            files.forEach(function (f) {
+              var t =
+                typeof f === "string"
+                  ? f
+                  : (f.path || "?") +
+                    (f.line ? ":" + f.line : "") +
+                    (f.commit ? " @" + f.commit : "");
+              fw.appendChild(el("span", "issfiletag", t));
+            });
+            box.appendChild(fw);
+          }
+          var labels = Array.isArray(r.labels) ? r.labels : [];
+          if (labels.length) {
+            var lw = el("div");
+            labels.forEach(function (l) {
+              lw.appendChild(el("span", "isslabel", l));
+            });
+            box.appendChild(lw);
+          }
+          var links = r.links && typeof r.links === "object" ? r.links : {};
+          var prs = Array.isArray(links.prs) ? links.prs : [];
+          var commits = Array.isArray(links.commits) ? links.commits : [];
+          if (prs.length || commits.length) {
+            var kw = el("div");
+            prs.forEach(function (n) {
+              kw.appendChild(el("span", "isslink", "pr #" + n));
+            });
+            commits.forEach(function (c) {
+              kw.appendChild(el("span", "isslink", c));
+            });
+            box.appendChild(kw);
+          }
+          var comments = Array.isArray(r.comments) ? r.comments : [];
+          box.appendChild(
+            el(
+              "h3",
+              null,
+              comments.length +
+                (comments.length === 1 ? " comment" : " comments"),
+            ),
+          );
+          if (!comments.length)
+            box.appendChild(
+              el(
+                "div",
+                "note",
+                "no comments yet — the door says nothing more.",
+              ),
+            );
+          comments.forEach(function (c) {
+            var cb = el("div", "isscomment");
+            cb.appendChild(
+              el("div", "who", (c.who || "?") + "  ·  " + (c.at || "?")),
+            );
+            cb.appendChild(el("div", "cbody", c.body || ""));
+            box.appendChild(cb);
+          });
+          var acts = el("div", "issacts");
+          function ab(label, fn, title, danger) {
+            var btn = el("button", danger ? "danger" : null, label);
+            if (title) btn.title = title;
+            btn.addEventListener("click", fn);
+            acts.appendChild(btn);
+          }
+          ab(
+            "edit",
+            function () {
+              issFormEdit(r);
+            },
+            "edit title, body, severity, files, labels",
+          );
+          ab(
+            "comment",
+            function () {
+              issFormComment(r);
+            },
+            "append a comment",
+          );
+          if (r.state === "closed")
+            ab(
+              "reopen",
+              function () {
+                issAct("reopen", r);
+              },
+              "reopen this issue",
+            );
+          else
+            ab(
+              "close",
+              function () {
+                issAct("close", r);
+              },
+              "close this issue",
+              true,
+            );
+          ab(
+            "link…",
+            function () {
+              issFormLink(r);
+            },
+            "link PR numbers or commit shas",
+          );
+          box.appendChild(acts);
+          host.appendChild(box);
+        }
+
+        // One mutation path: success is code "OK" on a 200 (toast the did-sentence, run
+        // onOk); anything else is a refusal quartet rendered verbatim into `out`.
+        function issSubmit(path, bodyObj, out, onOk) {
+          postJSON(path, bodyObj, function (st, b) {
+            if (st === 200 && b && b.code === "OK") {
+              toast(b.message || "the door answered OK.");
+              clear(out);
+              if (onOk) onOk(b);
+            } else {
+              quartet(out, b);
+            }
+          });
+        }
+
+        function issFormShell(titleText) {
+          var host = $("issformhost");
+          clear(host);
+          var box = el("div", "issform");
+          box.appendChild(el("h3", null, titleText));
+          var fields = el("div");
+          box.appendChild(fields);
+          var out = el("div", "issout");
+          box.appendChild(out);
+          host.appendChild(box);
+          return { box: box, fields: fields, out: out };
+        }
+        function issLabel(fields, text) {
+          fields.appendChild(el("label", null, text));
+        }
+        function issSeveritySelect(fields, value) {
+          var sel = el("select");
+          ["note", "bug", "want", "blocker"].forEach(function (s) {
+            var o = el("option", null, s);
+            o.value = s;
+            sel.appendChild(o);
+          });
+          sel.value = value || "note";
+          fields.appendChild(sel);
+          return sel;
+        }
+        function parseFileSpec(s) {
+          var m = /^(.*?):(\d+)$/.exec(s);
+          if (m && m[1]) return { path: m[1], line: parseInt(m[2], 10) };
+          return { path: s };
+        }
+
+        // --- type-ahead for the file picker, over the lazy tree door ---------
+        var taIndex = { id: null, paths: null };
+        function taLoadIndex(done) {
+          var id = cur();
+          if (!id) {
+            done([]);
+            return;
+          }
+          if (taIndex.id === id && taIndex.paths) {
+            done(taIndex.paths);
+            return;
+          }
+          var paths = [];
+          var queue = [["", 0]];
+          function step() {
+            if (!queue.length || paths.length >= 1500) {
+              taIndex = { id: id, paths: paths };
+              done(paths);
+              return;
+            }
+            var item = queue.shift();
+            var dir = item[0];
+            var depth = item[1];
+            getJSON(
+              treeUrl(dir),
+              function (s, b) {
+                if (s !== 200 || isRefusal(b)) {
+                  // a refusal mid-walk ends the walk with what stands
+                  taIndex = { id: id, paths: paths };
+                  done(paths);
+                  return;
+                }
+                var entries = b && Array.isArray(b.entries) ? b.entries : [];
+                for (
+                  var i = 0;
+                  i < entries.length && paths.length < 1500;
+                  i++
+                ) {
+                  var e = entries[i];
+                  var rel = (dir ? dir + "/" : "") + e.name;
+                  if (e.kind === "tree") {
+                    if (depth < 6) queue.push([rel, depth + 1]);
+                  } else {
+                    paths.push(rel);
+                  }
+                }
+                step();
+              },
+            );
+          }
+          step();
+        }
+
+        function taSuggest(input, drop) {
+          taLoadIndex(function (paths) {
+            var qv = input.value.trim().toLowerCase();
+            clear(drop);
+            if (!qv) {
+              drop.hidden = true;
+              return;
+            }
+            var hits = [];
+            for (var i = 0; i < paths.length && hits.length < 8; i++) {
+              if (paths[i].toLowerCase().indexOf(qv) !== -1)
+                hits.push(paths[i]);
+            }
+            if (!hits.length) {
+              drop.hidden = true;
+              return;
+            }
+            for (var j = 0; j < hits.length; j++) {
+              (function (h) {
+                var it = el("div", "ta-item", h);
+                it.addEventListener("mousedown", function (ev) {
+                  ev.preventDefault();
+                  input.value = h;
+                  drop.hidden = true;
+                });
+                drop.appendChild(it);
+              })(hits[j]);
+            }
+            drop.hidden = false;
+          });
+        }
+        function issFilesEditor(fields, existing) {
+          issLabel(fields, "files");
+          fields.appendChild(
+            el(
+              "div",
+              "issfilehint",
+              "one per row — path, optional line, optional commit. pasting src/a.c:12 into a path splits it.",
+            ),
+          );
+          var wrap = el("div");
+          fields.appendChild(wrap);
+          function addRow(f) {
+            var row = el("div", "issfilerow");
+            var p = el("input");
+            p.type = "text";
+            p.placeholder = "path (e.g. src/main.cpp)";
+            p.value = f == null ? "" : typeof f === "string" ? f : f.path || "";
+            var drop = el("div", "ta-drop");
+            drop.hidden = true;
+            p.addEventListener("input", function () {
+              taSuggest(p, drop);
+            });
+            p.addEventListener("blur", function () {
+              setTimeout(function () {
+                drop.hidden = true;
+              }, 150);
+            });
+            var ln = el("input");
+            ln.type = "text";
+            ln.className = "issline";
+            ln.placeholder = "line";
+            ln.value = f && f.line ? String(f.line) : "";
+            var cm = el("input");
+            cm.type = "text";
+            cm.className = "isscommit";
+            cm.placeholder = "commit";
+            cm.value = f && f.commit ? f.commit : "";
+            var rm = el("button", null, "×");
+            rm.title = "remove this file";
+            rm.addEventListener("click", function () {
+              row.remove();
+            });
+            row.appendChild(p);
+            row.appendChild(ln);
+            row.appendChild(cm);
+            row.appendChild(drop);
+            row.appendChild(rm);
+            wrap.appendChild(row);
+          }
+          var list = existing && existing.length ? existing : [null];
+          list.forEach(addRow);
+          var add = el("button", null, "+ file");
+          add.addEventListener("click", function () {
+            addRow(null);
+          });
+          fields.appendChild(add);
+          return function collect() {
+            var out = [];
+            var rows = wrap.querySelectorAll(".issfilerow");
+            for (var i = 0; i < rows.length; i++) {
+              var kids = rows[i].children;
+              var p = kids[0].value.trim();
+              var ln = kids[1].value.trim();
+              var cm = kids[2].value.trim();
+              if (!p && !ln && !cm) continue;
+              var spec = parseFileSpec(p);
+              var path = spec.path || p;
+              if (!path) continue;
+              var f = { path: path };
+              var line = ln ? parseInt(ln, 10) : spec.line;
+              if (line > 0) f.line = line;
+              if (cm) f.commit = cm;
+              out.push(f);
+            }
+            return out;
+          };
+        }
+
+        function issFormNew() {
+          if (!cur()) return;
+          var f = issFormShell("new issue");
+          issLabel(f.fields, "title");
+          var title = el("input");
+          title.type = "text";
+          f.fields.appendChild(title);
+          issLabel(f.fields, "severity");
+          var sev = issSeveritySelect(f.fields, "note");
+          issLabel(f.fields, "body");
+          var body = el("textarea");
+          f.fields.appendChild(body);
+          var collectFiles = issFilesEditor(f.fields, null);
+          issLabel(f.fields, "labels (comma-separated)");
+          var labels = el("input");
+          labels.type = "text";
+          labels.placeholder = "ui, regression";
+          f.fields.appendChild(labels);
+          var acts = el("div", "issacts");
+          var go = el("button", "primary", "file issue");
+          go.addEventListener("click", function () {
+            var obj = { title: title.value, severity: sev.value };
+            if (body.value) obj.body = body.value;
+            var fl = collectFiles();
+            if (fl.length) obj.files = fl;
+            var ll = labels.value
+              .split(",")
+              .map(function (x) {
+                return x.trim();
+              })
+              .filter(Boolean);
+            if (ll.length) obj.labels = ll;
+            issSubmit("/api/project/issues" + q(), obj, f.out, function () {
+              clear($("issformhost"));
+              issLoadList();
+            });
+          });
+          var cancel = el("button", null, "cancel");
+          cancel.addEventListener("click", function () {
+            clear($("issformhost"));
+          });
+          acts.appendChild(go);
+          acts.appendChild(cancel);
+          f.fields.appendChild(acts);
+        }
+
+        function issFormEdit(r) {
+          var f = issFormShell("edit " + r.id);
+          issLabel(f.fields, "title");
+          var title = el("input");
+          title.type = "text";
+          title.value = r.title || "";
+          f.fields.appendChild(title);
+          issLabel(f.fields, "severity");
+          var sev = issSeveritySelect(f.fields, r.severity || "note");
+          issLabel(f.fields, "body");
+          var body = el("textarea");
+          body.value = r.body || "";
+          f.fields.appendChild(body);
+          var collectFiles = issFilesEditor(f.fields, r.files || []);
+          issLabel(f.fields, "labels (comma-separated)");
+          var labels = el("input");
+          labels.type = "text";
+          labels.value = (r.labels || []).join(", ");
+          f.fields.appendChild(labels);
+          var acts = el("div", "issacts");
+          var go = el("button", "primary", "save edit");
+          go.addEventListener("click", function () {
+            var obj = {
+              title: title.value,
+              body: body.value,
+              severity: sev.value,
+              files: collectFiles(),
+              labels: labels.value
+                .split(",")
+                .map(function (x) {
+                  return x.trim();
+                })
+                .filter(Boolean),
+            };
+            issSubmit(
+              "/api/project/issues/edit" +
+                q("&issue=" + encodeURIComponent(r.id)),
+              obj,
+              f.out,
+              function () {
+                clear($("issformhost"));
+                issLoadList();
+                issOpen(r.id);
+              },
+            );
+          });
+          var cancel = el("button", null, "cancel");
+          cancel.addEventListener("click", function () {
+            clear($("issformhost"));
+          });
+          acts.appendChild(go);
+          acts.appendChild(cancel);
+          f.fields.appendChild(acts);
+        }
+
+        function issFormComment(r) {
+          var f = issFormShell("comment on " + r.id);
+          var body = el("textarea");
+          f.fields.appendChild(body);
+          var acts = el("div", "issacts");
+          var go = el("button", "primary", "add comment");
+          go.addEventListener("click", function () {
+            issSubmit(
+              "/api/project/issues/comment" +
+                q("&issue=" + encodeURIComponent(r.id)),
+              { body: body.value },
+              f.out,
+              function () {
+                clear($("issformhost"));
+                // the row's comment count is what the list shows: re-read it
+                // alongside the detail, or the two disagree on one screen
+                issLoadList();
+                issOpen(r.id);
+              },
+            );
+          });
+          var cancel = el("button", null, "cancel");
+          cancel.addEventListener("click", function () {
+            clear($("issformhost"));
+          });
+          acts.appendChild(go);
+          acts.appendChild(cancel);
+          f.fields.appendChild(acts);
+        }
+
+        function issFormLink(r) {
+          var f = issFormShell("link PRs / commits to " + r.id);
+          issLabel(f.fields, "pull-request numbers (comma-separated)");
+          var prs = el("input");
+          prs.type = "text";
+          prs.placeholder = "12, 13";
+          f.fields.appendChild(prs);
+          issLabel(f.fields, "commit shas (comma-separated, 4–40 hex)");
+          var commits = el("input");
+          commits.type = "text";
+          commits.placeholder = "a1b2c3d";
+          f.fields.appendChild(commits);
+          var acts = el("div", "issacts");
+          var go = el("button", "primary", "link");
+          go.addEventListener("click", function () {
+            var obj = {};
+            var pn = prs.value
+              .split(",")
+              .map(function (x) {
+                return parseInt(x.trim(), 10);
+              })
+              .filter(function (n) {
+                return !isNaN(n);
+              });
+            if (pn.length) obj.prs = pn;
+            var cs = commits.value
+              .split(",")
+              .map(function (x) {
+                return x.trim();
+              })
+              .filter(Boolean);
+            if (cs.length) obj.commits = cs;
+            issSubmit(
+              "/api/project/issues/link" +
+                q("&issue=" + encodeURIComponent(r.id)),
+              obj,
+              f.out,
+              function () {
+                clear($("issformhost"));
+                issOpen(r.id);
+              },
+            );
+          });
+          var cancel = el("button", null, "cancel");
+          cancel.addEventListener("click", function () {
+            clear($("issformhost"));
+          });
+          acts.appendChild(go);
+          acts.appendChild(cancel);
+          f.fields.appendChild(acts);
+        }
+
+        function issAct(verb, r) {
+          var host = $("issformhost");
+          clear(host);
+          postJSON(
+            "/api/project/issues/" +
+              verb +
+              q("&issue=" + encodeURIComponent(r.id)),
+            {},
+            function (st, b) {
+              clear(host);
+              if (st === 200 && b && b.code === "OK") {
+                toast(b.message || "the door answered OK.");
+                issLoadList();
+                issOpen(r.id);
+              } else {
+                quartet(host, b);
+              }
+            },
+          );
+        }
+
+        // --- pulls tab: the nine pull doors, one view -------------------------
+        // The approval threshold lives in the project's studio settings and the
+        // doors do not expose it, so the merge control stands for every open
+        // pull and the door's own refusal names the threshold when the marks
+        // fall short — the honest quartet, not a guessed rule on this page.
+
+        function pullState() {
+          if (!state.pul) state.pul = { filter: "open", selected: null };
+          return state.pul;
+        }
+
+        function pullNoProject() {
+          clear($("pulllist"));
+          $("pullcount").textContent = "";
+          $("pullwords").textContent = "";
+          clear($("pulldetail"));
+          clear($("pullformhost"));
+          $("pulllist").appendChild(
+            el(
+              "div",
+              "note",
+              "Pick a project above — the pull doors answer per project.",
+            ),
+          );
+        }
+
+        function pullLoadList() {
+          if (!cur()) {
+            pullNoProject();
+            return;
+          }
+          var s = pullState();
+          var host = $("pulllist");
+          clear(host);
+          host.appendChild(el("div", "note", "reading the pull door…"));
+          getJSON(
+            "/api/project/pulls" + q("&state=" + encodeURIComponent(s.filter)),
+            function (st, b) {
+              clear(host);
+              if (st !== 200 || isRefusal(b)) {
+                quartet(host, b);
+                $("pullcount").textContent = "";
+                return;
+              }
+              var rows = b && Array.isArray(b.pulls) ? b.pulls : [];
+              $("pullcount").textContent =
+                rows.length + (rows.length === 1 ? " pull" : " pulls");
+              $("pullwords").textContent = (b && b.words) || "";
+              if (!rows.length) {
+                host.appendChild(
+                  el("div", "note", "no pull carries this filter."),
+                );
+                return;
+              }
+              rows.forEach(function (r) {
+                host.appendChild(pullRow(r));
+              });
+            },
+          );
+        }
+
+        function pullRow(r) {
+          var s = pullState();
+          var row = el(
+            "div",
+            "issrow" +
+              (r.state === "open" ? "" : " closed") +
+              (s.selected === r.number ? " sel" : ""),
+          );
+          row.setAttribute("data-number", String(r.number));
+          row.setAttribute("role", "button");
+          row.tabIndex = 0;
+          row.appendChild(
+            el("span", "issdot" + (r.state === "open" ? "" : " shut")),
+          );
+          row.appendChild(el("span", "iid", "#" + r.number));
+          row.appendChild(el("span", "itt", r.title || "(untitled)"));
+          row.appendChild(
+            el(
+              "span",
+              "issfiletags",
+              r.head + " → " + r.base + "  ·  " + r.state,
+            ),
+          );
+          // The door answers approvals and comments as arrays on the list road;
+          // count them here so a row never renders "[object Object]".
+          var nAp = Array.isArray(r.approvals)
+            ? r.approvals.length
+            : typeof r.approvals === "number"
+              ? r.approvals
+              : 0;
+          var nCm = Array.isArray(r.comments)
+            ? r.comments.length
+            : typeof r.comments === "number"
+              ? r.comments
+              : 0;
+          row.appendChild(
+            el(
+              "span",
+              "iid",
+              nAp +
+                (nAp === 1 ? " approval" : " approvals") +
+                "  ·  " +
+                nCm +
+                (nCm === 1 ? " comment" : " comments"),
+            ),
+          );
+          if (r.updated_at) row.appendChild(el("span", "iid", r.updated_at));
+          function open() {
+            pullOpen(r.number);
+          }
+          row.addEventListener("click", open);
+          row.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              open();
+            }
+          });
+          return row;
+        }
+
+        function pullOpen(number) {
+          pullState().selected = number;
+          var rows = document.querySelectorAll("#pulllist .issrow");
+          for (var i = 0; i < rows.length; i++)
+            rows[i].classList.toggle(
+              "sel",
+              rows[i].getAttribute("data-number") === String(number),
+            );
+          var host = $("pulldetail");
+          clear(host);
+          host.appendChild(el("div", "note", "reading the pull door…"));
+          getJSON(
+            "/api/project/pulls/get" + q("&pull=" + number),
+            function (st, b) {
+              clear(host);
+              if (st !== 200 || isRefusal(b)) {
+                quartet(host, b);
+                return;
+              }
+              pullRenderDetail(host, b);
+            },
+          );
+        }
+
+        function pullRenderDetail(host, r) {
+          var box = el("div", "issdetail");
+          var head = el("div", "issmeta");
+          head.appendChild(el("span", "issev note", r.state));
+          head.appendChild(
+            document.createTextNode(
+              "  #" +
+                r.number +
+                "  " +
+                (r.title || "(untitled)") +
+                "  ·  " +
+                r.head +
+                " → " +
+                r.base +
+                "  ·  by " +
+                (r.author || "?") +
+                "  ·  opened " +
+                (r.created_at || "?"),
+            ),
+          );
+          box.appendChild(head);
+          if (r.body) box.appendChild(el("div", "note", r.body));
+          var m = r.merge || {};
+          if (m.style) {
+            box.appendChild(
+              el(
+                "div",
+                "note small",
+                "merged (" +
+                  m.style +
+                  ") at " +
+                  (m.merged_at || "?") +
+                  "  ·  merge commit " +
+                  (m.merge_commit || m.head_oid || "?"),
+              ),
+            );
+          }
+          var aps = Array.isArray(r.approvals) ? r.approvals : [];
+          if (aps.length) {
+            box.appendChild(el("div", "note small", "marks"));
+            aps.forEach(function (a) {
+              box.appendChild(
+                el(
+                  "div",
+                  "note small",
+                  (a.verdict || "?") +
+                    " by " +
+                    (a.who || "?") +
+                    " at " +
+                    (a.at || "?") +
+                    (a.body ? " — " + a.body : ""),
+                ),
+              );
+            });
+          }
+          var cs = Array.isArray(r.comments) ? r.comments : [];
+          cs.forEach(function (c) {
+            box.appendChild(
+              el(
+                "div",
+                "note small",
+                (c.who || "?") +
+                  " at " +
+                  (c.at || "?") +
+                  " — " +
+                  (c.body || ""),
+              ),
+            );
+          });
+          box.appendChild(pullActions(r));
+          host.appendChild(box);
+        }
+
+        function pullActions(r) {
+          var box = el("div", "row");
+          if (r.state === "open") {
+            var ta = el("textarea");
+            ta.rows = 2;
+            ta.placeholder = "comment…";
+            ta.style.minWidth = "320px";
+            box.appendChild(ta);
+            var say = el("button", null, "comment");
+            say.addEventListener("click", function () {
+              var body = ta.value.trim();
+              if (!body) {
+                toast("write the comment first");
+                return;
+              }
+              pullAct("comment", r.number, { body: body });
+            });
+            box.appendChild(say);
+            var ok = el("button", "primary", "approve");
+            ok.addEventListener("click", function () {
+              pullAct("approve", r.number, {});
+            });
+            box.appendChild(ok);
+            var chg = el("button", null, "request changes");
+            chg.addEventListener("click", function () {
+              var body = ta.value.trim();
+              pullAct("request-changes", r.number, body ? { body: body } : {});
+            });
+            box.appendChild(chg);
+            var sel = el("select");
+            ["ff", "merge-commit", "squash"].forEach(function (s) {
+              var o = el("option", null, s);
+              o.value = s;
+              sel.appendChild(o);
+            });
+            sel.title =
+              "merge style; the door refuses when the project's approval threshold stands unsaid — it names the count";
+            box.appendChild(sel);
+            var mg = el("button", "primary", "merge");
+            mg.addEventListener("click", function () {
+              pullAct("merge", r.number, { style: sel.value });
+            });
+            box.appendChild(mg);
+            var cl = el("button", null, "close");
+            cl.addEventListener("click", function () {
+              pullAct("close", r.number, {});
+            });
+            box.appendChild(cl);
+          } else if (r.state === "closed") {
+            var ro = el("button", null, "reopen");
+            ro.addEventListener("click", function () {
+              pullAct("reopen", r.number, {});
+            });
+            box.appendChild(ro);
+          }
+          return box;
+        }
+
+        function pullAct(verb, number, bodyObj) {
+          var host = $("pullformhost");
+          clear(host);
+          postJSON(
+            "/api/project/pulls/" + verb + q("&pull=" + number),
+            bodyObj || {},
+            function (st, b) {
+              clear(host);
+              if (st === 200 && b && b.code === "OK") {
+                toast(b.message || "the door answered OK.");
+                pullLoadList();
+                pullOpen(number);
+              } else {
+                quartet(host, b);
+              }
+            },
+          );
+        }
+
+        function pullFormNew() {
+          var host = $("pullformhost");
+          clear(host);
+          var f = el("div", "issdetail");
+          f.appendChild(el("div", "note", "open a pull — head into base"));
+          function field(labelText, placeholder) {
+            var lab = el("label", "note small", labelText);
+            var inp = el("input");
+            inp.type = "text";
+            inp.placeholder = placeholder;
+            f.appendChild(lab);
+            f.appendChild(inp);
+            return inp;
+          }
+          var headIn = field("head branch", "feat/example");
+          var baseIn = field("base branch", "main");
+          var titleIn = field("title", "what the pull says");
+          var bodyIn = el("textarea");
+          bodyIn.rows = 3;
+          bodyIn.placeholder = "body (optional)";
+          f.appendChild(el("label", "note small", "body"));
+          f.appendChild(bodyIn);
+          var acts = el("div", "row");
+          var go = el("button", "primary", "open pull");
+          go.addEventListener("click", function () {
+            var body = {
+              head: headIn.value.trim(),
+              base: baseIn.value.trim(),
+              title: titleIn.value.trim(),
+            };
+            if (bodyIn.value.trim()) body.body = bodyIn.value.trim();
+            if (!body.head || !body.base || !body.title) {
+              toast("head, base and title are the door's three required keys");
+              return;
+            }
+            postJSON("/api/project/pulls" + q(), body, function (st, b) {
+              clear(host);
+              if (st === 200 && b && b.code === "OK") {
+                toast(b.message || "the door answered OK.");
+                pullLoadList();
+              } else {
+                quartet(host, b);
+              }
+            });
+          });
+          var cancel = el("button", null, "cancel");
+          cancel.addEventListener("click", function () {
+            clear(host);
+          });
+          acts.appendChild(go);
+          acts.appendChild(cancel);
+          f.appendChild(acts);
+          host.appendChild(f);
+        }
+
+        function initPulls() {
+          var chips = document.querySelectorAll(
+            "#pullstate .ps-tab[data-state]",
+          );
+          for (var i = 0; i < chips.length; i++) {
+            (function (c) {
+              c.addEventListener("click", function () {
+                pullState().filter = c.getAttribute("data-state");
+                var all = document.querySelectorAll(
+                  "#pullstate .ps-tab[data-state]",
+                );
+                for (var j = 0; j < all.length; j++)
+                  all[j].setAttribute(
+                    "aria-pressed",
+                    all[j] === c ? "true" : "false",
+                  );
+                if (cur()) pullLoadList();
+              });
+            })(chips[i]);
+          }
+          $("pullrefresh").addEventListener("click", function () {
+            if (cur()) pullLoadList();
+          });
+          $("pullnew").addEventListener("click", function () {
+            if (!cur()) {
+              toast("pick a project first");
+              return;
+            }
+            pullFormNew();
+          });
+        }
+
+        // --- phase H: builds tab + facts chip (spec §5.6 / §5.3) -----------------
+        // Wire shapes verified against the seven build doors in projectsvc.cpp:
+        //   GET  /api/project/builds?id=            -> {definitions:[{name,command,worktree,parallel,timeout_s,env,runs,last_run?}], runs_total}
+        //   GET  /api/project/builds/runs?id=&def=&head_oid=&state=&limit= -> {runs:[run], matched}
+        //   GET  /api/project/builds/run/get?id=&run=&since= -> {run:{...}, log, log_bytes, log_offset, log_readable}
+        //   POST /api/project/builds?id=  {verb: add|update|remove, name, command?, worktree?, parallel?, timeout_s?, env?}
+        //   POST /api/project/builds/run?id=  {name, ref?} -> 202 {job_id, head_oid, state, def, log}
+        //   POST /api/project/builds/run/kill?id=&run=  -> OK quartet
+        // The run door answers 202 + the job shape, NOT the OK quartet; every
+        // other POST succeeded only when status===200 && body.code==="OK".
+        // A refusal is rendered verbatim (quartet), never paraphrased.
+
+        function bldState() {
+          if (!state.bld) state.bld = { poll: null, logRun: null, logSince: 0 };
+          return state.bld;
+        }
+
+        function bldStopPoll() {
+          if (state.bld && state.bld.poll) {
+            clearTimeout(state.bld.poll);
+            state.bld.poll = null;
+          }
+        }
+
+        function bldPill(st) {
+          if (st === "done") return "ok";
+          if (st === "failed" || st === "killed" || st === "timeout")
+            return "dirty";
+          return "";
+        }
+
+        function bldDur(ms) {
+          if (typeof ms !== "number") return "?";
+          if (ms < 1000) return ms + "ms";
+          return (ms / 1000).toFixed(1) + "s";
+        }
+
+        function bldRefuse(host, b) {
+          clear(host);
+          quartet(host, b);
+        }
+
+        function bldNoProject() {
+          bldStopPoll();
+          $("bldcount").textContent = "";
+          $("bldwords").textContent = "";
+          clear($("bldrefuse"));
+          clear($("blddefs"));
+          clear($("bldruns"));
+          clear($("bldformhost"));
+          $("bldlogwrap").hidden = true;
+          $("blddefs").appendChild(
+            el(
+              "div",
+              "note",
+              "Pick a project above — the build doors answer per project.",
+            ),
+          );
+        }
+
+        function bldLoad() {
+          if (!cur()) {
+            bldNoProject();
+            return;
+          }
+          bldStopPoll();
+          clear($("bldrefuse"));
+          $("bldwords").textContent = "";
+          clear($("bldruns"));
+          clear($("bldformhost"));
+          $("bldlogwrap").hidden = true;
+          var host = $("blddefs");
+          clear(host);
+          host.appendChild(el("div", "note", "reading the build door…"));
+          getJSON("/api/project/builds" + q(), function (st, b) {
+            clear(host);
+            if (st !== 200 || isRefusal(b)) {
+              bldRefuse(host, b);
+              $("bldcount").textContent = "";
+              return;
+            }
+            var defs = b && Array.isArray(b.definitions) ? b.definitions : [];
+            $("bldcount").textContent =
+              defs.length +
+              (defs.length === 1 ? " definition" : " definitions");
+            $("bldwords").textContent = (b && b.words) || "";
+            if (!defs.length) {
+              host.appendChild(
+                el(
+                  "div",
+                  "note",
+                  "no build definition stands here yet — the new-definition form is the road in.",
+                ),
+              );
+            }
+            defs.forEach(function (d) {
+              host.appendChild(bldDefRow(d));
+            });
+            bldRunsLoad();
+          });
+        }
+
+        function bldDefRow(d) {
+          var row = el("div", "issrow");
+          row.appendChild(el("span", "itt", d.name));
+          row.appendChild(
+            el("span", "issfiletags", "$ " + (d.command || "(no command)")),
+          );
+          var meta = [];
+          meta.push(
+            d.worktree === "reuse" ? "worktree reuse" : "worktree fresh",
+          );
+          if (d.parallel) meta.push("parallel");
+          meta.push("timeout " + d.timeout_s + "s");
+          if (d.env && d.env.length)
+            meta.push(d.env.length + (d.env.length === 1 ? " env" : " envs"));
+          if (typeof d.runs === "number")
+            meta.push(d.runs + (d.runs === 1 ? " run" : " runs"));
+          row.appendChild(el("span", "iid", meta.join("  ·  ")));
+          if (d.last_run)
+            row.appendChild(
+              el(
+                "span",
+                "pill " + bldPill(d.last_run.state),
+                "last " + d.last_run.state,
+              ),
+            );
+          var run = el("button", "primary", "run");
+          run.title =
+            "press the run door — a fresh worktree at the ref unless the definition says reuse";
+          run.addEventListener("click", function () {
+            bldGo(d.name);
+          });
+          row.appendChild(run);
+          var edit = el("button", null, "edit");
+          edit.addEventListener("click", function () {
+            bldForm(d);
+          });
+          row.appendChild(edit);
+          var del = el("button", null, "remove");
+          del.addEventListener("click", function () {
+            bldRemove(d);
+          });
+          row.appendChild(del);
+          return row;
+        }
+
+        function bldRunsLoad() {
+          var host = $("bldruns");
+          if (!cur()) {
+            clear(host);
+            return;
+          }
+          clear(host);
+          host.appendChild(el("div", "note", "reading the run door…"));
+          getJSON(
+            "/api/project/builds/runs" + q("&limit=30"),
+            function (st, b) {
+              clear(host);
+              if (st !== 200 || isRefusal(b)) {
+                bldRefuse(host, b);
+                return;
+              }
+              var rows = b && Array.isArray(b.runs) ? b.runs : [];
+              if (!rows.length) {
+                host.appendChild(
+                  el(
+                    "div",
+                    "note",
+                    "no run has happened here yet — nothing runs without a press.",
+                  ),
+                );
+                return;
+              }
+              rows.forEach(function (r) {
+                host.appendChild(bldRunRow(r));
+              });
+            },
+          );
+        }
+
+        function bldRunRow(r) {
+          var live = r.state === "queued" || r.state === "running";
+          var row = el("div", "issrow");
+          row.appendChild(
+            el("span", "issdot" + (r.state === "done" ? "" : " shut")),
+          );
+          row.appendChild(el("span", "iid", r.def || "?"));
+          row.appendChild(el("span", "pill " + bldPill(r.state), r.state));
+          row.appendChild(
+            el(
+              "span",
+              "iid",
+              "exit " + r.exit + "  ·  " + bldDur(r.duration_ms),
+            ),
+          );
+          row.appendChild(
+            el(
+              "span",
+              "issfiletags",
+              (r.head_oid || "").slice(0, 8) + "  ·  " + (r.started_at || ""),
+            ),
+          );
+          if (r.truncated)
+            row.appendChild(el("span", "iid", "artifact list capped"));
+          if (r.words) row.appendChild(el("span", "issfiletags", r.words));
+          var logb = el("button", null, live ? "watch" : "log");
+          logb.addEventListener("click", function () {
+            bldWatch(r.id);
+          });
+          row.appendChild(logb);
+          if (live) {
+            var k = el("button", null, "kill");
+            k.addEventListener("click", function () {
+              bldKill(r.id);
+            });
+            row.appendChild(k);
+          }
+          var again = el("button", null, "re-run");
+          again.addEventListener("click", function () {
+            bldGo(r.def);
+          });
+          row.appendChild(again);
+          return row;
+        }
+
+        function bldGo(name) {
+          if (!cur() || !name) return;
+          postJSON(
+            "/api/project/builds/run" + q(),
+            { name: name },
+            function (st, b) {
+              if (st === 202 && b && b.job_id) {
+                toast("run queued: " + b.job_id);
+                bldRunsLoad();
+                if (state.tab === "builds") bldWatch(b.job_id);
+                return;
+              }
+              bldRefuse(
+                $("bldrefuse"),
+                b || {
+                  code: "network",
+                  message: "the run door answered status " + st,
+                },
+              );
+              bldRunsLoad();
+            },
+          );
+        }
+
+        function bldKill(runId) {
+          postJSON(
+            "/api/project/builds/run/kill" +
+              q("&run=" + encodeURIComponent(runId)),
+            {},
+            function (st, b) {
+              if (st === 200 && b && b.code === "OK") {
+                toast("kill asked: " + runId);
+                bldRunsLoad();
+                return;
+              }
+              bldRefuse($("bldrefuse"), b);
+            },
+          );
+        }
+
+        function bldWatch(runId) {
+          var s = bldState();
+          bldStopPoll();
+          s.logRun = runId;
+          s.logSince = 0;
+          $("bldlogwrap").hidden = false;
+          clear($("bldlog"));
+          $("bldlogmeta").textContent = runId;
+          bldPoll();
+        }
+
+        function bldPoll() {
+          var s = state.bld;
+          if (!s || !s.logRun || !cur() || state.tab !== "builds") return;
+          var runId = s.logRun;
+          getJSON(
+            "/api/project/builds/run/get" +
+              q(
+                "&run=" +
+                  encodeURIComponent(runId) +
+                  (s.logSince ? "&since=" + s.logSince : ""),
+              ),
+            function (st, b) {
+              if (st !== 200 || isRefusal(b)) {
+                $("bldlogmeta").textContent =
+                  runId + " — the run door refused";
+                bldStopPoll();
+                return;
+              }
+              var run = b.run || {};
+              var pre = $("bldlog");
+              if (s.logSince === 0) pre.textContent = "";
+              if (typeof b.log === "string" && b.log) pre.textContent += b.log;
+              pre.scrollTop = pre.scrollHeight;
+              if (typeof b.log_offset === "number") s.logSince = b.log_offset;
+              var live = run.state === "queued" || run.state === "running";
+              $("bldlogmeta").textContent =
+                runId +
+                " — " +
+                (run.state || "?") +
+                (typeof run.exit === "number" ? " · exit " + run.exit : "") +
+                (live ? " · watching" : "");
+              if (live) {
+                s.poll = setTimeout(bldPoll, 1200);
+              } else {
+                s.poll = null;
+                bldRunsLoad();
+                bldChip();
+              }
+            },
+          );
+        }
+
+        function bldRemove(d) {
+          if (!cur()) return;
+          if (
+            !window.confirm(
+              "remove definition " + d.name + "? its runs stay on record.",
+            )
+          )
+            return;
+          postJSON(
+            "/api/project/builds" + q(),
+            { verb: "remove", name: d.name },
+            function (st, b) {
+              if (st === 200 && b && b.code === "OK") {
+                toast("removed: " + d.name);
+                bldLoad();
+                return;
+              }
+              bldRefuse($("bldrefuse"), b);
+            },
+          );
+        }
+
+        function bldForm(d) {
+          var host = $("bldformhost");
+          clear(host);
+          var editing = !!(d && d.name);
+          host.appendChild(
+            el(
+              "div",
+              "colhead",
+              editing ? "edit definition — " + d.name : "new definition",
+            ),
+          );
+          function mkInput(type, value, ph) {
+            var i = el("input");
+            i.type = type || "text";
+            i.value = value == null ? "" : value;
+            if (ph) i.placeholder = ph;
+            return i;
+          }
+          function row(labelText, node, hint) {
+            var r = el("div");
+            r.style.marginTop = "8px";
+            r.appendChild(el("div", "hintline", labelText));
+            r.appendChild(node);
+            if (hint) r.appendChild(el("div", "hintline", hint));
+            host.appendChild(r);
+            return node;
+          }
+          var nameIn = row(
+            "name",
+            mkInput("text", editing ? d.name : "", "e.g. build"),
+            editing
+              ? "the name is the key — to rename, remove and add again"
+              : '1..64 of A-Z a-z 0-9 . _ -, no "..", not starting with -',
+          );
+          if (editing) nameIn.disabled = true;
+          var cmdIn = row(
+            "command",
+            mkInput(
+              "text",
+              editing ? d.command : "",
+              "the line the door runs through sh -c",
+            ),
+            "required when adding; at most 8192 bytes",
+          );
+          var wtSel = document.createElement("select");
+          ["fresh", "reuse"].forEach(function (w) {
+            var o = el("option", null, w);
+            o.value = w;
+            if ((editing ? d.worktree : "fresh") === w) o.selected = true;
+            wtSel.appendChild(o);
+          });
+          row(
+            "worktree policy",
+            wtSel,
+            "fresh = a throwaway worktree at the ref; reuse = keep it between runs",
+          );
+          var parIn = document.createElement("input");
+          parIn.type = "checkbox";
+          parIn.checked = !!(editing && d.parallel);
+          row(
+            "parallel",
+            parIn,
+            "parallel stands on a fresh worktree only — the door refuses the pairing",
+          );
+          var toIn = row(
+            "timeout (seconds, 1..86400)",
+            mkInput("number", editing ? d.timeout_s : 900),
+          );
+          var envHost = el("div");
+          host.appendChild(envHost);
+          var envRows = [];
+          function addEnvRow(varName, envKey) {
+            var r = el("div");
+            r.style.display = "flex";
+            r.style.gap = "6px";
+            r.style.marginTop = "6px";
+            var vi = mkInput(
+              "text",
+              varName || "",
+              "child variable, e.g. TOKEN",
+            );
+            var ki = mkInput(
+              "text",
+              envKey || "",
+              ".env key, e.g. BUILD_TOKEN",
+            );
+            var x = el("button", null, "×");
+            r.appendChild(vi);
+            r.appendChild(ki);
+            r.appendChild(x);
+            envHost.appendChild(r);
+            var rec = { vi: vi, ki: ki };
+            envRows.push(rec);
+            x.addEventListener("click", function () {
+              envHost.removeChild(r);
+              envRows = envRows.filter(function (z) {
+                return z !== rec;
+              });
+            });
+          }
+          if (editing && d.env)
+            d.env.forEach(function (e) {
+              addEnvRow(e.var, e.envKey);
+            });
+          var addBtn = el("button", null, "+ env row");
+          addBtn.style.marginTop = "6px";
+          addBtn.addEventListener("click", function () {
+            addEnvRow("", "");
+          });
+          host.appendChild(addBtn);
+          host.appendChild(
+            el(
+              "div",
+              "hintline",
+              "env values are never inline: each row names a .env key — KEY=VALUE lines are read from the project .env first, then the ols home .env; a missing key refuses the run by name.",
+            ),
+          );
+          var out = el("div");
+          host.appendChild(out);
+          var acts = el("div");
+          acts.style.marginTop = "10px";
+          var save = el(
+            "button",
+            "primary",
+            editing ? "save" : "add definition",
+          );
+          var cancel = el("button", null, "cancel");
+          acts.appendChild(save);
+          acts.appendChild(cancel);
+          host.appendChild(acts);
+          cancel.addEventListener("click", function () {
+            clear(host);
+          });
+          save.addEventListener("click", function () {
+            clear(out);
+            var name = (editing ? d.name : nameIn.value).trim();
+            var t = parseInt(toIn.value, 10);
+            var body = {
+              verb: editing ? "update" : "add",
+              name: name,
+              command: cmdIn.value,
+              worktree: wtSel.value,
+              parallel: !!parIn.checked,
+              timeout_s: isNaN(t) ? 900 : t,
+              env: envRows.map(function (r) {
+                return { var: r.vi.value.trim(), envKey: r.ki.value.trim() };
+              }),
+            };
+            if (!name) {
+              toast("the build ask carries no name");
+              return;
+            }
+            if (body.parallel && body.worktree === "reuse") {
+              toast("parallel stands on a fresh worktree only (spec §7)");
+              return;
+            }
+            postJSON("/api/project/builds" + q(), body, function (st, b) {
+              if (st === 200 && b && b.code === "OK") {
+                toast(editing ? "definition updated" : "definition added");
+                clear(host);
+                bldLoad();
+                return;
+              }
+              quartet(out, b);
+            });
+          });
+        }
+
+        // The facts-panel chip (§5.3): the build-status chip for HEAD and the
+        // run button — one press, the same door the builds tab rides.
+        function bldChip() {
+          var host = $("buildchip");
+          if (!host) return;
+          if (!cur()) {
+            clear(host);
+            host.appendChild(
+              el("span", null, "pick a project — the chip follows it."),
+            );
+            return;
+          }
+          clear(host);
+          host.appendChild(el("span", null, "reading the build door…"));
+          getJSON("/api/project/builds/runs" + q("&limit=1"), function (st, b) {
+            if (st !== 200 || isRefusal(b)) {
+              bldRefuse(host, b);
+              return;
+            }
+            var runs = b && Array.isArray(b.runs) ? b.runs : [];
+            if (!runs.length) {
+              host.appendChild(el("div", "note", "no build has run here yet."));
+              return;
+            }
+            var r = runs[0];
+            getJSON("/api/project/log" + q("&limit=5"), function (s2, b2) {
+              clear(host);
+              var head =
+                s2 === 200 && b2 && Array.isArray(b2.rows) && b2.rows.length
+                  ? b2.rows[0].sha || ""
+                  : "";
+              var line = el("div");
+              line.appendChild(el("span", "pill " + bldPill(r.state), r.state));
+              line.appendChild(
+                el(
+                  "span",
+                  null,
+                  " " +
+                    (r.def || "?") +
+                    " — exit " +
+                    r.exit +
+                    ", " +
+                    bldDur(r.duration_ms),
+                ),
+              );
+              host.appendChild(line);
+              var where = el("div", "note small");
+              if (head && r.head_oid === head)
+                where.textContent = "on HEAD (" + head.slice(0, 8) + ")";
+              else
+                where.textContent =
+                  "ran on " +
+                  (r.head_oid || "?").slice(0, 8) +
+                  (head ? "; HEAD is " + head.slice(0, 8) : "");
+              host.appendChild(where);
+              var btns = el("div");
+              btns.style.marginTop = "6px";
+              var go = el("button", "primary", "run " + (r.def || ""));
+              go.title = "one press — the same door as the builds tab";
+              go.addEventListener("click", function () {
+                bldGo(r.def);
+                bldChip();
+              });
+              btns.appendChild(go);
+              var open = el("button", null, "open builds tab");
+              open.addEventListener("click", function () {
+                setTab("builds");
+              });
+              btns.appendChild(open);
+              host.appendChild(btns);
+            });
+          });
+        }
+
+        function initBuilds() {
+          $("bldrefresh").addEventListener("click", function () {
+            if (cur()) bldLoad();
+          });
+          $("bldnew").addEventListener("click", function () {
+            if (!cur()) {
+              toast("pick a project first");
+              return;
+            }
+            bldForm(null);
+          });
+        }
+
+        // --- remotes tab: the remote table doors, one view -------------------
+        function remNoProject() {
+          clear($("rlist"));
+          $("remcount").textContent = "";
+          $("remwords").textContent =
+            "Pick a project above — the remote doors answer per project.";
+          clear($("remrefuse"));
+        }
+
+        function remLoadList() {
+          if (!cur()) {
+            remNoProject();
+            return;
+          }
+          clear($("remrefuse"));
+          getJSON(
+            "/api/project/remotes" + q("&id=" + encodeURIComponent(cur())),
+            function (st, b) {
+              if (st !== 200 || isRefusal(b)) {
+                bldRefuse($("remrefuse"), b);
+                clear($("rlist"));
+                $("remcount").textContent = "";
+                return;
+              }
+              const rows = Array.isArray(b) ? b : [];
+              $("remcount").textContent =
+                rows.length + (rows.length === 1 ? " remote" : " remotes");
+              $("remwords").textContent = "";
+              clear($("rlist"));
+              if (!rows.length) {
+                $("rlist").appendChild(
+                  el(
+                    "div",
+                    "note",
+                    "The remote table is empty — add one below.",
+                  ),
+                );
+                return;
+              }
+              for (const rr of rows) {
+                const row = el("div", "issrow");
+                row.appendChild(el("strong", "iid", rr.name));
+                row.appendChild(el("span", "itt", rr.url));
+                const acts = el("div", "row2");
+                const mk = function (label, verb) {
+                  const btn = el("button", "", label);
+                  btn.addEventListener("click", function () {
+                    postJSON(
+                      "/api/project/" + verb + q(),
+                      { remote: rr.name },
+                      function (st, b) {
+                        if (
+                          st === 200 &&
+                          (!b || b.code === "OK" || b.code === undefined)
+                        ) {
+                          toast(verb + " asked: " + rr.name);
+                          remLoadList();
+                        } else {
+                          bldRefuse($("remrefuse"), b);
+                        }
+                      },
+                    );
+                  });
+                  return btn;
+                };
+                acts.appendChild(mk("fetch", "fetch"));
+                acts.appendChild(mk("pull", "pull"));
+                // push rides its own door too: today that door names the missing
+                // send-pack road, and the tab shows those words rather than hiding them.
+                acts.appendChild(mk("push", "push"));
+                const rm = el("button", "", "remove");
+                rm.addEventListener("click", function () {
+                  postJSON(
+                    "/api/project/remote" + q(),
+                    { verb: "remove", name: rr.name },
+                    function (st, b) {
+                      if (
+                        st === 200 &&
+                        (!b || b.code === "OK" || b.code === undefined)
+                      ) {
+                        toast("removed " + rr.name);
+                        remLoadList();
+                      } else {
+                        bldRefuse($("remrefuse"), b);
+                      }
+                    },
+                  );
+                });
+                acts.appendChild(rm);
+                row.appendChild(acts);
+                $("rlist").appendChild(row);
+              }
+            },
+          );
+        }
+
+        function remAddSave(ev) {
+          ev.preventDefault();
+          const name = $("rname").value.trim();
+          const url = $("rurl").value.trim();
+          postJSON(
+            "/api/project/remote" + q(),
+            { verb: "add", name: name, url: url },
+            function (st, b) {
+              if (
+                st === 200 &&
+                (!b || b.code === "OK" || b.code === undefined)
+              ) {
+                toast("added " + name);
+                $("rname").value = "";
+                $("rurl").value = "";
+                remLoadList();
+              } else {
+                bldRefuse($("remrefuse"), b);
+              }
+            },
+          );
+        }
+
+        function remRenameSave(ev) {
+          ev.preventDefault();
+          postJSON(
+            "/api/project/remote" + q(),
+            {
+              verb: "rename",
+              from: $("rfrom").value.trim(),
+              name: $("rto").value.trim(),
+            },
+            function (st, b) {
+              if (
+                st === 200 &&
+                (!b || b.code === "OK" || b.code === undefined)
+              ) {
+                toast("renamed");
+                $("rfrom").value = "";
+                $("rto").value = "";
+                remLoadList();
+              } else {
+                bldRefuse($("remrefuse"), b);
+              }
+            },
+          );
+        }
+
+        function initRemotes() {
+          $("remrefresh").addEventListener("click", function () {
+            if (cur()) remLoadList();
+          });
+          $("raddform").addEventListener("submit", remAddSave);
+          $("rrenameform").addEventListener("submit", remRenameSave);
+        }
+
+        // --- settings tab (§5.8): the studio settings door, per project -----
+        function setNoProject() {
+          clear($("setrefuse"));
+          clear($("setout"));
+          $("setwords").textContent = "";
+          $("set-branch").value = "";
+          $("set-protected").value = "";
+          $("set-ms-ff").checked = false;
+          $("set-ms-mc").checked = false;
+          $("set-ms-sq").checked = false;
+          $("set-threshold").value = "1";
+          $("setrefuse").appendChild(
+            el(
+              "div",
+              "note",
+              "Pick a project above — the settings door answers per project.",
+            ),
+          );
+        }
+
+        function setLoad() {
+          if (!cur()) {
+            setNoProject();
+            return;
+          }
+          clear($("setrefuse"));
+          clear($("setout"));
+          $("setwords").textContent = "reading the settings door…";
+          getJSON("/api/project/settings" + q(), function (st, b) {
+            if (st !== 200 || isRefusal(b)) {
+              $("setwords").textContent = "";
+              quartet($("setrefuse"), b);
+              return;
+            }
+            $("setwords").textContent = (b && b.words) || "";
+            $("set-branch").value = (b && b.default_branch) || "";
+            var prot = b && Array.isArray(b.protected) ? b.protected : [];
+            $("set-protected").value = prot.join(", ");
+            var styles =
+              b && Array.isArray(b.merge_styles) ? b.merge_styles : [];
+            $("set-ms-ff").checked = styles.indexOf("ff") >= 0;
+            $("set-ms-mc").checked = styles.indexOf("merge-commit") >= 0;
+            $("set-ms-sq").checked = styles.indexOf("squash") >= 0;
+            var th =
+              b && typeof b.approval_threshold === "number"
+                ? b.approval_threshold
+                : 1;
+            $("set-threshold").value = String(th);
+          });
+        }
+
+        function setSave(e) {
+          if (e) e.preventDefault();
+          if (!cur()) {
+            toast("pick a project first");
+            return;
+          }
+          clear($("setout"));
+          var prot = $("set-protected")
+            .value.split(",")
+            .map(function (s) {
+              return s.trim();
+            })
+            .filter(function (s) {
+              return s.length > 0;
+            });
+          var styles = [];
+          if ($("set-ms-ff").checked) styles.push("ff");
+          if ($("set-ms-mc").checked) styles.push("merge-commit");
+          if ($("set-ms-sq").checked) styles.push("squash");
+          var th = parseInt($("set-threshold").value, 10);
+          var body = {
+            default_branch: $("set-branch").value.trim(),
+            protected: prot,
+            merge_styles: styles,
+            approval_threshold: isNaN(th) ? 1 : th,
+          };
+          postJSON("/api/project/settings" + q(), body, function (st, b) {
+            if (st === 200 && b && b.code === "OK") {
+              toast("settings saved");
+              setLoad();
+              return;
+            }
+            quartet($("setout"), b);
+          });
+        }
+
+        function initSettings() {
+          $("setrefresh").addEventListener("click", function () {
+            if (cur()) setLoad();
+          });
+          $("setform").addEventListener("submit", setSave);
+        }
+
+        function initIssues() {
+          var chips = document.querySelectorAll(
+            "#issstate .ps-tab[data-state]",
+          );
+          for (var i = 0; i < chips.length; i++) {
+            (function (c) {
+              c.addEventListener("click", function () {
+                issState().filter = c.getAttribute("data-state");
+                var all = document.querySelectorAll(
+                  "#issstate .ps-tab[data-state]",
+                );
+                for (var j = 0; j < all.length; j++)
+                  all[j].setAttribute(
+                    "aria-pressed",
+                    all[j] === c ? "true" : "false",
+                  );
+                if (cur()) issLoadList();
+              });
+            })(chips[i]);
+          }
+          var fileInput = $("issfile");
+          function applyFile() {
+            issState().file = fileInput.value.trim();
+            if (cur()) issLoadList();
+          }
+          fileInput.addEventListener("change", applyFile);
+          fileInput.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") applyFile();
+          });
+          $("isscompact").addEventListener("change", function () {
+            issState().compact = this.checked;
+            if (cur()) issLoadList();
+          });
+          $("issrefresh").addEventListener("click", function () {
+            if (cur()) issLoadList();
+          });
+          $("issnew").addEventListener("click", function () {
+            if (!cur()) {
+              toast("pick a project first");
+              return;
+            }
+            issFormNew();
+          });
+        }
+
+        function boot() {
+          if (booted) return; // auth.js: a callback may fire again after relock; boot is idempotent
+          booted = true;
+          initTabs();
+          initIssues();
+          initPulls();
+          initBuilds();
+          initRemotes();
+          initSettings();
+          loadProjects();
+          loadImage();
+          window.addEventListener("hashchange", function () {
+            var h = parseInt((location.hash.match(/^#L(\d+)$/) || [])[1], 10);
+            if (h) jumpToLine(h);
+          });
+        }
+
+        if (window.fleetAuth) fleetAuth.ready(boot);
+        else boot();
+      })();
+    </script>
+  </body>
+</html>
