@@ -56,3 +56,6 @@ evidence/
 # rulings and name live machines — preserved beside PLAN.md, never published.
 plan-history/
 
+
+# Pipeline lane mailbox (live hand-offs, not deliverables).
+/lanes/
