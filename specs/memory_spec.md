@@ -211,5 +211,7 @@ OPEN — the shape law (§ 6.2: templated, hex-certified, no prose prompts in tr
 the concrete brief text awaiting its pin. The **ck-3d parity cert** has not run: until it
 passes, extraction stays heart-side (§ 2 caveat).
 
-*Sources of record: rev-5 ledger payload `2b75c806a4c1…` (private copy beside PLAN.md);
-doctrine window, `session-0c23e99c`; code cites above, all read 2026-12-10.*
+*Sources of record: rev-5 ledger payload `2b75c806a4c1…` (private copy beside PLAN.md;
+re-derivable on X1 as `Get-FileHash -Algorithm SHA256 plan-history\rev5-2026-12-03-ledger.md`,
+prefix `2b75c806a4c1` matched 2026-12-11); doctrine window, `session-0c23e99c`;
+code cites above, all read 2026-12-10.*
