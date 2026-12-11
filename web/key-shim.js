@@ -2,9 +2,9 @@
 // where a credential is handed over, and what this machine accepted is kept -
 // the active one under ols-key, beside it every form this browser was given,
 // newest first, each marked by how it was given. This page's own asks carry
-// what it holds as a header, and everything the browser loads on its own -
-// pictures, sounds, event streams - carries the cookie the door wrote, so no
-// address of this machine ever names a credential. window.olsKeyState holds
+// what it holds as a header; everything the browser loads on its own -
+// pictures, sounds, event streams - carries no credential of its own.
+// window.olsKeyState holds
 // what this page knows of the doors - the standing question answered once
 // per page, and what the doors behind it answered to this page's own asks -
 // for the config row and the home line to read. A machine that refused a
@@ -18,24 +18,6 @@
   // clears it, so a later door - here or elsewhere - starts its own again.
   const WALK_MARK = "ols-door-attempt";
 
-  // What this page knows of the credential also rides on the connection, so the
-  // things a browser loads on its own - a picture, a sound, a file it saves -
-  // come through the doors with it: a file door answers a bare refusal and writes
-  // nothing of its own, so a room that carries the key only in a header would
-  // save those bytes as the door's words rather than as the file.
-  function carryOnConnection(value) {
-    try {
-      document.cookie =
-        "ols-key=" + encodeURIComponent(value) + "; Path=/; SameSite=Lax";
-    } catch (noCookie) {}
-  }
-
-  function letGoOfConnection() {
-    try {
-      document.cookie = "ols-key=; Path=/; Max-Age=0";
-    } catch (noCookie) {}
-  }
-
   function stored() {
     try {
       return localStorage.getItem(KEY_STORE) || "";
@@ -43,9 +25,6 @@
       return "";
     }
   }
-
-  // A key this browser kept on an earlier visit rides on the connection again.
-  if (stored() !== "") carryOnConnection(stored());
 
   function remembered() {
     try {
@@ -70,7 +49,6 @@
       kept.unshift({ key: String(value), via: via });
       localStorage.setItem(KEY_CACHE, JSON.stringify(kept.slice(0, kKeysKept)));
     } catch (noStorage) {}
-    carryOnConnection(value);
   }
 
   try {
@@ -163,7 +141,7 @@
   // Authorization would be the same lockout wearing different clothes: a
   // door that prefers X-Api-Key reads the stale stored credential while the
   // fresh one rides Authorization. When the caller names no credential, the
-  // carry below stands unchanged - both forms from the store - because pages
+  // carry below stands unchanged - the carried Bearer form from the store - because pages
   // that know nothing of the gate are what this shim exists for.
   //
   // The scan reads a plain-object headers form only. Every fetch caller on
@@ -188,14 +166,9 @@
       const carried = stored();
       if (carried && !namesAuthorization(options)) {
         const headers = Object.assign({}, (options || {}).headers || {});
-        headers["X-Api-Key"] = carried;
-        // The fleet gate accepts two credential forms (auth.cpp:58-79): the
-        // "Authorization: Bearer <token>" header (exact scheme, exact bytes)
-        // OR a ?token=<token> query param. This page rides the header form;
-        // X-Api-Key alone is the OLS door's form, which every fleet daemon
-        // refused and drew as locked forever. Both forms ride together here;
-        // each door reads the one it knows, and neither door's answer changes
-        // for the other's presence.
+        // The fleet gate accepts the "Authorization: Bearer <token>" header
+        // (exact scheme, exact bytes) or a ?token=<token> query param
+        // (auth.cpp:58-79); this page rides the header form.
         headers["Authorization"] = "Bearer " + carried;
         options = Object.assign({}, options || {});
         options.headers = headers;
@@ -289,14 +262,12 @@
   })();
 
   window.olsKey = {
-    get: stored,
     remembered: remembered,
     set: function (value) {
       if (!String(value || "")) {
         try {
           localStorage.removeItem(KEY_STORE);
         } catch (noStorage) {}
-        letGoOfConnection();
         say(
           "checking",
           "this page carries no credential: it may still be let through, or walked to the door",
