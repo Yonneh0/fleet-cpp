@@ -191,7 +191,7 @@ decision auditable across boxes.
 | ck-3d | **cross-box parity**: gold records rerun through the UM780 runner build — or a documented tolerance. Blocks heavy extraction on the fast-forward box until it passes |
 | zero-migration golden gate | P14-1: lifecycle never rewrites history; drop on DISABLED refuses |
 
-## 9. Shipped vs designed — honest ledger (2026-12-10, HEAD `aa0c07b`)
+## 9. Shipped vs designed — honest ledger (2026-12-10, measured on the pre-reset tree)
 
 **Shipped, tested (in-tree, suite-pinned):** the four MCP tools over `/mcp` + JSON API,
 token-gated; lifecycle ops; scopes; dual-index separation; fold + fold-sha status;
