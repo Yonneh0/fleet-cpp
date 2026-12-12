@@ -1379,7 +1379,7 @@ FLEET_CASE(webhygiene, the_shared_sheet_carries_a_global_hidden_rule) {
     bool found = false;
     for (auto it = std::sregex_iterator(css.begin(), css.end(), rule); it != std::sregex_iterator();
          ++it) {
-      const std::string body = it->str(1);
+      const std::string body = it->str(2);
       if (body.find("display") != std::string::npos && body.find("none") != std::string::npos &&
           body.find("!important") != std::string::npos)
         found = true;
