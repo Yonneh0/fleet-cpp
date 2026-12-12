@@ -640,75 +640,235 @@ of those symbols exists under `src/` (§ 15), and the file this tree writes is
 
 ## 12. The gallery
 
-`GET /api/gallery?limit=&offset=` → `{total, offset, items: [record…]}`, newest first.
-The records are ordered by the moment each was written; a page that starts deep in the
-room still costs one directory listing and only the reads of the window it asked for, so
-a gallery of ten thousand pictures costs the same handful of file reads per page as one
-of forty. `limit` is clamped to what the machine keeps; `total` is stated from the
-listing, so a reader that took a shorter window can say what it left out rather than look
-like it had seen everything. Every item carries its `/files/outputs/<id>` url.
+The gallery is a listing of the outputs directory, not a ledger beside it (§ 8): every
+answer scans the room, and a row is a file with what the OS would say about it. Two
+doors list it, two take it down, and the name law below is the one rule every door that
+names a file shares.
 
-`GET /api/gallery/<id>` answers one record by its id — looked up behind each ending a
-record can hang under, since a page that holds an id does not say whether it named a
-picture or a clip. `DELETE /api/gallery/<id>` takes the output, its record, and a clip's
-parts.
+**One listing law, two envelopes.** Rows come from `Store::gallery_rows`
+(`imagesvc.cpp:1080-1113`): a scan of the outputs directory (`imagesvc.cpp:1083`, the
+scan law itself at `imagesvc.cpp:223-270`), sorted newest-write-first by the write time
+each row carries (`imagesvc.cpp:1085-1087`), one row per regular file — `id` and
+`file`, both the file's own name (`imagesvc.cpp:1102-1103`), `bytes` when the OS stated
+one and `created` from the write time when it stated one (`imagesvc.cpp:1104-1107`),
+and `unreadable` standing in where a fact was refused (`imagesvc.cpp:1108-1109`). No
+row carries a `url`: the address a picture is fetched from is built page-side (§ 14,
+`web/app.js:3268-3270`), and no `/files/` door stands in this tree — the door table
+(`imagesvc.cpp:815-847`) carries none.
 
-A name a page gives is checked by the one rule every door that names a file uses
-(`safeItemName`): no step out through `..`, no backslash, no colon, no dot at the start.
+- `GET /api/gallery?limit=&offset=` — the page's door (`imagesvc.cpp:2214-2224`):
+  `limit` is the count, `offset` the skip; the answer is `Store::gallery_doc`
+  (`imagesvc.cpp:1793-1807`), `{items: [...], total: N}`. The window is named by the
+  ask and not stated back — the answer carries no offset field, and § 16 records the
+  divergence from the predecessor's answer.
+- `GET /api/image/gallery?before=&page=` — the studio's own door
+  (`imagesvc.cpp:2114-2125`): `before` cuts the listing at a write time (rows at or
+  after it are skipped, `imagesvc.cpp:1093-1094`), `page` is the count, and a count of
+  zero or fewer takes the default 20 (`imagesvc.cpp:1089`); the answer is the bare
+  array (`imagesvc.cpp:1067-1078`).
+- A failed directory read answers `{"error": ...}` with the OS's own sentence at both
+  doors (`imagesvc.cpp:1072-1076` and `imagesvc.cpp:1798-1802`): a listing that could
+  not be read is never an empty listing.
+
+**`total` is the whole room's count, stated from the listing** (`imagesvc.cpp:1088`): a
+reader that took a shorter window can say what it left out rather than look like it had
+seen everything.
+
+**What one answer costs.** Every answer enumerates the whole outputs directory and
+stats every regular file in it (`imagesvc.cpp:1083`, through the scan law at
+`imagesvc.cpp:223-270`), then sorts the whole listing (`imagesvc.cpp:1085-1087`); the
+offset skip (`imagesvc.cpp:1095-1098`) and the page count (`imagesvc.cpp:1099-1100`)
+choose only how many rows get built. The work grows with the room, not the window, and
+no file's content is read at any depth: a row carries stat facts and nothing else. (The
+claim an earlier revision carried — that a gallery of ten thousand pictures costs the
+same handful of reads per page as one of forty — is not what the code does, and is
+gone.)
+
+**By name.** `GET /api/gallery/<name>` scans the outputs directory and takes the row
+whose name equals the asked name exactly (`imagesvc.cpp:1809-1830`; the match at
+`imagesvc.cpp:1817-1819`); a name the directory does not hold is refused in words
+(`imagesvc.cpp:2392-2401`). There is no lookup behind each ending a record can hang
+under: a record's `id` is the file's own name (`imagesvc.cpp:1102`), so one exact name
+is the whole key.
+
+**Down.** `DELETE /api/gallery/<name>` removes one file (`imagesvc.cpp:2403-2410`),
+and `POST /api/image/gallery/delete {"ids": [...]}` removes as many files as it names
+(`imagesvc.cpp:2291-2302`); both land on `Store::delete_outputs`
+(`imagesvc.cpp:1500-1529`): the name law first, then a legal-and-absent name answered
+as its own fact (`imagesvc.cpp:1509-1519`), then the removal reported from the OS
+(`imagesvc.cpp:1521-1526`). What a deletion does not also take — the output's record
+file, a clip's parts — stands nowhere to take: § 8 records that no per-output record
+file and no clip part family exist in this tree.
+
+**The name law.** Every door that names a file checks the name with `name_is_plain`
+(`imagesvc.cpp:123-155`): empty, carrying a NUL, absolute (`/`-first), carrying a
+colon (a drive letter), carrying a separator (`/` or `\`), and carrying a parent step
+(`..`) are each refused in their own words, and legal-and-absent is a different fact
+answered elsewhere — the file door's worked form at `imagesvc.cpp:1983-2011`. The
+symbol an earlier revision named here — `safeItemName` — stands nowhere (measured this
+session: zero hits under `src/` and `web/`), and the "no dot at the start" rule it was
+credited with is not a rule this tree enforces: `name_is_plain` reads no leading dot.
 
 ---
 
-## 13. The module's hands (ImageService.h)
+## 13. The module's hands (Store, imagesvc.hpp)
 
-The whole public surface, and what each hand answers:
+The module's public surface is not a header named for the predecessor. § 0 records
+`src/ImageService.h` absent, and measured this session the tree carries no
+`ImageService.*` and no `webui/` at all (`git ls-files` returns neither). What stands
+is `Store` and the `Engine` seam, both in `src/servers/imagesvc.hpp`, behind the door
+table the daemon registers.
 
-| Hand | Answers |
-| --- | --- |
-| `ImageService(weightsDir, outputDir, threads, hfToken, civitaiKey, keptMax)` | Stands the module up. Makes no folders itself — they come into being with the first thing written into them. |
-| `modelsJson()` | `{models: [row…]}` — every known model: `id, name, repo, steps, guidance, width, height, sampler, scheduler, cache, clip_skip, flow_shift (-1 for "the family's own"), prompt, specialty, negative, sigmas, edit, redraw, refs, video, frames, fps, files, on_disk, bytes, present_bytes, unchecked, quants[{name, here, present, bytes?}], default_quant, asked_quant, uses_quant`. `on_disk` says the files stand **proved**; `present_bytes` says what physically sits in the room whether or not anything proved it; `unchecked` says some of it stands with nothing behind it. A machine holding the bytes is never called a machine without them. |
-| `statusJson()` | `{loaded[], generating[], active, resident_bytes, resident[{model, bytes, device: cpu|card, quant}], budget_bytes, lru[]}`. There is no door of its own for this: the whole block rides `/api/system` as its `loaded` answer (spec.md §10), and the page reads it there. |
-| `devicesJson()` | The engine's device list: `{name, description, type: cpu|gpu}`. Likewise no door of its own — it feeds the devices array of `/api/system` beside the readings of the other engines (spec.md §10). |
-| `known(id)` | Whether the tables name the model. |
-| `startJob(kind, modelId, payloadJson)` | `generate` \| `download` \| `load`. Refusals ride `engineError()`: "the body of the ask is not one this machine can read", "that kind of work is not one this machine runs: X", "no model was named: the picture tables list what this machine holds", "that model is not one this machine knows: X", "that model is not offered in quants: it comes as one package", "that name is not one X is offered as: it can be opened as <names>". A standing job's record carries `id, kind, model, state, started_at`, the chosen `quant`, and for a generate the `ask` — the words, settings and reference urls as they were made, so a page can draw the picture's card while its run still stands in the line. |
-| `jobsListJson()` / `jobStateJson(id)` | The job tables; an unknown id answers `{id, state: "unknown"}`. |
-| `cancelJob(id)` / `reorderJob(id, shift)` | The stop and the move of § 6/§ 7. |
-| `streamEvents(client, jobId)` | The SSE pump (spec.md §6): frames as `data: {…}`; an unknown id gets `{"type":"error","message":"no such job: <id>"}` rather than a stream that ends without a word. |
-| `timingsJson()` | § 11. |
-| `galleryJson(limit, offset)` / `galleryItemJson(id)` / `removeOutput(id)` | § 12. |
-| `refsJson()` / `addRef(source, name)` / `addRefBytes(name, b64, format)` / `removeRef(id)` / `lastRefError()` | § 9. |
-| `prefsJson()` / `setPrefs(bodyJson)` | § 10. |
-| `unload(modelId)` | Lets a model go — on the card. A model that is drawing is marked pending and closes when its run ends, never from under it. |
-| `file(kind, name, path, contentType)` | The `/files/` resolver: kinds `outputs`, `refs`, `weights`; any other word names no folder. Content types: png, jpeg, webp, apng (`image/apng`), avi (`video/x-msvideo`), wav, else octet-stream. |
-| `engineError()` | Why the last call **this thread** made was refused — one per thread, so two requests refused at the same moment never write over each other's words. |
-| `setHfToken` / `setCivitaiKey` | The download keys, read under their own lock. |
+**Standing the module up.** fleet-control builds one `Store` over its paths and the
+engine seam (`control_server.cpp:634-639`), registers every door
+(`control_server.cpp:768`, the wiring at `imagesvc.cpp:2456-2494`), and starts the one
+worker thread (`control_server.cpp:823-824`, the loop at `imagesvc.cpp:1664-1780`).
+
+**The hands the doors call** — each with its witness:
+
+| Hand | What it answers | Witness |
+| --- | --- | --- |
+| `cards()` and `models_doc()` | The card table and its `{models: [...]}` envelope; `holds` is computed here and nowhere else | `imagesvc.hpp:266-269`; implementations `imagesvc.cpp:970-986` and `imagesvc.cpp:1787-1791`; the row shape `imagesvc.cpp:944-966` |
+| `residency_json()` | What stands resident and the release order, window 0 stated | `imagesvc.hpp:270`; implementation `imagesvc.cpp:988-1010` |
+| `jobs_json()` and `job_doc()` | The queue, newest first, with the running job's live progress merged on; one record by id | `imagesvc.hpp:271` and `imagesvc.hpp:286`; implementations `imagesvc.cpp:1012-1065` and `imagesvc.cpp:1946-1965` |
+| `gallery_json()`, `gallery_doc()`, `gallery_named()` | § 12's three answers | `imagesvc.hpp:272` and `imagesvc.hpp:280-281`; implementations at § 12's cites |
+| `refs_json()`, `refs_doc()`, `ref_add()`, `delete_ref()` | § 9's room | `imagesvc.hpp:273`, `imagesvc.hpp:282-283`, `imagesvc.hpp:298`; implementations `imagesvc.cpp:1115-1137`, `imagesvc.cpp:1832-1836`, `imagesvc.cpp:1838-1866`, `imagesvc.cpp:1531-1558` |
+| `prefs_json()`, `prefs_doc()`, `set_prefs()`, `select()` | § 10's switches and the in-use card | `imagesvc.hpp:274`, `imagesvc.hpp:284`, `imagesvc.hpp:299`, `imagesvc.hpp:292`; implementations `imagesvc.cpp:1139-1154`, `imagesvc.cpp:1868-1882`, `imagesvc.cpp:1560-1662`, `imagesvc.cpp:1156-1170` |
+| `load()` and `unload()` | § 5's one door each way | `imagesvc.hpp:293-294`; implementations `imagesvc.cpp:1172-1323` and `imagesvc.cpp:1325-1360` |
+| `enqueue()`, `cancel()`, `delete_outputs()` | § 7's receipt and stop, § 12's down hand | `imagesvc.hpp:295-297`; implementations `imagesvc.cpp:1362-1465`, `imagesvc.cpp:1467-1498`, `imagesvc.cpp:1500-1529` |
+| `timings_doc()` and `append_timings_row()` | § 11's ledger, answered and appended | `imagesvc.hpp:285` and `imagesvc.hpp:325`; implementations `imagesvc.cpp:1884-1907` and `imagesvc.cpp:1909-1944` |
+| `resolve_file()` | The file door's name law, kinds outputs/refs/weights | `imagesvc.hpp:311-312`; implementation `imagesvc.cpp:1967-2012` |
+| `run()` and `stop()` | The worker and its halt | `imagesvc.hpp:303-304`; implementations `imagesvc.cpp:1664-1780` and `imagesvc.cpp:1782-1785` |
+| The `Engine` seam | `open`, `close`, `stands`, `why_not`, and the ABI calls `can_open`, `device_count`, `device_at`, `quant_count`, `quant_at`, `load`, `unload`, `loaded_info`, `generate`, `cancel`; loaded, never linked, and absence a reported state | `imagesvc.hpp:167-241`; the not-standing sentence the card carries, answered when no library opens (`imagesvc.cpp:573-580`) |
+| `doors()`, `DoorSpec`, `register_doors()` | The table IS the surface; one handler per unique path, the verb gate inside | `imagesvc.hpp:107-112` and `imagesvc.hpp:336`; the table `imagesvc.cpp:815-847`; the wiring `imagesvc.cpp:2456-2494` |
+
+The constructor keeps one fact of the old story under a new name: it reads and applies
+the persisted prefs and creates no directory (`imagesvc.cpp:890-908`) — directories come
+into being with the first thing written into them (`imagesvc.cpp:1645`,
+`imagesvc.cpp:1851`, `imagesvc.cpp:1936`).
+
+**Predecessor surface, not in this tree.** The table this section used to carry
+described the predecessor's `ImageService.h` — a constructor and every hand the doors
+called: `modelsJson`, `statusJson`, `devicesJson`, `known`, `startJob`, `jobsListJson`,
+`jobStateJson`, `cancelJob`, `reorderJob`, `streamEvents`, `timingsJson`, `galleryJson`,
+`galleryItemJson`, `removeOutput`, `refsJson`, `addRef`, `addRefBytes`, `removeRef`,
+`lastRefError`, `prefsJson`, `setPrefs`, `unload`, `file`, `engineError`, `setHfToken`,
+`setCivitaiKey`. Measured this session (git grep over `src/` and `web/`): no
+declaration or definition of any of them stands in shipped code. Nineteen of the names
+return zero hits in either tree; `statusJson`, `startJob`, `cancelJob` and
+`streamEvents` answer only in test comments that name the predecessor
+(`src/tests/test_ols_voice_conf.cpp:30`, `src/tests/test_ols_voice_conf.cpp:184-186`,
+`src/tests/test_ols_voice_conf.cpp:272`, `src/tests/test_webhygiene.cpp:268`) or only
+as page-side functions that are not these hands (`startJob` in `web/app.js:2716`,
+`streamEvents` in `web/common.js:961`). Two names survive under their own spellings
+with things they name: `unload` as `Store::unload` (`imagesvc.hpp:294`), and the
+`file(kind, name, ...)` hand as `resolve_file` (`imagesvc.hpp:311-312`) behind the
+`/api/image/file` door (`imagesvc.cpp:2126-2177`). The question the `known(id)` hand
+asked — is this id one this machine knows — is answered inside the run's own card walk
+(`imagesvc.cpp:1386-1397`) rather than by a hand of its own. The download-key hands
+have no counterpart anywhere: no download door stands (matrix §E), and no key symbol
+stands under `src/`.
 
 ### The job record, whole
 
-Beyond `id/kind/model/state/started_at`: `ended_at`, `elapsed_ms`, `error` (only when the
-job stopped), `notes[]` (words about a step that did not stop the job — a sampler the
-engine replaced, a fetch that stopped with bytes down), `done`/`max` (progress, forward
-only; a job that finished finished every step of its own count), `urls[]` and `url` (the
-first), `settings` (what the run resolved to, § 11), `queue_pos` (in the list answer),
-and for a download `bytes/total_bytes/speed/avg/file`.
+One job stands as the `Job` struct (`imagesvc.hpp:150-165`): `id`, `model_id`, `kind`
+(`still` or `clip`), `state` — one of `queued`, `running`, `cancelling`, `done`,
+`failed`, `cancelled` (`imagesvc.hpp:154`) — `percent`, `stage` (the engine's word,
+relayed verbatim), `output` (the file name once it exists), `error` (the engine's
+sentence when the job failed), `seq` (monotonic per boot, the page's dedupe key),
+`created` (ISO-8601 UTC seconds), `request` (the ask kept verbatim for the
+measured-cost row), and the instant the engine took it. What the doors answer is
+narrower than what the struct keeps: the queue rows and the one record answer `id`,
+`model_id`, `kind`, `state`, `percent`, `stage`, `output`, `error`, `seq`, `created`
+(`imagesvc.cpp:1051-1062` and `imagesvc.cpp:1951-1962`), with the running job's
+`percent`, `stage` and `seq` merged from the live-progress record
+(`imagesvc.cpp:1046-1050`). The fields an earlier revision of this section carried —
+`ended_at`, `elapsed_ms`, `notes[]`, `done`/`max`, `urls[]`, `settings`, `queue_pos`,
+and a download's `bytes`/`total_bytes`/`speed`/`avg`/`file` — stand on no field of
+the struct and answer on no door; § 6 records `queue_pos` as predecessor vocabulary.
 
 ### The event stream
 
-Every frame is one json object: `progress {done,max}` · `image {url}` · `video {clip,
-poster, preview, audio, raw, frames, fps}` · `fetch {bytes,total,speed}` · `error
-{message}` · `cancelled`. The stream's framing and end are spec.md §6.
+No event stream stands in this tree. `GET /api/jobs/<id>/events` answers 403
+CapabilityUnavailable with "no event stream stands behind this server; the record door
+answers the job's state", and the refusal names its own fallback — ask the record
+until the state ends (`imagesvc.cpp:2371-2378`). Progress is polled, not streamed, by
+the server's own design: the response type is buffered and dumped once
+(`imagesvc.hpp:27-31`), and the page does exactly that — it polls the record door
+every two seconds, bounded, and feeds each ending into its own event handling
+(`web/app.js:2621-2677`). The frame vocabulary an earlier revision of this section
+carried — `progress`, `image`, `video`, `fetch`, `error`, `cancelled` over SSE — is
+predecessor surface; the page's handling still names those endings because it builds
+them from the record's own state words (`web/app.js:2640-2675`).
 
 ---
 
-## 14. The webui (app.js)
+## 14. The webui (web/app.js)
 
-The image studio page (`webui/app.js`, mounted in the shell of spec.md §13) is where a
-person: picks a model from the cards (specialty, size, quants and what is on disk, all
-read from `/api/models`); types the ask and turns the switches; watches the line and
-reorders it; follows a run through its event stream; keeps pictures into the reference
-strip; and walks the gallery — posters and previews drawn from the record's own urls.
-The page shrinks a browser-held picture before sending it as a kept reference, so what
-arrives fits one request body. It hands its batches in runs of its own fill, which is why
-the per-run batch ceiling only binds another client that asks deeper.
+The studio page is `web/imagegen.html`, which boots `web/app.js` after the credential
+gate, alongside `common.js` and `config.js` (`web/imagegen.html:533-534`,
+`web/imagegen.html:541`, `web/imagegen.html:557`); the predecessor's `webui/app.js` is
+absent (§ 0 records it, and this tree carries no `webui/` directory). What the page
+does, hand by hand, each with its witness:
+
+- **Picks a model from the cards.** It reads `/api/models` (`web/app.js:3144`) and
+  draws one card per record (`web/app.js:655-724`); tapping a card puts that model in
+  use by writing the page's prefs (`web/app.js:1174-1191` → `web/app.js:132-136`), not
+  by asking the select door — no script under `web/` calls `/api/image/model/select`
+  (measured: zero hits). The card face reads fields the shipped door does not answer —
+  `specialty` (`web/app.js:683-688`), `steps`/`guidance`/`negative`
+  (`web/app.js:689-697`), the `on_disk`/`unchecked` state words (`web/app.js:702-708`)
+  — predecessor vocabulary; `card_json` answers `id`, `name`, `file`, `quant`,
+  `quants`, `holds`, `in_use`, `vram_mib` and the conditional `since`/`why_not`/
+  `unreadable` (`imagesvc.cpp:944-966`), so those reads come back empty and the card
+  degrades to name, holds and in-use marks.
+- **Types the ask and turns the switches.** The ask is built at `web/app.js:1229-1254`
+  and handed to `POST /api/generate` (`web/app.js:2716-2724`, `web/app.js:2754`); the
+  three switches (`tiling`, `sage_attn`, `cpu` — `web/app.js:65-67`) are kept through
+  `POST /api/prefs` (`web/app.js:132-136`) and never reach the engine (§ 7, § 10).
+  The door reads what § 7's table names and nothing else: the page's `negative_prompt`
+  (`web/app.js:1234`) travels under a name the door does not read — it reads `negative`
+  (`imagesvc.cpp:1412-1414`) — and `count` (`web/app.js:1241-1244`), `references`
+  plural (`web/app.js:1252-1254`), `strength` (`web/app.js:1256`) and
+  `tiling`/`sage_attn` (`web/app.js:1250-1251`) ride no part of the run (§ 7).
+- **Watches the line.** Standing jobs are watched through the page's pending cards and
+  the machine's own monitor reading (`web/app.js:3081`). There is no reorder hand: no
+  reorder door stands in the table (`imagesvc.cpp:815-847`), and `web/app.js` carries
+  zero hits for the word (measured this session) — the reorder story § 6 marks
+  predecessor has no page-side counterpart either.
+- **Follows a run.** `streamJob` polls the job's record door every two seconds,
+  bounded to three hundred reads (`web/app.js:2621-2677`), following the events door's
+  403 prescription (`imagesvc.cpp:2371-2378`); each ending — done, failed, cancelled —
+  is fed into the page's own event handling in the machine's words
+  (`web/app.js:2640-2675`). A stop is `POST /api/jobs/<id>/cancel`
+  (`web/app.js:1740-1743`).
+- **Keeps pictures into the reference strip.** A kept render is promoted by name:
+  `POST /api/refs {"source": ...}` (`web/app.js:3680` → `imagesvc.cpp:2321-2326` →
+  `Store::ref_add`, `imagesvc.cpp:1838-1866`; § 9). The browser-import hand stands on
+  the page and lands nowhere: the page reads a picked file (`web/app.js:4047-4067`),
+  shrinks it on a canvas ladder — 1280, 960, 704 — written as JPEG at quality 0.85
+  inside a body budget of one MiB (`web/app.js:4069-4140`; the budget at
+  `web/common.js:803`), and posts `{name, image_b64, format}`
+  (`web/app.js:4136-4140`, called from `web/app.js:4191` and `web/app.js:4251`) — but
+  the door reads only `source` and answers "the refs body names no source" for any
+  other body (`imagesvc.cpp:2321-2326`), so what arrives is a refusal, not a kept
+  picture. The upload decision stays open (§ 9; `imagesvc.hpp:94-101`).
+- **Walks the gallery.** The room is filled rather than windowed: pages of 100
+  (`web/app.js:42`) fetched in batches of six concurrent asks (`web/app.js:45`,
+  `web/app.js:2976-3060`), the window named `?limit=&offset=` (`web/app.js:3064-3067`).
+  The picture address the page builds is `/files/outputs/<file>`
+  (`web/app.js:3268-3270`, `web/app.js:3275-3279`) — a road this server does not
+  stand: no `/files/` entry exists in the door table (`imagesvc.cpp:815-847`,
+  measured), and no gallery record carries a `url` (§ 12) — so on this tree a gallery
+  picture's address resolves to nothing; the poster/preview branch keys on
+  `kind`/`preview`/`poster` fields no record carries (`web/app.js:3286-3293`).
+- **Batches in runs of its own fill.** The page caps one ask at 16 pictures
+  (`web/app.js:1511`, `web/app.js:1223-1227`) and fills a run with 4 — one per clip
+  (`web/app.js:1212-1218`). Those caps bind the page only: the generate door reads no
+  `count` field at all (`imagesvc.cpp:1362-1465`; § 7), the server stands no batch
+  ceiling, and the predecessor's ceiling symbol stands nowhere (§ 15). The earlier
+  claim that the ceiling "binds another client that asks deeper" described a door that
+  does not stand.
 
 ---
 
