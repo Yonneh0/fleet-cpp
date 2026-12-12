@@ -363,11 +363,11 @@ FLEET_CASE(olsconf, prefs_round_trip_the_shared_keys_and_survive_a_rebuild) {
 
 // (7) The two listing envelopes the page reads: /api/gallery answers {items, total}
 // (~/recovered/ols-source/imagegen-readme.md:207 "/api/gallery returns { \"items\": [...] }"; fleet
-// imagesvc.cpp:2214-2224 -> gallery_doc :1793-1807, taking the predecessor's own limit/
+// imagesvc.cpp:2312-2322 -> gallery_doc :1841-1855, taking the predecessor's own limit/
 // offset query names), and /api/refs answers {items} (~/recovered/ols-source/ui-image.test.cjs:173
-// reads `.items` off /api/refs; fleet imagesvc.cpp:2226-2228 -> refs_doc :1832-1836).
+// reads `.items` off /api/refs; fleet imagesvc.cpp:2324-2326 -> refs_doc :1880-1884).
 // On a fresh machine both are empty and the total is honest: zero stated from the
-// listing, never guessed (the gallery law at fleet specs/image_studio_spec.md:673-675).
+// listing, never guessed (the gallery law at fleet specs/image_studio_spec.md:694-696).
 FLEET_CASE(olsconf, gallery_and_refs_answer_the_items_envelopes_with_honest_totals) {
   Engine engine;
   std::string why;

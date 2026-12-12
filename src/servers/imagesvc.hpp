@@ -91,14 +91,18 @@ namespace fleet::imgsvc {
 //   GET  /api/image/file?kind=outputs|refs|weights&name=...
 //                               the bytes, with the traversal law below.
 //
-//   OPEN, and named rather than papered over: there is no ref UPLOAD door yet.
-//   The fleet HTTP layer parses buffered requests and has no multipart decoder,
-//   so "add a reference" needs either a base64 body (which needs a fleet base64 —
-//   existence unverified, so it is not promised here) or a "pick a file that is
-//   already on this machine" door, which needs no encoding at all. The second
-//   fits this server's shape better, and it is a decision to make, not to assume.
-//   Until it is made, `refs` is a read/delete surface and the studio must not
-//   render an upload control.
+//   The ref UPLOAD hand stands, as a base64 body on POST /api/refs (the page's
+//   own name for keep): {"name", "image_b64", "format"} keeps the bytes the
+//   page's browser import carries under a plain name in the refs room
+//   (Store::ref_add_bytes); {"source"} still promotes a kept render, and the
+//   source hand answers first when a body names both. The fleet HTTP layer
+//   parses buffered requests and has no multipart decoder, so the bytes travel
+//   base64-encoded within the transport's body cap; the decoder stands in
+//   imagesvc.cpp under the voicesvc precedent. Both hands answer the refs
+//   document {items: [...]}, the shape the page's two keep-readers take. The
+//   pick-a-file-that-is-already-here alternative the old wording weighed stays
+//   unlanded: nothing on this tree serves it, and the page's import hands the
+//   server bytes, not a path.
 //
 // The `/api/image/` prefix is inside the token gate by construction
 // (`needs_token` answers true for any `/api/` prefix), so no door here can be
@@ -270,8 +274,8 @@ public:
   Json residency_json();
   Json jobs_json();
   // The negative prompt the queued run named `job_id` asked to leave out — the
-  // `negative` the generate door read from its body (imagesvc.cpp:1412-1414,
-  // the engine contract's own name, engine_api.h:156). The run's engine args
+  // `negative` the generate door reads from its run body, the engine contract's
+  // own name (engine_api.h:156). The run's engine args
   // are not Job fields; they stand beside the job until the worker takes them
   // (RunParams, imagesvc.cpp), so this is the queue's own answer to what a run
   // asked, askable with no engine standing. Empty when no run stands under the
@@ -290,6 +294,11 @@ public:
   Json gallery_named(const std::string& name);
   Json refs_doc();
   fleet::Result ref_add(const std::string& source);
+  // The browser hand's keep: bytes the page's import carries, base64-decoded
+  // and written under `name` in the refs room. The name law is the room's own
+  // (name_is_plain, the promote hand answers under it too); an existing name
+  // is overwritten, the promote hand's copy law.
+  fleet::Result ref_add_bytes(const std::string& name, const std::string& image_b64);
   Json prefs_doc();
   Json timings_doc();
   std::optional<Json> job_doc(const std::string& id);

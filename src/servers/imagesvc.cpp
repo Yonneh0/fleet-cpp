@@ -154,6 +154,43 @@ bool name_is_plain(const std::string& name, std::string& why) {
   return true;
 }
 
+// base64 -> bytes, the voicesvc.cpp:100-134 precedent under the same law:
+// garbage in, no bytes out, and the door refuses in words rather than writing
+// a half-decoded file. Padding, newlines and spaces are skipped; every other
+// character that is not base64 fails the whole string. Returns false on any
+// invalid character; true with an empty vector when the string was valid
+// base64 and decoded to nothing — two facts, and the door answers them in
+// two words (Store::ref_add_bytes).
+bool b64_decode(const std::string& in, std::vector<unsigned char>& out) {
+  out.clear();
+  int acc = 0;
+  int bits = 0;
+  for (char ch : in) {
+    if (ch == '=' || (ch >= '\n' && ch <= '\r') || ch == ' ')
+      continue;
+    int d = -1;
+    if (ch >= 'A' && ch <= 'Z')
+      d = ch - 'A';
+    else if (ch >= 'a' && ch <= 'z')
+      d = ch - 'a' + 26;
+    else if (ch >= '0' && ch <= '9')
+      d = ch - '0' + 52;
+    else if (ch == '+')
+      d = 62;
+    else if (ch == '/')
+      d = 63;
+    if (d < 0)
+      return false;
+    acc = (acc << 6) | d;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push_back(static_cast<unsigned char>((acc >> bits) & 0xFF));
+    }
+  }
+  return true;
+}
+
 struct DirEntry {
   std::string name;
   std::uintmax_t bytes = 0u;
@@ -1876,6 +1913,56 @@ fleet::Result Store::ref_add(const std::string& source) {
   return fleet::Result::success();
 }
 
+fleet::Result Store::ref_add_bytes(const std::string& name, const std::string& image_b64) {
+  // The browser hand of the refs door: the bytes the page's import carries,
+  // kept under the name the page gave them. The name law is the room's own —
+  // the promote hand answers under the same law — and an existing name is
+  // overwritten, the promote hand's copy law. The decode is this file's
+  // b64_decode, and its two failures are two facts: not base64, and base64
+  // that decoded to no bytes. A kept picture is a picture.
+  std::lock_guard<std::mutex> lk(mu_);
+  std::string why;
+  if (!name_is_plain(name, why)) {
+    return fleet::Result::fail(fleet::Code::BadArgs, "the name \"" + name + "\" is " + why,
+                               "a reference names one plain file under /api/image/refs");
+  }
+  std::vector<unsigned char> bytes;
+  if (!b64_decode(image_b64, bytes)) {
+    return fleet::Result::fail(fleet::Code::BadArgs,
+                               "the picture is not base64 this door can decode",
+                               "send the picture's bytes base64-encoded in image_b64");
+  }
+  if (bytes.empty()) {
+    return fleet::Result::fail(fleet::Code::BadArgs,
+                               "the picture decoded to no bytes: a kept picture is a picture",
+                               "send the picture's bytes base64-encoded in image_b64");
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(paths_.refs, ec);
+  if (ec) {
+    return fleet::Result::fail(fleet::Code::Internal,
+                               "making the directory for \"" + paths_.refs.string() +
+                                   "\": " + ec.message(),
+                               "the picture stays unwritten until the directory can be made");
+  }
+  const std::filesystem::path dst = paths_.refs / name;
+  std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return fleet::Result::fail(fleet::Code::Internal,
+                               "opening \"" + dst.string() + "\" for the kept picture",
+                               "the room's one file takes what the browser sent");
+  }
+  out.write(reinterpret_cast<const char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+  out.close();
+  if (!out) {
+    return fleet::Result::fail(fleet::Code::Internal,
+                               "writing the kept picture to \"" + dst.string() + "\"",
+                               "a half-written picture is not kept; send the picture again");
+  }
+  return fleet::Result::success();
+}
+
 Json Store::prefs_doc() {
   std::lock_guard<std::mutex> lk(mu_);
   std::string in_use;
@@ -2330,11 +2417,42 @@ void serve_post(Store& store, const std::string& path, const fleet::http::Reques
             : fleet::Result::fail(fleet::Code::BadArgs, "the unload body names no model",
                                   "send {\"model\": \"...\"}");
   } else if (path == "/api/refs") {
-    const Json* src = body.find("source");
-    r = src != nullptr && src->is_string()
-            ? store.ref_add(src->as_string())
-            : fleet::Result::fail(fleet::Code::BadArgs, "the refs body names no source",
-                                  "send {\"source\": \"...\"}");
+    // One door, both keep-hands the page asks with: promote a kept render by
+    // name, or keep the bytes the browser's import carries. The answer is the
+    // refs document either way — the shape the page's two keep-readers take
+    // (web/app.js:3692 and web/app.js:4149) — so the generic ok answer below
+    // does not stand for this door.
+    if (const Json* src = body.find("source"); src != nullptr && src->is_string()) {
+      r = store.ref_add(src->as_string());
+    } else if (body.find("image_b64") != nullptr) {
+      const Json* name = body.find("name");
+      const Json* b64 = body.find("image_b64");
+      const Json* fmt = body.find("format");
+      if (name == nullptr || !name->is_string()) {
+        r = fleet::Result::fail(fleet::Code::BadArgs, "the refs body names no picture",
+                                "send {\"name\": \"...\", \"image_b64\": \"...\", "
+                                "\"format\": \"jpg\"}");
+      } else if (!b64->is_string()) {
+        r = fleet::Result::fail(fleet::Code::BadArgs, "image_b64 is not a string",
+                                "send the picture's bytes base64-encoded as a string");
+      } else if (fmt != nullptr && (!fmt->is_string() || fmt->as_string() != "jpg")) {
+        r = fleet::Result::fail(fleet::Code::BadArgs,
+                                "the refs body names a format this room does not keep",
+                                "the browser hand keeps jpg, the shape the page's own "
+                                "import writes");
+      } else {
+        r = store.ref_add_bytes(name->as_string(), b64->as_string());
+      }
+    } else {
+      r = fleet::Result::fail(
+          fleet::Code::BadArgs, "the refs body names no source",
+          "send {\"source\": \"...\"} to promote a kept render, or {\"name\": \"...\", "
+          "\"image_b64\": \"...\", \"format\": \"jpg\"} to keep imported bytes");
+    }
+    if (r.ok()) {
+      answer_json(res, store.refs_doc());
+      return;
+    }
   }
   if (r.ok()) {
     answer_json(res, Json::make_object(std::vector<Json::Pair>{{"ok", Json::make_bool(true)}}));
@@ -2455,7 +2573,9 @@ void register_page_names(fleet::httpsrv::Server& srv, Store& store) {
                      fleet::Result::fail(fleet::Code::BadArgs,
                                          "the refs door deletes references; a POST here names "
                                          "no reference of its own",
-                                         "add one with POST /api/refs carrying {\"source\": ...}"));
+                                         "add one with POST /api/refs: {\"source\": ...} promotes "
+                                         "a kept render, or {\"name\": ..., \"image_b64\": ..., "
+                                         "\"format\": \"jpg\"} keeps imported bytes"));
       return;
     }
     method_not_allowed(res, "DELETE");

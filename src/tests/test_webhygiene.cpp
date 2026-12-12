@@ -85,7 +85,7 @@
 //       (engine_api.h:156) — and the wrong name the page carried at the fork
 //       (negative_prompt, web/app.js:1234) stands nowhere in the page script.
 //       The measured defect at landing: the page posted negative_prompt and
-//       the door reads negative (imagesvc.cpp:1412-1414), so every negative
+//       the door reads negative (imagesvc.cpp:1460-1462), so every negative
 //       prompt the page asked for was dropped at the door.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
@@ -1417,7 +1417,7 @@ FLEET_CASE(webhygiene, the_shared_sheet_carries_a_global_hidden_rule) {
 
 // Addendum 18 (dev-x1-wire-1, 2026-12-12) — the run body the page posts to
 // /api/generate carries the run's negative prompt under the name the door
-// reads. The door reads `negative` (src/servers/imagesvc.cpp:1412-1414) —
+// reads. The door reads `negative` (src/servers/imagesvc.cpp:1460-1462) —
 // the engine contract's own name (src/engine/engine_api.h:156, iea_generate
 // takes `negative`) — and the page posted `negative_prompt` (web/app.js:1234
 // at the fork), so every negative prompt the page asked for was dropped at

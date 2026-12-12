@@ -455,7 +455,7 @@ The body's fields — the whole set the door reads (`Store::enqueue`,
 | `prompt` | required, non-empty string; nothing else is defaulted in | `imagesvc.cpp:1369-1373` |
 | `kind` | `"still"` or `"clip"`, default still | `imagesvc.cpp:1374-1380` |
 | `model` | required; must name a card the store holds | `imagesvc.cpp:1381-1397` |
-| `negative` | optional string | `imagesvc.cpp:1412-1414` |
+| `negative` | optional string | `imagesvc.cpp:1460-1462` |
 | `width` / `height` | optional numbers; the `size` string `"WxH"` is read too, and an unparsable one leaves the defaults | `imagesvc.cpp:1416-1430` |
 | `steps` / `guidance` / `seed` | optional numbers, taken as given | `imagesvc.cpp:1431-1436` |
 | `reference` | one optional plain name, kept underneath the refs directory; a path, an absolute name, or a name not on disk is refused | `imagesvc.cpp:1438-1455`; name law `imagesvc.cpp:123-155` |
@@ -551,38 +551,59 @@ run writes it.
 ## 9. Kept pictures (refs)
 
 The refs room is the Store's own directory (`Store::Paths::refs`,
-`imagesvc.hpp:250-257`), and what stands in it is a copy law, not a library:
-`POST /api/refs` with `{"source": "<name>"}` promotes one kept render — the name must
-be a plain file name of something already standing in the outputs directory
-(`imagesvc.cpp:2321-2327` → `Store::ref_add`, `imagesvc.cpp:1838-1866`): the name law
-first (`imagesvc.cpp:1841-1844`), then "no kept render is named ..." for anything the
-outputs directory does not hold (`imagesvc.cpp:1845-1850`), then the copy, an existing
-destination overwritten (`imagesvc.cpp:1851-1864`). The refusal words an earlier
-revision of this section quoted — "what to keep was not named", the 2 MB cap, the
-png/jpg/webp law — belong to the predecessor; this tree's words are the ones quoted
-here and at `imagesvc.cpp:1842-1849`.
+`imagesvc.hpp:254-261`), and what stands in it is a copy law, not a library. The
+room's door is `POST /api/refs` (`imagesvc.cpp:2419-2456`), and it answers the TWO
+hands the page keeps pictures with — the promote hand names a kept render, and the
+browser hand carries its own bytes.
 
-- `GET /api/image/refs` answers the bare array; `GET /api/refs` answers
-  `{items: [...]}` (`imagesvc.cpp:2102-2105, 2226-2229`; `refs_doc`,
-  `imagesvc.cpp:1832-1836`). Each row is what the directory scan saw: `id` and `file`
+- The promote hand: `{"source": "<name>"}` promotes one kept render — the name must
+  be a plain file name of something already standing in the outputs directory
+  (`imagesvc.cpp:2425-2426` → `Store::ref_add`, `imagesvc.cpp:1886-1914`): the name
+  law first (`imagesvc.cpp:1889-1892`), then "no kept render is named ..." for
+  anything the outputs directory does not hold (`imagesvc.cpp:1895-1898`), then the
+  copy, an existing destination overwritten (`imagesvc.cpp:1906-1912`). The refusal
+  words an earlier revision of this section quoted — "what to keep was not named",
+  the 2 MB cap, the png/jpg/webp law — belong to the predecessor; this tree's words
+  are the ones quoted here and at `imagesvc.cpp:1890-1897`.
+- The browser hand: `{"name": ..., "image_b64": ..., "format": "jpg"}` keeps, under
+  the name the page gave, in the same room, the bytes the page's browser import
+  carries (`web/app.js:4136-4140`) — `Store::ref_add_bytes`
+  (`imagesvc.cpp:1916-1964`): the same name law first, then the base64 decode in its
+  two facts — not base64, and base64 that decoded to no bytes — then the write, an
+  existing name overwritten, the promote hand's copy law. The decode stands at
+  `imagesvc.cpp:164-192` under the voicesvc precedent (`voicesvc.cpp:100-134`); the
+  fleet HTTP layer parses buffered requests and has no multipart decoder, so the
+  bytes travel base64-encoded within the transport's body cap (the page's budget at
+  `web/common.js:803`, the server's 1 MiB). The format field is read and kept to the
+  one shape the page's import writes, jpg; a body naming any other is refused in
+  words. The source hand answers first when a body names both.
+
+- Both POST hands answer the refs document, `{items: [...]}`
+  (`imagesvc.cpp:2452-2455`) — the shape the page's two keep readers take
+  (`web/app.js:3692` and `web/app.js:4149`) — where the generic POST ok answer stands
+  for every other door. That answer is this door's alone; the generic answer carries on
+  for the rest.
+- `GET /api/image/refs` answers the bare array (`imagesvc.cpp:2200-2203`);
+  `GET /api/refs` answers `{items: [...]}` (`imagesvc.cpp:2324-2327`; `refs_doc`,
+  `imagesvc.cpp:1880-1884`). Each row is what the directory scan saw: `id` and `file`
   (the file name), `bytes` and `since` when the OS stated them, `unreadable` standing
-  in for a fact it refused (`imagesvc.cpp:1115-1137`). No `name`, `created`, `source`
+  in for a fact it refused (`imagesvc.cpp:1163-1185`). No `name`, `created`, `source`
   or `url` field stands on any row, and no newest-first sort law stands — rows answer
   in the directory's own order.
 - Deletion names one file and names it plainly: `POST /api/image/ref/delete`
-  `{"id": ...}` (`imagesvc.cpp:2303-2308`) and the page's `DELETE /api/refs/<name>`
-  (`imagesvc.cpp:2424-2451`) both land on `Store::delete_ref`
-  (`imagesvc.cpp:1531-1558`): an illegal name in its own words, a legal-and-absent
+  `{"id": ...}` (`imagesvc.cpp:2401-2406`) and the page's `DELETE /api/refs/<name>`
+  (`imagesvc.cpp:2553-2580`) both land on `Store::delete_ref`
+  (`imagesvc.cpp:1579-1606`): an illegal name in its own words, a legal-and-absent
   name in its own different words, and the removal itself reported from the OS.
 - A run takes references by one field: `reference`, a single plain name that must stand
-  in the refs directory when the run is queued (`imagesvc.cpp:1438-1455`); the name law
+  in the refs directory when the run is queued (`imagesvc.cpp:1486-1503`); the name law
   refuses paths, absolutes and parent steps (`imagesvc.cpp:123-155`).
 
-**What does not stand.** No browser-bytes upload: the header names it as the open
-decision — the fleet HTTP layer has no multipart decoder, and an upload needs either a
-base64 body or a pick-a-file-that-is-already-here door; what this tree stands is the
-promote door above, and the upload decision stays open (`imagesvc.hpp:94-101`). No
-format law (png/jpg/webp), no size cap, no "newest 24" retention, no clip-poster rule —
+**What does not stand.** The pick-a-file-that-is-already-here door the old wording
+weighed stays unlanded: nothing on this tree serves it, and the page's import hands
+the server bytes, not a path. No format law beyond the jpg the browser hand keeps
+(the predecessor's png/jpg/webp law does not stand), no size cap beyond the
+transport's body cap, no "newest 24" retention, no clip-poster rule —
 none of those symbols or limits stands under `src/` (§ 15). And no `resolveReference`
 chain: a reference resolves nowhere but the refs directory; the outputs fallback, the
 clip poster/preview lookup and the absolute-path answer are predecessor behaviour, and
@@ -830,7 +851,7 @@ does, hand by hand, each with its witness:
   travels under the contract's name at both ends — the page posts it as `negative`
   (`web/app.js:1234`, and the field's page-side readers at `web/app.js:1577`,
   `web/app.js:1615`, `web/app.js:2181` and `web/app.js:3752` carry the same name)
-  and the door reads `negative` (`imagesvc.cpp:1412-1414`, the name
+  and the door reads `negative` (`imagesvc.cpp:1460-1462`, the name
   `engine_api.h:156` gives it). The fork carried the page-side name as
   `negative_prompt`, which the door does not read, so every negative prompt the
   page asked for was dropped; dev-x1-wire-1 closed it and pinned it from both
@@ -851,17 +872,20 @@ does, hand by hand, each with its witness:
   is fed into the page's own event handling in the machine's words
   (`web/app.js:2640-2675`). A stop is `POST /api/jobs/<id>/cancel`
   (`web/app.js:1740-1743`).
-- **Keeps pictures into the reference strip.** A kept render is promoted by name:
-  `POST /api/refs {"source": ...}` (`web/app.js:3680` → `imagesvc.cpp:2321-2326` →
-  `Store::ref_add`, `imagesvc.cpp:1838-1866`; § 9). The browser-import hand stands on
-  the page and lands nowhere: the page reads a picked file (`web/app.js:4047-4067`),
-  shrinks it on a canvas ladder — 1280, 960, 704 — written as JPEG at quality 0.85
-  inside a body budget of one MiB (`web/app.js:4069-4140`; the budget at
-  `web/common.js:803`), and posts `{name, image_b64, format}`
-  (`web/app.js:4136-4140`, called from `web/app.js:4191` and `web/app.js:4251`) — but
-  the door reads only `source` and answers "the refs body names no source" for any
-  other body (`imagesvc.cpp:2321-2326`), so what arrives is a refusal, not a kept
-  picture. The upload decision stays open (§ 9; `imagesvc.hpp:94-101`).
+- **Keeps pictures into the reference strip.** Two hands, one door: a kept render is
+  promoted by name — `POST /api/refs {"source": ...}` (`web/app.js:3680` →
+  `imagesvc.cpp:2425-2426` → `Store::ref_add`, `imagesvc.cpp:1886-1914`; § 9) — and
+  the bytes the browser's import carries are kept as bytes: the page reads a picked
+  file (`web/app.js:4047-4067`), shrinks it on a canvas ladder — 1280, 960, 704 —
+  written as JPEG at quality 0.85 inside a body budget of one MiB
+  (`web/app.js:4069-4140`; the budget at `web/common.js:803`), and posts
+  `{name, image_b64, format}` (`web/app.js:4136-4140`, called from
+  `web/app.js:4191` and `web/app.js:4251`) — and the door reads that body
+  (`imagesvc.cpp:2427-2445` → `Store::ref_add_bytes`, `imagesvc.cpp:1916-1964`;
+  § 9), keeping the bytes under the name the page gave and answering the refs
+  document the page's keep-readers take (`imagesvc.cpp:2452-2455`). The upload
+  decision the old wording left open is made: base64 body, because the page's
+  import hands the server bytes, not a path.
 - **Walks the gallery.** The room is filled rather than windowed: pages of 100
   (`web/app.js:42`) fetched in batches of six concurrent asks (`web/app.js:45`,
   `web/app.js:2976-3060`), the window named `?limit=&offset=` (`web/app.js:3064-3067`).

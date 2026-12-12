@@ -6,11 +6,13 @@
 // "when the library is absent the server still builds, still answers its other doors"),
 // and the cases below are the proof, not a description.
 //
-// Case count: 30 FLEET_CASE blocks — measured by the line-start `FLEET_CASE(` census of
+// Case count: 31 FLEET_CASE blocks — measured by the line-start `FLEET_CASE(` census of
 // this file, which is the authority for the count; the enumeration that used to stand here
 // was stale (it counted 28 and left the page-names case out of its (1)–(12) list; the
-// census counted 29 before dev-x1-wire-1 landed). dev-x1-wire-1 adds the wire pin: the
-// run body the page sends is read by the door under the contract name, from both ends.
+// census counted 29 before dev-x1-wire-1 landed). dev-x1-wire-1 adds two pins: the wire
+// pin — the run body the page sends is read by the door under the contract name, from both
+// ends — and the refs-hands pin — the refs door keeps both hands the page asks with, the
+// promote hand and the browser's bytes hand.
 // The original suite, as the old enumeration named it: (1) door agreement
 // both directions over the wire;
 // (2) a wrong verb answered 405 with the verbs the door DOES take (Allow); (3) a load
@@ -613,6 +615,78 @@ FLEET_CASE(imgsvc, the_run_body_the_page_sends_is_read_by_the_door_under_the_con
   FLEET_CHECK_EQ(store.queued_negative("j-nosuch"), std::string());
   FLEET_CHECK(store.cancel(job_id).ok());
   FLEET_CHECK_EQ(store.queued_negative(job_id), std::string());
+}
+
+FLEET_CASE(imgsvc, the_refs_door_keeps_both_hands_the_page_asks_with) {
+  // The page keeps pictures into the reference strip two ways: a kept render
+  // promoted by name (the keep hand, web/app.js:3680), and a picture the
+  // browser's import carries as bytes (keepBrowserPicture, web/app.js:4136-
+  // 4140). Both land on POST /api/refs, and both answer the refs document —
+  // {items: [...]} — the shape the page's two keep-readers take. The bytes
+  // hand's body is the page's actual body: name, image_b64, format jpg. The
+  // refusals are the room's own words: the name law first, then the decode's
+  // two facts, then the format the room keeps, then a body that names no keep
+  // at all. The bytes that were kept are the bytes that stand, read back
+  // through the file door.
+  Engine engine;
+  std::string why;
+  open_absent(engine, why);
+  Scratch s;
+  s.put(s.outputs / "first.png");
+  Store store = make_store(s, engine);
+  fleet::httpsrv::Server srv;
+  register_doors(srv, store);
+  FLEET_CHECK(srv.start(0).ok());
+  const int port = srv.chosen_port();
+
+  // The promote hand: a kept render, by name.
+  fleet::httpclient::ClientResponse resp;
+  fleet::Result r = fleet::httpclient::post("127.0.0.1", port, "/api/refs", resp, 3000,
+                                            "{\"source\": \"first.png\"}", "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 200);
+  const Json promoted = parse_body(resp.body);
+  FLEET_CHECK(promoted.find("items") != nullptr && promoted.find("items")->is_array());
+  FLEET_CHECK_EQ(promoted.find("items")->as_array().size(), 1u);
+
+  // The bytes hand: the page's actual body, base64 for "hello".
+  r = fleet::httpclient::post("127.0.0.1", port, "/api/refs", resp, 3000,
+                              "{\"name\": \"imported\", \"image_b64\": \"aGVsbG8=\", "
+                              "\"format\": \"jpg\"}",
+                              "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 200);
+  const Json kept = parse_body(resp.body);
+  FLEET_CHECK(kept.find("items") != nullptr && kept.find("items")->is_array());
+  FLEET_CHECK_EQ(kept.find("items")->as_array().size(), 2u);
+
+  // The kept bytes are the kept bytes, through the file door.
+  r = fleet::httpclient::get("127.0.0.1", port, "/api/image/file?kind=refs&name=imported", resp,
+                             3000);
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 200);
+  FLEET_CHECK_EQ(resp.body, std::string("hello"));
+
+  // Refusals, each in its own words: a name the room's law refuses, base64
+  // that is not base64, base64 that decodes to nothing, a format the room does
+  // not keep, and a body that names no keep at all.
+  struct Bad {
+    const char* body;
+  };
+  static const Bad kBad[] = {
+      {"{\"name\": \"../escape\", \"image_b64\": \"aGVsbG8=\", \"format\": \"jpg\"}"},
+      {"{\"name\": \"x\", \"image_b64\": \"not base64**\", \"format\": \"jpg\"}"},
+      {"{\"name\": \"x\", \"image_b64\": \"\", \"format\": \"jpg\"}"},
+      {"{\"name\": \"x\", \"image_b64\": \"aGVsbG8=\", \"format\": \"png\"}"},
+      {"{}"},
+  };
+  for (const Bad& bad : kBad) {
+    r = fleet::httpclient::post("127.0.0.1", port, "/api/refs", resp, 3000, bad.body,
+                                "application/json");
+    FLEET_CHECK(r.ok());
+    FLEET_CHECK(resp.status != 200);
+  }
+  srv.stop();
 }
 
 FLEET_CASE(imgsvc, a_failed_listing_is_never_an_empty_listing_and_a_nonfile_is_never_a_file) {
