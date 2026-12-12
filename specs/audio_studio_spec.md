@@ -150,9 +150,7 @@ taking it would hand the engine an arbitrary filesystem path the page chose. ICL
 voice-library reference the server resolves — the page names a voice, `voicesvc` resolves it to the
 engine's path — and that unit's witness is a pair: the resolved path reaches the seam, and a body
 carrying a raw path is still refused. The pin at `test_voicesvc.cpp:363` is the pair's second half
-and does not block the feature. A body
-carrying none of the fields yields the frozen set byte-for-byte; the pin runs both directions
-(`test_voicesvc.cpp`, suite `voicesvc`).
+and does not block the feature. A body carrying none of the fields yields the frozen set byte-for-byte. The pin in `test_voicesvc.cpp` (suite `voicesvc`) did not run both directions when it landed and could not have as written: the case initialized `why` to a non-empty sentinel and asserted `why.empty()` on bodies that trigger no refusal, making all four of its checks unsatisfiable, and it was committed without any Tier-1 gate having run the `voicesvc` filter. The closed-seam path compounded it: with the seam unopened, the first seam access in `speak_params_from` called the null `defaults` pointer (`voicesvc.cpp:548`, `seam.hpp:23`) before the engine guard could answer (`:641` before `:649`), so the door segfaulted instead of refusing — `FILTER=voicesvc` RC=2 at `Makefile:700`, two suite cases RC=139, measured 2026-12-12. Read the pass-through accordingly: code landed; the door's verification path — the pin and the closed-seam refusal — was broken until this unit.
 
 **Owed under this law — all three landed 2026-12-12:** `synthesize_in_context` (ICL cloning —
 preserves accent and prosody, not just timbre, and needs the reference transcript) and
