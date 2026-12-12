@@ -5015,8 +5015,11 @@
           });
         }
 
-        if (window.fleetAuth) fleetAuth.ready(boot);
-        else boot();
+        // Boot only inside the auth contract (web/auth.js:8-9: the callback
+        // fires only on a held AND validated token); a locked page issues zero
+        // API calls (web/auth.js:4-5). No unauthenticated fallback: if auth.js
+        // has not defined window.fleetAuth the page waits — it never boots.
+        fleetAuth.ready(boot);
       })();
     </script>
   </body>
