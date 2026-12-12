@@ -11,7 +11,13 @@ side is **project_studio_spec.md**. Where code and this file disagree, one of th
 wrong.
 
 **Shipped (measured 2026-12-11)**: the door tables live in `src/servers/imagesvc.cpp:816-846`
-— 16 `/api/image/*` doors plus 13 page-name aliases, mounted on fleet-control :9120; the
+— 16 `/api/image/*` doors plus 13 page-name aliases (counting method: the table carries 29
+entries in all; of the 13 aliases, 4 are trailing-slash prefix doors — `/api/jobs/`
+(`imagesvc.cpp:843`), the two `/api/gallery/` entries (`imagesvc.cpp:844-845`) and
+`/api/refs/` DELETE (`imagesvc.cpp:846`) — which `register_page_names` (`imagesvc.cpp:2339`)
+attaches as prefix handlers and `register_doors` (`imagesvc.cpp:2466-2468`) skips, so the
+table reads as 29 entries or as 25 exact paths plus 4 prefix handlers; the two readings are
+the same table), mounted on fleet-control :9120; the
 engine is a dlopen'd ggml-Vulkan GGUF library reached through `src/engine/engine_api.h`, absent
 by design until installed, so every dependent door answers the honest "no engine standing"
 refusal. The OLS-era file map below (`src/ImageService.*`, in-process stable-diffusion.cpp)
@@ -86,6 +92,17 @@ remains the shipped gap stated in §2, and §4.4 below describes its design.
 
 ## 1. The model tables
 
+**Labelling note — predecessor behaviour (measured 2026-12-11).** Everything in this section
+describes what the predecessor's `open-local-services` coded, not what this tree ships: the
+recovered predecessor's `ImageService.cpp` under `~/recovered/ols-source/` is the only source
+of these rows — a twelve-row table starting at its line 309 — and this tree carries no model
+table at all (`git grep` over `src/` and `web/` returns none; the only model-id mentions are
+two comments, and the listed cards come from the weights-directory scan,
+`src/servers/imagesvc.cpp:864-889`, one card per file, `imagesvc.cpp:874-888`). Four models
+were researched in the predecessor era and never coded — `qwen-image`,
+`majicmix-realistic-v7`, `sd35-medium`, `flux-2-klein-4b`, named researched in the recovered
+`image-model-status.md` — and they belong to no table on either side.
+
 What this machine can draw stands in three hand-written tables beside one row list, all in
 `ImageService.cpp`. A model is **known** because it is in the row list — nothing is
 discovered from disk, and nothing is offered that the tables do not name.
@@ -116,6 +133,28 @@ of, and an optional `wtype`. The rows as they stand:
 | `lustify-sdxl` | Lustify NSFW Checkpoint | civitaiVersion 638929 | 30 | 5 | `model` |
 | `juggernaut-xl-v9` | Juggernaut XL v9 | its card's | 30 | 7 | `model` |
 | `minimax-h3` | MiniMax H3 | unsloth/MiniMax-H3-GGUF + Comfy-Org/MiniMax-H3 | (video) | — | `diffusion_model` fl2va_pruned-Q4_K.gguf, `llm` qwen3vl_32b Q4_K_M, `vae` video vae, `audio_vae` audio vae |
+
+The rows measured against the predecessor code they mirror — seven deviations, both values
+read this session (witness: the recovered `ImageService.cpp` under `~/recovered/ols-source/`;
+line numbers below are that file's):
+
+1. `flux-3-klein` guidance — the table above says `0`; the code says `1.0` (line 309).
+2. `flux-3-klein` `diffusion_model` file — the table says `model.safetensors`; the code says
+   `hf:unsloth/flux-3-image-klein-GGUF/flux-3-image-klein-BF16.gguf` (line 314).
+3. `flux-3-klein` wtype — the table says `q8_0`; the code says `bf16` (line 317).
+4. `animagine-xl-3.1` steps — the table says `25`; the code says `28` (line 388).
+5. `juggernaut-xl-v9` steps and guidance — the table says `30` and `7`; the code says `35`
+   and `5` (line 402).
+6. `minimax-h3` denoiser — the table says `fl2va_pruned-Q4_K.gguf`; the code's row, added at
+   lines 425 to 434, names `minimax_h3_fl2va_pruned-Q8_0.gguf` (line 430) with wtype `q8_0`
+   (line 434). The two recovered witnesses disagree and neither is picked here: the recovered
+   `ImageService.cpp` row says Q8_0, while the recovered `image-model-status.md` in the same
+   directory says the row's default was the 11 GB Q4_K (its lines 21 and 295).
+7. `z-image-turbo` `diffusion_model` — the table's cell says `int8_convrot`, which is a form
+   the predecessor could open — a `ModelForm` of that name pointing at
+   `split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors`, around line 1970 —
+   not the row the code ships: the row names
+   `split_files/diffusion_models/z_image_turbo_bf16.safetensors` (line 324).
 
 A file path may carry the `hf:<repo>/<path>` spelling — the repo the file comes from
 beside the row's own, and the name it stands under locally. A path naming `-00001-of-`
@@ -217,6 +256,11 @@ fetches top-quality files, and only those.
 
 ## 3. The weights room and its records
 
+**Labelling note — design of record, not built here (measured 2026-12-11).** The
+`.hf-tree-<repo>.json` listing files this section keeps beside the weights are predecessor
+design: `git grep` under `src/` returns zero hits for `hf:` and for `hf-tree`, and the
+tree-listing machinery they belong to is named unbuilt at § 4.2.
+
 The weights live under `OLS_WEIGHTS_DIR` (default `data/weights`), one folder per model
 (`weights/<model-id>/`). What stands proved about their bytes is the room's own record —
 `VerifiedRoom` (spec.md §12): `proved()` reads nothing but the records file plus the
@@ -266,6 +310,13 @@ same way. The fetch rides `ols::platform::curlFetch` (spec.md §11) with the key
 belongs to the address: `CIVITAI_API_KEY` for civitai.com, `HF_TOKEN` for huggingface.
 
 ### 4.2 Listings and shards
+
+**Labelling note — design of record, not built here (measured 2026-12-11).** The
+`hf:<repo>/<path>` spelling and the `-00001-of-` shard expansion described below are
+predecessor behaviour, designed in the recovered `ImageService.cpp` under
+`~/recovered/ols-source/` (its slot-name helpers around lines 1296 to 1336; its
+`expandShards` around lines 1431 to 1457) — and this tree carries no code for either:
+`git grep` under `src/` for `hf:`, `00001-of` and `shard` returns zero hits.
 
 A repo's tree is fetched once (`https://huggingface.co/api/models/<repo>/tree/main?recursive=true`)
 and kept in `.hf-tree-<repo>.json`; a listing that stopped halfway is taken away rather
@@ -335,6 +386,18 @@ voice engine shares (spec.md §12): the device does not know which module asked.
 ---
 
 ## 6. The card and the line
+
+**Labelling note — predecessor behaviour, with this tree's worker named (measured
+2026-12-11).** The turnstile this section names — `gJobOrder`, `waitForTurn`, the reorder
+door — is predecessor behaviour, none of it living in this tree (`git grep` over `src/` and
+`web/` returns zero hits for `gJobOrder` and `waitForTurn`, and no reorder door stands in
+the door table at `src/servers/imagesvc.cpp:815-847`). What does stand is one worker,
+`Store::run` (`imagesvc.cpp:1664-1780`), which claims a queued job only when its model is
+already resident (`imagesvc.cpp:1686-1687`) — so a queued job whose model was never loaded
+waits forever, the worker never loading for a job, and no generation has ever completed on
+the live box (§ 16 records the capture); even with a model resident the generate door
+refuses, `iea_generate` answering "the sampler graph does not stand yet; the engine holds
+weights but cannot run them" and returning -1 (`src/engine/engine.cpp:461-483`).
 
 One render works on the card at a time, whatever model it stands for. The order a
 generate job keeps in `gJobOrder` is the line it stands in: whoever reaches the head of
