@@ -1086,6 +1086,14 @@ bool memory_slot_from_body(std::string_view body, MemorySlot& slot, std::string&
   return true;
 }
 
+// The self-observation decision for a transport="none" host with no serve (declared in
+// collector.hpp): the memoryd probe is its only observation channel, so a PRESENT, ok slot is
+// the box answering this tick and scrape_host stamps it ready + fresh. An absent slot (not the
+// memoryd host) or a degraded one (memoryd answered badly) leaves the host the honest "down"
+// with a null age — a dead memoryd degrades the card, it never lifts the host. Pure, so the law
+// is directly testable and the I/O path cannot drift from it.
+bool memoryd_slot_observed_up(const HostEntry& h) { return h.memory.has_value() && h.memory->ok; }
+
 void apply_staleness(HostEntry& h, uint64_t now_ms, int interval_s, bool ladder_only) {
   const long long iv = interval_s > 0 ? interval_s : 1;
   const uint64_t probe_cap_ms =
@@ -1383,9 +1391,17 @@ void Collector::scrape_host(HostRt& rt, HostEntry& e, uint64_t now_ms) {
       set_state(rt, e, ok ? "ready" : "down", 0, ok ? std::string() : std::string("serve_down"));
       if (ok)
         touch_full(e, now_ms);
+    } else if (memoryd_slot_observed_up(e)) {
+      // No serve, but this host IS the memoryd endpoint, so the memoryd probe above ran and is
+      // its one observation channel (and that probe never calls set_state itself — P4 ruling). A
+      // fresh ok slot means the box answered this tick, so stamp it ready + fresh instead of
+      // leaving the serving box pinned at down / null age forever. dev-x1-board-1, measured live
+      // 2026-12-12: nuc state=down stale=true age_s=null while memory.ok=true code=OK.
+      set_state(rt, e, "ready", 0, std::string());
+      touch_full(e, now_ms);
     }
-    // A transport="none" host with no serve is unobservable by every mechanism we have.
-    // It stays "down" with a null age forever, which is the honest reading of that config.
+    // Otherwise (no serve AND no ok memory slot): unobservable by every mechanism we have. It
+    // stays "down" with a null age, which is the honest reading of that config.
     return;
   }
 

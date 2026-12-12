@@ -505,6 +505,15 @@ ServeRow serve_row_from_body(const config::ServeSpec& cfg, bool transport_ok, in
 // publishes no fan.
 void synthesize_serve_gpu(HostEntry& h);
 
+// The self-observation decision for a transport="none" host that has NO serve: its only
+// observation channel is the memoryd probe (scrape_host runs it for the host whose wired
+// address IS this run's memoryd endpoint), and that probe deliberately never calls set_state
+// (P4 ruling). So the stamping lives here, as a pure predicate the I/O path cannot drift from:
+// a PRESENT, ok slot proves the box answered this tick and must be marked ready + fresh; an
+// absent or degraded slot leaves the host the honest "down" with a null age. A degraded slot is
+// an observation but NOT an "up" one — a dead memoryd degrades the card, it never lifts the host.
+bool memoryd_slot_observed_up(const HostEntry& h);
+
 // Rule (f): stale when the last full update is older than the host's cap; sets age_s.
 // Cap for a PROBE-DRIVEN host: kStaleTicks × interval_s (unchanged — it is refreshed every
 // tick). Cap for a LADDER-ONLY host (policy forbids exec, so the ladder pass every kRetryTicks
