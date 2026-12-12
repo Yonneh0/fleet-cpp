@@ -294,7 +294,7 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
   // Everything set: the struct carries every field the body set, and the
   // seam was actually consulted for the defaults underneath.
   g_fake_default_calls = 0;
-  std::string why = "unset";
+  std::string why;
   Json all = parse_body("{\"text\":\"hi\",\"max_audio_tokens\":1024,"
                         "\"temperature\":0.3,\"top_p\":0.8,\"top_k\":20,"
                         "\"n_threads\":2,\"repetition_penalty\":1.2,"
@@ -315,7 +315,7 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
   // default" measured, not assumed, and today's behaviour provably
   // unchanged for every body the page sends now.
   g_fake_default_calls = 0;
-  std::string why2 = "unset";
+  std::string why2;
   Json none = parse_body("{\"text\":\"hi\"}");
   const Qwen3TtsParams q = fleet::voicesvc::speak_params_from(fake, none, why2);
   FLEET_CHECK(why2.empty());
@@ -330,7 +330,7 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
   FLEET_CHECK(q.ref_code_path == nullptr);
 
   // One set, the rest frozen: no hard-coded overwrite hiding between.
-  std::string why3 = "unset";
+  std::string why3;
   Json one = parse_body("{\"text\":\"hi\",\"temperature\":0.0}");
   const Qwen3TtsParams o = fleet::voicesvc::speak_params_from(fake, one, why3);
   FLEET_CHECK(why3.empty());
@@ -339,7 +339,7 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
   FLEET_CHECK_EQ(o.language_id, 2050);
 
   // Legal edges: top_k 0 (disabled) and top_p 1.0 stand.
-  std::string why4 = "unset";
+  std::string why4;
   Json edges = parse_body("{\"text\":\"hi\",\"top_k\":0,\"top_p\":1.0}");
   const Qwen3TtsParams e = fleet::voicesvc::speak_params_from(fake, edges, why4);
   FLEET_CHECK(why4.empty());
@@ -370,4 +370,33 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
       FLEET_CHECK(!w.empty());
     }
   }
+}
+
+FLEET_CASE(voicesvc, a_well_formed_speak_against_a_closed_seam_answers_the_absence_sentence) {
+  // The law the null-pointer crash broke: a well-formed speak body against a
+  // seam whose defaults is nullptr answers the CapabilityUnavailable sentence
+  // rather than crashing. Pinned at both ends — the params law consults no
+  // defaults that do not stand and answers in words or nothing, never through
+  // a null pointer, and the store answers the absence sentence for a body
+  // that asked nothing wrong. The broader absence pin lives in
+  // the_speak_door_names_the_absence_it_cannot_fill; this case is the crash's
+  // own witness, landed with the guard in the params law (2026-12-12).
+  fleet::tts::Seam closed; // never opened: defaults stays nullptr (seam.hpp:23)
+  FLEET_CHECK(closed.defaults == nullptr);
+  std::string why;
+  const Qwen3TtsParams p = fleet::voicesvc::speak_params_from(
+      closed, parse_body("{\"text\":\"one quiet sentence\"}"), why);
+  FLEET_CHECK(why.empty()); // a well-formed ask is well-formed against a closed seam
+  FLEET_CHECK(p.ref_code_path == nullptr);
+
+  Scratch s;
+  fleet::voicesvc::Store::Paths paths{s.models, s.library, s.presets};
+  fleet::voicesvc::Store store(std::move(paths), "no-such-voice-library-here.so");
+  FLEET_CHECK(!store.engine_standing());
+  std::string job_id, wav_name;
+  const fleet::Result r =
+      store.speak(parse_body("{\"text\":\"one quiet sentence\"}"), job_id, wav_name);
+  FLEET_CHECK(!r.ok());
+  FLEET_CHECK(r.code == fleet::Code::CapabilityUnavailable);
+  FLEET_CHECK(r.message.find("no voice engine stands") != std::string::npos);
 }

@@ -80,10 +80,15 @@ diff) — stdlib-only, specced through the forge docs and the matrix's git rows.
   **42884** (unit `memoryd`, 01:51:04 / 01:51:04.744, NRestarts=0), binary mtime
   2026-12-11 21:35:18 and source-consistent at this HEAD — all 11 files of
   `6d448db..112ed04` enumerated, zero inside memoryd build set — config
-  `/home/yonneh/logs/memoryd.toml`, fd1+fd2 → `~/.fleet/logs/memoryd.log`. Listeners on
-  :9120/:9121 are bound to these pids; the prior pair 41996/41997 is confirmed gone. The
-  gitignored-config fact stands: the deployed `memoryd.toml` lives outside the repo, at
-  `/home/yonneh/logs/memoryd.toml`.
+  `/home/yonneh/fleet-cpp/config/memoryd.toml`, fd1+fd2 → `~/.fleet/logs/memoryd.log`.
+  Listeners on :9120/:9121 are bound to these pids; the prior pair 41996/41997 is
+  confirmed gone. The config path is read from the live process, not copied from an
+  earlier stamp: `/proc/<pid>/cmdline` of pid 44841, measured 2026-12-12 02:24:08Z —
+  the unit opens the gitignored in-repo copy, `config/memoryd.toml` .gitignore:8-9,
+  and `~/logs/memoryd.toml` is the origin of that copy, not what the process reads.
+  The pids and start-times above stay audit's 01:54:29Z capture — the generation has
+  turned over since, 02:24:08Z finding 44830/44841 — and the post-gate refresh carries
+  newer ones.
 - The audio engine stood live on the NUC (qwen3-tts, load→speak→wav witnessed end to end
   2026-12-10 — a historical record: the engine stood at a NUC checkout path that the
   deletion removed). The image engine library stands in-tree but partial

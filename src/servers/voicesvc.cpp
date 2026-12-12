@@ -545,67 +545,113 @@ fleet::Result Store::voice_delete(const std::string& name) {
 // language table is the engine's).
 Qwen3TtsParams speak_params_from(const fleet::tts::Seam& seam, const Json& body, std::string& why) {
   Qwen3TtsParams p{};
-  seam.defaults(&p); // the frozen set comes from the seam, never from here
-  const auto field = [&body, &why](const char* key, double& out) -> bool {
+  // The frozen set comes from the seam, never from here — but a seam that
+  // does not stand has no frozen set to load (seam.hpp:23, :83-87): the
+  // params stay zero-filled, the law below still answers in words for what
+  // the wire sent, and speak()'s engine-stood guard answers the absence.
+  // Absence is a reported state, not a failure, so a null defaults is never
+  // called through.
+  if (seam.defaults != nullptr)
+    seam.defaults(&p);
+  // The seven settable fields, in three states: 0 = omitted (the frozen
+  // default stands), 1 = set on the wire, -1 = illegal JSON kind (why carries
+  // the words). An omission is never range-checked: there is no number on the
+  // wire to bind, and "omitted means default" is the law the page reads.
+  const auto field = [&body, &why](const char* key, double& out) -> int {
     const Json* f = body.find(key);
     if (f == nullptr)
-      return true; // omitted: the default stands
+      return 0; // omitted: the default stands
     if (!f->is_number()) {
       why = std::string("the speak body's ") + key + " is not a number";
-      return false;
+      return -1;
     }
     out = f->as_double();
-    return true;
+    return 1;
   };
   double d = 0.0;
-  if (field("max_audio_tokens", d)) {
-    if (d < 1.0) {
-      why = "max_audio_tokens must be at least 1";
+  {
+    const int s = field("max_audio_tokens", d);
+    if (s < 0)
       return p;
+    if (s > 0) {
+      if (d < 1.0) {
+        why = "max_audio_tokens must be at least 1";
+        return p;
+      }
+      p.max_audio_tokens = static_cast<int32_t>(d);
     }
-    p.max_audio_tokens = static_cast<int32_t>(d);
   }
-  if (field("temperature", d)) {
-    if (d < 0.0 || d > 1.0) {
-      why = "temperature must be within [0, 1] (0 = greedy)";
+  {
+    const int s = field("temperature", d);
+    if (s < 0)
       return p;
+    if (s > 0) {
+      if (d < 0.0 || d > 1.0) {
+        why = "temperature must be within [0, 1] (0 = greedy)";
+        return p;
+      }
+      p.temperature = static_cast<float>(d);
     }
-    p.temperature = static_cast<float>(d);
   }
-  if (field("top_p", d)) {
-    if (d <= 0.0 || d > 1.0) {
-      why = "top_p must be within (0, 1]";
+  {
+    const int s = field("top_p", d);
+    if (s < 0)
       return p;
+    if (s > 0) {
+      if (d <= 0.0 || d > 1.0) {
+        why = "top_p must be within (0, 1]";
+        return p;
+      }
+      p.top_p = static_cast<float>(d);
     }
-    p.top_p = static_cast<float>(d);
   }
-  if (field("top_k", d)) {
-    if (d < 0.0) {
-      why = "top_k must not be negative (0 disables it)";
+  {
+    const int s = field("top_k", d);
+    if (s < 0)
       return p;
+    if (s > 0) {
+      if (d < 0.0) {
+        why = "top_k must not be negative (0 disables it)";
+        return p;
+      }
+      p.top_k = static_cast<int32_t>(d);
     }
-    p.top_k = static_cast<int32_t>(d);
   }
-  if (field("n_threads", d)) {
-    if (d < 1.0) {
-      why = "n_threads must be at least 1";
+  {
+    const int s = field("n_threads", d);
+    if (s < 0)
       return p;
+    if (s > 0) {
+      if (d < 1.0) {
+        why = "n_threads must be at least 1";
+        return p;
+      }
+      p.n_threads = static_cast<int32_t>(d);
     }
-    p.n_threads = static_cast<int32_t>(d);
   }
-  if (field("repetition_penalty", d)) {
-    if (d <= 0.0) {
-      why = "repetition_penalty must be above 0";
+  {
+    const int s = field("repetition_penalty", d);
+    if (s < 0)
       return p;
+    if (s > 0) {
+      if (d <= 0.0) {
+        why = "repetition_penalty must be above 0";
+        return p;
+      }
+      p.repetition_penalty = static_cast<float>(d);
     }
-    p.repetition_penalty = static_cast<float>(d);
   }
-  if (field("language_id", d)) {
-    if (d < -2147483648.0 || d > 2147483647.0) {
-      why = "language_id is outside the range an int holds";
+  {
+    const int s = field("language_id", d);
+    if (s < 0)
       return p;
+    if (s > 0) {
+      if (d < -2147483648.0 || d > 2147483647.0) {
+        why = "language_id is outside the range an int holds";
+        return p;
+      }
+      p.language_id = static_cast<int32_t>(d);
     }
-    p.language_id = static_cast<int32_t>(d);
   }
   if (body.find("ref_code_path") != nullptr) {
     why = "ref_code_path is the engine's escape hatch, not a door's: the speak "
