@@ -31,6 +31,14 @@
 #include "core/test.hpp"
 #include "servers/collector.hpp"
 
+// Defined in src/servers/collector.cpp, outside the public header: the probe-fail
+// event-code composer. Forward-declared here so this suite can pin its bounding law
+// (only a well-formed short "exit <digits>" detail may ride the ring) without a
+// collector.hpp edit this lane is not scoped to make.
+namespace fleet::collector {
+std::string probe_fail_code(const fleet::Result& r);
+}
+
 namespace {
 
 namespace col = fleet::collector;
@@ -1692,4 +1700,48 @@ FLEET_CASE(collector, serve_parity_history_wire_shape_tolerant) {
   }
   FLEET_CHECK(!gpu_util_present); // wrong-kind series dropped, not refused
   FLEET_CHECK(cpu_present);
+}
+
+// The probe-fail ring event must carry WHY a probe exited nonzero, bounded. sshx returns
+// a nonzero remote exit as Code::RemoteError with detail "exit <status>" (core/sshx.hpp:54-59,
+// sshx.cpp:483-487); the command's stdout/stderr is returned through exec's separate out-param,
+// never through Result::detail. The ring is public to any token holder, so only a well-formed,
+// short "exit <digits>" hint may ride the event code — that is what separates a missing probe
+// (exit 127) from a crash — and any other detail is dropped rather than echoed.
+FLEET_CASE(collector, probe_fail_code_forwards_only_a_bounded_exit_hint) {
+  fleet::Result miss;
+  miss.code = fleet::Code::RemoteError;
+  miss.detail = "exit 127";
+  const std::string miss_code = col::probe_fail_code(miss);
+  FLEET_CHECK(miss_code.find("REMOTE_ERROR") != std::string::npos);
+  FLEET_CHECK(miss_code.find("exit 127") != std::string::npos);
+
+  // No detail -> the bare code, nothing invented after it.
+  fleet::Result bare;
+  bare.code = fleet::Code::RemoteError;
+  const std::string bare_code = col::probe_fail_code(bare);
+  FLEET_CHECK_EQ(bare_code, std::string("REMOTE_ERROR"));
+
+  // Oversized detail cannot reach the ring: the bound drops it whole, so the event
+  // carries no slice of it.
+  fleet::Result huge;
+  huge.code = fleet::Code::RemoteError;
+  huge.detail = std::string(4096, 'A');
+  const std::string huge_code = col::probe_fail_code(huge);
+  FLEET_CHECK_EQ(huge_code, std::string("REMOTE_ERROR"));
+
+  // Free text that merely resembles a remote reply or a secret read cannot reach the
+  // ring either: kept short so this pins the shape rejection, not just the size bound.
+  fleet::Result prose;
+  prose.code = fleet::Code::RemoteError;
+  prose.detail = "command not found";
+  const std::string prose_code = col::probe_fail_code(prose);
+  FLEET_CHECK_EQ(prose_code, std::string("REMOTE_ERROR"));
+
+  // The "exit" prefix alone is not enough: a non-numeric remainder is dropped.
+  fleet::Result shaped;
+  shaped.code = fleet::Code::RemoteError;
+  shaped.detail = "exit not-a-number";
+  const std::string shaped_code = col::probe_fail_code(shaped);
+  FLEET_CHECK_EQ(shaped_code, std::string("REMOTE_ERROR"));
 }

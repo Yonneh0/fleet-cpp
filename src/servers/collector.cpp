@@ -1363,6 +1363,34 @@ void Collector::touch_full(HostEntry& e, uint64_t now_ms) {
   e.have_full = true;
 }
 
+// Compose the ring event code for a failed probe exec. A nonzero remote exit arrives as
+// Code::RemoteError with detail "exit <status>" (core/sshx.hpp:54-59, sshx.cpp:483-487);
+// the command's stdout/stderr is returned through exec's separate out-param and never lands
+// in Result::detail. The event ring is reachable by any token holder, so only a well-formed,
+// short "exit <digits>" hint is forwarded — that is what keeps "exit 127, probe missing"
+// distinguishable from a crash — and anything else is dropped rather than echoed, so no
+// unbounded free text, remote output, or secret can ride the ring through this field.
+std::string probe_fail_code(const Result& r) {
+  std::string code = to_string(r.code);
+  const std::string& d = r.detail;
+  constexpr std::size_t kExitDetailMax = 24; // room for "exit " + a full-int digit run
+  if (d.empty() || d.size() > kExitDetailMax)
+    return code;
+  if (d.compare(0, 4, "exit") != 0)
+    return code;
+  std::size_t i = 4;
+  while (i < d.size() && d[i] == ' ')
+    ++i;
+  if (i >= d.size())
+    return code; // "exit" with no status number
+  for (; i < d.size(); ++i)
+    if (d[i] < '0' || d[i] > '9')
+      return code; // not a status number — not the sshx RemoteError shape
+  code += " ";
+  code += d;
+  return code;
+}
+
 // ---- collector: scraping -------------------------------------------------
 void Collector::scrape_host(HostRt& rt, HostEntry& e, uint64_t now_ms) {
   std::string policy_why;
@@ -1451,7 +1479,7 @@ void Collector::scrape_host(HostRt& rt, HostEntry& e, uint64_t now_ms) {
     const Result r = rt.session.exec(kProbePath, kProbeExecTimeoutMs, out_txt);
     const int64_t dur = static_cast<int64_t>(now_() - t0);
     if (!r.ok()) {
-      fail_event(rt, e, "probe", "fail", to_string(r.code), dur);
+      fail_event(rt, e, "probe", "fail", probe_fail_code(r), dur);
       if (r.code == Code::Timeout) {
         // A channel whose read deadline expired cannot be trusted for the next tick:
         // drop it, say "error", and re-prove the path immediately (core/sshx.hpp:47-51
