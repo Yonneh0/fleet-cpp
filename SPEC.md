@@ -1,7 +1,8 @@
 # fleet-cpp — SPEC
 
 **Status of this document.** Written 2026-12-12 by the lead as the single top-level specification,
-in the shape of the continuous-app-builder contract (`orchestrator_mk3.md`, SPEC.md format). It is
+in the shape of the continuous-app-builder contract (a design document kept outside this repository by
+its author, so it is named here as shape only and is never a citable witness). It is
 **consolidating, not replacing**: every subsystem's detail stays in `specs/`, and where this file
 states a number it states how it was measured. Nothing here is invented — each line is read from
 this tree, from a live box, or from a spec cited at its line. Claims carry their kind:
