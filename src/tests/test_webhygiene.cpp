@@ -1124,7 +1124,7 @@ FLEET_CASE(webhygiene, no_fleet_auth_guard_carries_an_unauthenticated_else_branc
   // else branch, so a page whose auth.js failed to load or never defined
   // window.fleetAuth boots UNAUTHENTICATED instead of waiting; the conforming
   // pages call fleetAuth.ready() with no guard at all (web/index.html:162,
-  // web/imagegen.html:551, web/voice.html:429, web/sessions.html:1235). The
+  // web/imagegen.html:551, web/voice.html:429, web/sessions.html:811). The
   // pin: no web/*.html may carry an `if (window.fleetAuth)` guard with an else
   // branch — on that guard an else is code that runs precisely when auth is
   // NOT established, which is the escape.
