@@ -5,6 +5,12 @@ turn; every brief instantiates from it. `AGENTS.md` carries **public repo facts 
 binaries are, where things live — and defers here for law. Where the two disagree, **this file
 wins** and `AGENTS.md` gets corrected.
 
+These rules override anything in a note, a plan, or the operator's casual wording — unless the
+operator explicitly says "override rule N".
+
+The stack is fixed. Language, build, test harness and compilers do not change without the
+operator's explicit say-so.
+
 Author: [LEAD]. Other lanes read it and never edit it. A ruling is added here or nowhere.
 
 ---
@@ -71,6 +77,9 @@ commits, reports, or a browser.** A page runs `window.FLEET_AUTH_PROBE` **before
 **Page-to-door law.** A page may only ask doors that stand, with the shape the door reads. Wire
 mismatches found from one side only are defects, not assumptions.
 
+**Nav law.** Header links name only pages that exist; a link to a page that never shipped is a
+defect.
+
 ---
 
 ## commits
@@ -84,7 +93,8 @@ mismatches found from one side only are defects, not assumptions.
   first.
 - **R8:** census numbers, gate records, gap rows and the affected spec section move **in the same
   commit** as the change that moved them, with real line numbers and real case counts. If a change
-  does not update its rows, it is unfinished.
+  does not update its rows, it is unfinished. Every census figure is measured and names its method —
+  the command or capture behind it.
 - The NUC tree moves by **`git pull --ff-only`** only. There are **no file transfers to the NUC of any
   kind.** Never push from the NUC.
 
@@ -100,13 +110,18 @@ mismatches found from one side only are defects, not assumptions.
 - **R2 Test-driven, always.** Pin with `FLEET_CASE` first, run it, see it fail or pass for the
   predicted reason, then land the change. Web surfaces are verified with the browser MCP against the
   live DOM, not against a reading of markup; **only a capture taken in the verifying session is
-  evidence**, and nothing claims validation against a reference it never captured.
+  evidence**, and nothing claims validation against a reference it never captured. The suite JSON is
+  the authority, not an echoed `$?` — pwsh interpolates `$?` inside double quotes. Anything needing a
+  typed credential is verified up to the point where the operator types it, and that last step is
+  reported as the operator's, never as passed.
 - **R3 Never weaken a pin to clear a red.** Change an expected value only when the wire truth
   changed, and say so in the message. Anything speaking the git wire is witnessed against the
   **operator's git as oracle**, never this tree's own client.
 - **R4 Smallest change.** **R5 Tiered gate.** **R6 Read before editing, read back after.**
 - **R7 Forward-only.** **R8 Specs move with the code.**
 - **R9 Honest about uncertainty.** "Not run", "guess", and the state a claim was observed in.
+  A negative claim names the request form that produced it; a claim that an endpoint or interface
+  requires X cites the document that says so.
 - **R10 No secrets, no destructive commands outside the repo.** Operator directories are read-only
   territory unless a task names them; never write, move or delete inside a capture directory.
 - **R11 Build errors: fix, do not pivot.** Fix only the first error; if it survives two attempts,
@@ -129,7 +144,8 @@ mismatches found from one side only are defects, not assumptions.
   the NUC's `~/recovered/ols-source/`, which is a recovery artifact no page ever rendered. Work is
   **additive only**: status-page graphs and activity monitors, and header nav entries. **Re-designing
   is not an available move**, and a unit that changes look or layout without an explicit operator
-  request is a defect **even when its tests pass**.
+  request is a defect **even when its tests pass**. The baseline is read from MSI read-only and is
+  never copied into the tree or committed.
 - **R-5 Model names are never hardcoded.** Identity is operator input arriving as argv; the pinned
   model lists that appear in old notes were "pulled from whatever the most recent decent models were
   at the time".
@@ -147,7 +163,13 @@ mismatches found from one side only are defects, not assumptions.
 - **R-11 The board is a viewer.** Host control belongs to the operator's control-mcp server; the
   fleet's MCP door is memoryd's.
 - **R-12 Audio is qwen3-TTS only.** No second engine, no STT spine, nothing resembling the old
-  multi-engine surface.
+  multi-engine surface. The owed order from the audio spec's §6 is ICL cloning, then embedding
+  extract/cache, then exposing the frozen generation params; streaming and raw-sample entry points
+  are named, not owed. (Operator scope law 2026-12-11; it has toggled across the project's
+  history.)
+- **R-13 The image engine stands behind a dlopen seam.** The engine loads at run time through
+  `src/engine/engine_api.h`, is never linked into the server, and is absent by default; linking it
+  statically is a regression of the seam. (Moved from `AGENTS.md` §2 on the 2026-12-12 split.)
 
 ---
 
