@@ -196,8 +196,8 @@ FLEET_CASE(tts, frozen_params_hold_the_whole_documented_set) {
   t.defaults(&p);
   // The eight fields the doors freeze (audio_studio_spec.md §6), held whole:
   // header docs at qwen3tts_c_api.h:15-25, implementation measured at
-  // qwen3tts_c_api.cpp:93-104. Exact equality is sound here — the defaults
-  // are literal assignments, not computed values.
+  // third_party/qwen3-tts.cpp/src/qwen3tts_c_api.cpp:93-104. Exact equality is
+  // sound here — the defaults are literal assignments, not computed values.
   FLEET_CHECK_EQ(p.max_audio_tokens, 4096);
   FLEET_CHECK_EQ(p.temperature, 0.9f);
   FLEET_CHECK_EQ(p.top_p, 1.0f);

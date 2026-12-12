@@ -89,12 +89,16 @@ struct Whitelist {
   bool ols(const std::string& cite) const {
     return cite.find("recovered/ols-source") != std::string::npos;
   }
-  // External headers the tree cites but does not own: the Windows SDK (winnt.h), the
-  // vendored zstd pair (zstd.h — vendored code keeps its own numbers), and the TTS SDK
-  // header (qwen3tts_c_api.h). Their line numbers are theirs, not ours.
+  // External files the tree cites but does not own: the Windows SDK (winnt.h), the
+  // vendored zstd pair (zstd.h — vendored code keeps its own numbers), and the TTS
+  // vendor pair — qwen3tts_c_api.h and its implementation qwen3tts_c_api.cpp — under
+  // third_party/qwen3-tts.cpp, a recipe-fetched tree .gitignore excludes, so a fresh
+  // clone carries neither spelling and an in-tree resolve can never stand for them.
+  // Their line numbers are theirs, not ours.
   bool external_header(const std::string& cite) const {
     return cite.find("winnt.h") != std::string::npos || cite.find("zstd.h") != std::string::npos ||
-           cite.find("qwen3tts_c_api.h") != std::string::npos;
+           cite.find("qwen3tts_c_api.h") != std::string::npos ||
+           cite.find("qwen3tts_c_api.cpp") != std::string::npos;
   }
   // The dead docs/ tree: collector.cpp's two refusal strings name docs/ cites on the wire
   // (changing them changes refusal text — a behavior change outside a docs unit), and the

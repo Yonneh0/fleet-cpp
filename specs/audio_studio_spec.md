@@ -138,7 +138,7 @@ Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c
 `speak` builds its `Qwen3TtsParams` through `speak_params_from` (`voicesvc.cpp:546`): the frozen set
 still comes from the seam's own `defaults()` — `max_audio_tokens` 4096, `temperature` 0.9, `top_p` 1.0,
 `top_k` 50, `n_threads` 4, `repetition_penalty` 1.05, `language_id` 2050, `ref_code_path` null
-(`qwen3tts_c_api.h:15-25`; the vendor's own assignments measured at `qwen3tts_c_api.cpp:93-104`) —
+(`qwen3tts_c_api.h:15-25`; the vendor's own assignments measured at `third_party/qwen3-tts.cpp/src/qwen3tts_c_api.cpp:93-104`) —
 and the body may now set seven of the eight fields within the door's ranges: `temperature` [0,1]
 (0 = greedy, the header's own words), `top_p` (0,1], `top_k` >= 0 (0 disables), `n_threads` >= 1,
 `max_audio_tokens` >= 1, `repetition_penalty` > 0 (the door's law; the header is silent), and
