@@ -10,12 +10,12 @@ file needs it, it points there. The voice side is **audio_studio_spec.md**; the 
 side is **project_studio_spec.md**. Where code and this file disagree, one of them is
 wrong.
 
-**Shipped (measured 2026-12-11)**: the door tables live in `src/servers/imagesvc.cpp:816-846`
+**Shipped (measured 2026-12-11)**: the door tables live in `src/servers/imagesvc.cpp:852-884`
 — 16 `/api/image/*` doors plus 13 page-name aliases (counting method: the table carries 29
 entries in all; of the 13 aliases, 4 are trailing-slash prefix doors — `/api/jobs/`
-(`imagesvc.cpp:843`), the two `/api/gallery/` entries (`imagesvc.cpp:844-845`) and
-`/api/refs/` DELETE (`imagesvc.cpp:846`) — which `register_page_names` (`imagesvc.cpp:2339`)
-attaches as prefix handlers and `register_doors` (`imagesvc.cpp:2466-2468`) skips, so the
+(`imagesvc.cpp:880`), the two `/api/gallery/` entries (`imagesvc.cpp:881-882`) and
+`/api/refs/` DELETE (`imagesvc.cpp:883`) — which `register_page_names` (`imagesvc.cpp:2468`)
+attaches as prefix handlers and `register_doors` (`imagesvc.cpp:2587-2589`) skips, so the
 table reads as 29 entries or as 25 exact paths plus 4 prefix handlers; the two readings are
 the same table), mounted on fleet-control :9120; the
 engine is a dlopen'd ggml-Vulkan GGUF library reached through `src/engine/engine_api.h`, absent
@@ -363,8 +363,8 @@ continues from that byte".
 ## 5. Opening a model
 
 What opens a model in this tree is one door: `POST /api/image/model/load`
-(`imagesvc.cpp:818`, handler `imagesvc.cpp:2260-2269`), answered by `Store::load`
-(`imagesvc.cpp:1172-1323`). There is no `openContext` symbol in the tree and no second
+(`imagesvc.cpp:855`, handler `imagesvc.cpp:2358-2367`), answered by `Store::load`
+(`imagesvc.cpp:1220-1371`). There is no `openContext` symbol in the tree and no second
 road that makes a model resident. The law the door keeps, each claim with its witness:
 
 - **The card must be named, and the file must stand.** An id no card carries is refused
@@ -396,12 +396,12 @@ road that makes a model resident. The law the door keeps, each claim with its wi
   `iea_loaded_info`, `holds` is recomputed from residency plus the file check, and the
   moment is stamped (`imagesvc.cpp:1302-1313`); the load's own cost goes to the timings
   ledger (`imagesvc.cpp:1314-1321`, § 11).
-- **Letting go.** `POST /api/image/model/unload` (`imagesvc.cpp:819`, handler
-  `imagesvc.cpp:2270-2275`) returns one card's memory and keeps the files
-  (`imagesvc.cpp:1325-1360`); a card a job is drawing on cannot be released under it
+- **Letting go.** `POST /api/image/model/unload` (`imagesvc.cpp:856`, handler
+  `imagesvc.cpp:2368-2373`) returns one card's memory and keeps the files
+  (`imagesvc.cpp:1373-1408`); a card a job is drawing on cannot be released under it
   (`imagesvc.cpp:1350-1357`), and a card with nothing resident answers in words that
   there is no memory to return (`imagesvc.cpp:1339-1349`). The page-name door
-  `POST /api/unload` (`imagesvc.cpp:841, 2313-2320`) is the same trade.
+  `POST /api/unload` (`imagesvc.cpp:878, 2313-2320`) is the same trade.
 
 **Predecessor surface, not in this tree.** This section used to tell an `openContext`
 story — slot tables (`model`, `clip_l`, `clip_g`, `t5xxl`, `diffusion_model`, `vae`,
@@ -411,7 +411,7 @@ of the card's GiB minus four, three-quarters-of-heap eviction, a streaming-recip
 (`params_backend "*=cpu"`), and a shared `ols::deviceCard()` mutex with the voice
 engine. None of it stands here, measured this session: none of the names the story
 stands on — `openContext`, `ols::deviceCard()`, `CPU_RNG`, `params_backend` — exists
-under `src/`, and `Store::load` read whole (`imagesvc.cpp:1172-1323`) carries no device
+under `src/`, and `Store::load` read whole (`imagesvc.cpp:1220-1371`) carries no device
 choice, no budget and no retry recipe. A card is one GGUF file from the
 weights-directory scan (`imagesvc.cpp:859-889`); the engine enumerates devices and
 reports them, and nothing else (`engine.cpp:235-260`); residency is this server's own
@@ -426,8 +426,8 @@ engine unit — it is not a description of this product, and nothing here promis
 2026-12-11).** The turnstile this section names — `gJobOrder`, `waitForTurn`, the reorder
 door — is predecessor behaviour, none of it living in this tree (`git grep` over `src/` and
 `web/` returns zero hits for `gJobOrder` and `waitForTurn`, and no reorder door stands in
-the door table at `src/servers/imagesvc.cpp:815-847`). What does stand is one worker,
-`Store::run` (`imagesvc.cpp:1664-1780`), which claims a queued job only when its model is
+the door table at `src/servers/imagesvc.cpp:852-884`). What does stand is one worker,
+`Store::run` (`imagesvc.cpp:1712-1828`), which claims a queued job only when its model is
 already resident (`imagesvc.cpp:1686-1687`) — so a queued job whose model was never loaded
 waits forever, the worker never loading for a job, and no generation has ever completed on
 the live box (§ 16 records the capture); even with a model resident the generate door
@@ -455,7 +455,7 @@ the card this instant.
 ## 7. The run
 
 `POST /api/generate` — and its studio-name twin `POST /api/image/generate`
-(`imagesvc.cpp:820` and `imagesvc.cpp:842`; both handled at `imagesvc.cpp:2276-2284`) —
+(`imagesvc.cpp:857` and `imagesvc.cpp:879`; both handled at `imagesvc.cpp:2374-2382`) —
 takes a json body, enqueues one job, and answers 200 with `{"job_id": "j<N>"}`; the id is
 `"j"` plus a per-boot sequence (`imagesvc.cpp:1398-1400`). This is a receipt, not a
 picture: no engine-driven run has ever produced a file on this tree, because the engine's
@@ -464,7 +464,7 @@ engine holds weights but cannot run them" and returns -1 (`engine.cpp:461-483`; 
 records the live capture).
 
 The body's fields — the whole set the door reads (`Store::enqueue`,
-`imagesvc.cpp:1362-1465`):
+`imagesvc.cpp:1410-1513`):
 
 | Field | Law | Witness |
 | --- | --- | --- |
@@ -493,11 +493,11 @@ anywhere today.
 **Fields the door does not read.** `count`, `frames`, `fps`, `strength`, `references`
 (the plural), `tiling`, `cache`, `sage_attn`, `cpu` and `quant` ride no part of the run:
 `enqueue` reads exactly the fields the table above names and ignores anything else
-(`imagesvc.cpp:1362-1465`). The page's three switches (`tiling`, `sage_attn`, `cpu`) are
+(`imagesvc.cpp:1410-1513`). The page's three switches (`tiling`, `sage_attn`, `cpu`) are
 kept by the prefs store (`imagesvc.cpp:1600-1610`) and never reach the engine; the form
 is a load-time law (§ 2, `Store::load`), not a run field.
 
-**The worker.** One worker, `Store::run` (`imagesvc.cpp:1664-1780`): it claims a queued
+**The worker.** One worker, `Store::run` (`imagesvc.cpp:1712-1828`): it claims a queued
 job only when that job's model is already resident (`imagesvc.cpp:1683-1690`) — so a
 queued job whose model was never loaded waits forever, the worker never loading for a
 job (§ 6). The engine call runs with the store lock released (`imagesvc.cpp:1725-1730`).
@@ -647,7 +647,7 @@ a switch the page should not be asked to leave standing.
 What stands is a ledger, not a statistics engine. The file is the Store's `timings`
 path — the prefs file's directory plus `timings.json` when nothing better is named
 (`imagesvc.cpp:909-911`) — and every row is appended verbatim as it happened
-(`Store::append_timings_row`, `imagesvc.cpp:1909-1944`): no key, no aggregation, no row
+(`Store::append_timings_row`, `imagesvc.cpp:2007-2042`): no key, no aggregation, no row
 ceiling, no eviction. Two pages of rows stand in it:
 
 - **loads** — one row per successful model load: `{model, ms, at}`, `ms` measured
@@ -658,9 +658,9 @@ ceiling, no eviction. Two pages of rows stand in it:
   (`imagesvc.cpp:1742-1761`). A cancelled or failed run is therefore never filed —
   the law the predecessor's ledger kept, kept here by construction.
 
-`GET /api/timings` (`imagesvc.cpp:840, 2234-2237`) answers
+`GET /api/timings` (`imagesvc.cpp:877, 2234-2237`) answers
 `{generations: [...], loads: [...]}` (`Store::timings_doc`,
-`imagesvc.cpp:1884-1907`): the rows as they stand in the file, in file order — oldest
+`imagesvc.cpp:1982-2005`): the rows as they stand in the file, in file order — oldest
 first — with no `row_count`, no mean/min/max columns and no per-setting grouping. The
 answer contains what was run and nothing else; no door invents a number.
 
@@ -731,7 +731,7 @@ is the whole key.
 **Down.** `DELETE /api/gallery/<name>` removes one file (`imagesvc.cpp:2403-2410`),
 and `POST /api/image/gallery/delete {"ids": [...]}` removes as many files as it names
 (`imagesvc.cpp:2291-2302`); both land on `Store::delete_outputs`
-(`imagesvc.cpp:1500-1529`): the name law first, then a legal-and-absent name answered
+(`imagesvc.cpp:1548-1577`): the name law first, then a legal-and-absent name answered
 as its own fact (`imagesvc.cpp:1509-1519`), then the removal reported from the OS
 (`imagesvc.cpp:1521-1526`). What a deletion does not also take — the output's record
 file, a clip's parts — stands nowhere to take: § 8 records that no per-output record
@@ -758,29 +758,29 @@ table the daemon registers.
 
 **Standing the module up.** fleet-control builds one `Store` over its paths and the
 engine seam (`control_server.cpp:634-639`), registers every door
-(`control_server.cpp:768`, the wiring at `imagesvc.cpp:2456-2494`), and starts the one
-worker thread (`control_server.cpp:823-824`, the loop at `imagesvc.cpp:1664-1780`).
+(`control_server.cpp:768`, the wiring at `imagesvc.cpp:2587-2625`), and starts the one
+worker thread (`control_server.cpp:823-824`, the loop at `imagesvc.cpp:1712-1828`).
 
 **The hands the doors call** — each with its witness:
 
 | Hand | What it answers | Witness |
 | --- | --- | --- |
-| `cards()` and `models_doc()` | The card table and its `{models: [...]}` envelope; `holds` is computed here and nowhere else | `imagesvc.hpp:266-269`; implementations `imagesvc.cpp:970-986` and `imagesvc.cpp:1787-1791`; the row shape `imagesvc.cpp:944-966` |
-| `residency_json()` | What stands resident and the release order, window 0 stated | `imagesvc.hpp:270`; implementation `imagesvc.cpp:988-1010` |
-| `jobs_json()` and `job_doc()` | The queue, newest first, with the running job's live progress merged on; one record by id | `imagesvc.hpp:271` and `imagesvc.hpp:286`; implementations `imagesvc.cpp:1012-1065` and `imagesvc.cpp:1946-1965` |
-| `gallery_json()`, `gallery_doc()`, `gallery_named()` | § 12's three answers | `imagesvc.hpp:272` and `imagesvc.hpp:280-281`; implementations at § 12's cites |
-| `refs_json()`, `refs_doc()`, `ref_add()`, `delete_ref()` | § 9's room | `imagesvc.hpp:273`, `imagesvc.hpp:282-283`, `imagesvc.hpp:298`; implementations `imagesvc.cpp:1115-1137`, `imagesvc.cpp:1832-1836`, `imagesvc.cpp:1838-1866`, `imagesvc.cpp:1531-1558` |
-| `prefs_json()`, `prefs_doc()`, `set_prefs()`, `select()` | § 10's switches and the in-use card | `imagesvc.hpp:274`, `imagesvc.hpp:284`, `imagesvc.hpp:299`, `imagesvc.hpp:292`; implementations `imagesvc.cpp:1139-1154`, `imagesvc.cpp:1868-1882`, `imagesvc.cpp:1560-1662`, `imagesvc.cpp:1156-1170` |
-| `load()` and `unload()` | § 5's one door each way | `imagesvc.hpp:293-294`; implementations `imagesvc.cpp:1172-1323` and `imagesvc.cpp:1325-1360` |
-| `enqueue()`, `cancel()`, `delete_outputs()` | § 7's receipt and stop, § 12's down hand | `imagesvc.hpp:295-297`; implementations `imagesvc.cpp:1362-1465`, `imagesvc.cpp:1467-1498`, `imagesvc.cpp:1500-1529` |
-| `timings_doc()` and `append_timings_row()` | § 11's ledger, answered and appended | `imagesvc.hpp:285` and `imagesvc.hpp:325`; implementations `imagesvc.cpp:1884-1907` and `imagesvc.cpp:1909-1944` |
-| `resolve_file()` | The file door's name law, kinds outputs/refs/weights | `imagesvc.hpp:311-312`; implementation `imagesvc.cpp:1967-2012` |
-| `run()` and `stop()` | The worker and its halt | `imagesvc.hpp:303-304`; implementations `imagesvc.cpp:1664-1780` and `imagesvc.cpp:1782-1785` |
-| The `Engine` seam | `open`, `close`, `stands`, `why_not`, and the ABI calls `can_open`, `device_count`, `device_at`, `quant_count`, `quant_at`, `load`, `unload`, `loaded_info`, `generate`, `cancel`; loaded, never linked, and absence a reported state | `imagesvc.hpp:167-241`; the not-standing sentence the card carries, answered when no library opens (`imagesvc.cpp:573-580`) |
-| `doors()`, `DoorSpec`, `register_doors()` | The table IS the surface; one handler per unique path, the verb gate inside | `imagesvc.hpp:107-112` and `imagesvc.hpp:336`; the table `imagesvc.cpp:815-847`; the wiring `imagesvc.cpp:2456-2494` |
+| `cards()` and `models_doc()` | The card table and its `{models: [...]}` envelope; `holds` is computed here and nowhere else | `imagesvc.hpp:270-273`; implementations `imagesvc.cpp:1007-1023` and `imagesvc.cpp:1835-1839`; the row shape `imagesvc.cpp:981-1003` |
+| `residency_json()` | What stands resident and the release order, window 0 stated | `imagesvc.hpp:274`; implementation `imagesvc.cpp:1025-1047` |
+| `jobs_json()` and `job_doc()` | The queue, newest first, with the running job's live progress merged on; one record by id | `imagesvc.hpp:275` and `imagesvc.hpp:304`; implementations `imagesvc.cpp:1049-1102` and `imagesvc.cpp:2044-2063` |
+| `gallery_json()`, `gallery_doc()`, `gallery_named()` | § 12's three answers | `imagesvc.hpp:285` and `imagesvc.hpp:293-294`; implementations at § 12's cites |
+| `refs_json()`, `refs_doc()`, `ref_add()`, `delete_ref()` | § 9's room | `imagesvc.hpp:286`, `imagesvc.hpp:295-296`, `imagesvc.hpp:316`; implementations `imagesvc.cpp:1163-1185`, `imagesvc.cpp:1880-1884`, `imagesvc.cpp:1886-1914`, `imagesvc.cpp:1579-1606` |
+| `prefs_json()`, `prefs_doc()`, `set_prefs()`, `select()` | § 10's switches and the in-use card | `imagesvc.hpp:287`, `imagesvc.hpp:302`, `imagesvc.hpp:317`, `imagesvc.hpp:310`; implementations `imagesvc.cpp:1187-1202`, `imagesvc.cpp:1966-1980`, `imagesvc.cpp:1608-1710`, `imagesvc.cpp:1204-1218` |
+| `load()` and `unload()` | § 5's one door each way | `imagesvc.hpp:311-312`; implementations `imagesvc.cpp:1220-1371` and `imagesvc.cpp:1373-1408` |
+| `enqueue()`, `cancel()`, `delete_outputs()` | § 7's receipt and stop, § 12's down hand | `imagesvc.hpp:313-315`; implementations `imagesvc.cpp:1410-1513`, `imagesvc.cpp:1515-1546`, `imagesvc.cpp:1548-1577` |
+| `timings_doc()` and `append_timings_row()` | § 11's ledger, answered and appended | `imagesvc.hpp:303` and `imagesvc.hpp:343`; implementations `imagesvc.cpp:1982-2005` and `imagesvc.cpp:2007-2042` |
+| `resolve_file()` | The file door's name law, kinds outputs/refs/weights | `imagesvc.hpp:329-330`; implementation `imagesvc.cpp:2065-2110` |
+| `run()` and `stop()` | The worker and its halt | `imagesvc.hpp:321-322`; implementations `imagesvc.cpp:1712-1828` and `imagesvc.cpp:1830-1833` |
+| The `Engine` seam | `open`, `close`, `stands`, `why_not`, and the ABI calls `can_open`, `device_count`, `device_at`, `quant_count`, `quant_at`, `load`, `unload`, `loaded_info`, `generate`, `cancel`; loaded, never linked, and absence a reported state | `imagesvc.hpp:178-245`; the not-standing sentence the card carries, answered when no library opens (`imagesvc.cpp:611-618`) |
+| `doors()`, `DoorSpec`, `register_doors()` | The table IS the surface; one handler per unique path, the verb gate inside | `imagesvc.hpp:111-116` and `imagesvc.hpp:336`; the table `imagesvc.cpp:852-884`; the wiring `imagesvc.cpp:2587-2625` |
 
 The constructor keeps one fact of the old story under a new name: it reads and applies
-the persisted prefs and creates no directory (`imagesvc.cpp:890-908`) — directories come
+the persisted prefs and creates no directory (`imagesvc.cpp:927-945`) — directories come
 into being with the first thing written into them (`imagesvc.cpp:1645`,
 `imagesvc.cpp:1851`, `imagesvc.cpp:1936`).
 
@@ -798,11 +798,11 @@ return zero hits in either tree; `statusJson`, `startJob`, `cancelJob` and
 `src/tests/test_ols_voice_conf.cpp:272`, `src/tests/test_webhygiene.cpp:268`) or only
 as page-side functions that are not these hands (`startJob` in `web/app.js:2716`,
 `streamEvents` in `web/common.js:961`). Two names survive under their own spellings
-with things they name: `unload` as `Store::unload` (`imagesvc.hpp:294`), and the
-`file(kind, name, ...)` hand as `resolve_file` (`imagesvc.hpp:311-312`) behind the
-`/api/image/file` door (`imagesvc.cpp:2126-2177`). The question the `known(id)` hand
+with things they name: `unload` as `Store::unload` (`imagesvc.hpp:312`), and the
+`file(kind, name, ...)` hand as `resolve_file` (`imagesvc.hpp:329-330`) behind the
+`/api/image/file` door (`imagesvc.cpp:2224-2275`). The question the `known(id)` hand
 asked — is this id one this machine knows — is answered inside the run's own card walk
-(`imagesvc.cpp:1386-1397`) rather than by a hand of its own. The download-key hands
+(`imagesvc.cpp:1436-1445`) rather than by a hand of its own. The download-key hands
 have no counterpart anywhere: no download door stands (matrix §E), and no key symbol
 stands under `src/`.
 
@@ -857,7 +857,7 @@ does, hand by hand, each with its witness:
   (`web/app.js:689-697`), the `on_disk`/`unchecked` state words (`web/app.js:702-708`)
   — predecessor vocabulary; `card_json` answers `id`, `name`, `file`, `quant`,
   `quants`, `holds`, `in_use`, `vram_mib` and the conditional `since`/`why_not`/
-  `unreadable` (`imagesvc.cpp:944-966`), so those reads come back empty and the card
+  `unreadable` (`imagesvc.cpp:981-1003`), so those reads come back empty and the card
   degrades to name, holds and in-use marks.
 - **Types the ask and turns the switches.** The ask is built at `web/app.js:1229-1254`
   and handed to `POST /api/generate` (`web/app.js:2716-2724`, `web/app.js:2754`); the
@@ -879,7 +879,7 @@ does, hand by hand, each with its witness:
   `tiling`/`sage_attn` (`web/app.js:1250-1251`) ride no part of the run (§ 7).
 - **Watches the line.** Standing jobs are watched through the page's pending cards and
   the machine's own monitor reading (`web/app.js:3081`). There is no reorder hand: no
-  reorder door stands in the table (`imagesvc.cpp:815-847`), and `web/app.js` carries
+  reorder door stands in the table (`imagesvc.cpp:852-884`), and `web/app.js` carries
   zero hits for the word (measured this session) — the reorder story § 6 marks
   predecessor has no page-side counterpart either.
 - **Follows a run.** `streamJob` polls the job's record door every two seconds,
@@ -922,7 +922,7 @@ does, hand by hand, each with its witness:
 - **Batches in runs of its own fill.** The page caps one ask at 16 pictures
   (`web/app.js:1511`, `web/app.js:1223-1227`) and fills a run with 4 — one per clip
   (`web/app.js:1212-1218`). Those caps bind the page only: the generate door reads no
-  `count` field at all (`imagesvc.cpp:1362-1465`; § 7), the server stands no batch
+  `count` field at all (`imagesvc.cpp:1410-1513`; § 7), the server stands no batch
   ceiling, and the predecessor's ceiling symbol stands nowhere (§ 15). The earlier
   claim that the ceiling "binds another client that asks deeper" described a door that
   does not stand.
@@ -963,7 +963,7 @@ numbers as history and not as law.
 The predecessor's image studio was recovered 2026-12-11 to `~/recovered/ols-source/`
 (MANIFEST.json sha256 52721959…98eca, 59 artifacts). fleet-cpp serves two surfaces for the
 same trade: its own `/api/image/*` paths, and the predecessor's page-name paths — the doors
-"the restored UI calls, answering the documents it reads" (`imagesvc.cpp:832-833`). The
+"the restored UI calls, answering the documents it reads" (`imagesvc.cpp:869-870`). The
 conformance pins live on the page-name surface, where shapes can match; the pack is
 `src/tests/test_ols_conformance.cpp` (suite `olsconf`, 7 cases, NUC-gated 2026-12-11). Run
 it with `make gate FILTER=olsconf` — note the bare substring `ols` also matches suite
@@ -973,7 +973,7 @@ it with `make gate FILTER=olsconf` — note the bare substring `ols` also matche
 | --- | --- | --- | --- |
 | `page_name_models_door_answers_the_objects_array_shape` | `/api/models` answers an object with a `models` array | ~/recovered/ols-source/imagegen-readme.md:206 | imagesvc.cpp:2210-2212 → models_doc :1787-1791 |
 | `the_two_models_paths_answer_one_card_list_under_two_envelopes` | the same card list under the fleet's bare array and the page's object | ~/recovered/ols-source/imagegen-readme.md:206 | imagesvc.cpp:2094-2096, 2210-2212 |
-| `generate_answers_the_job_id_envelope_and_the_list_is_newest_first` | the `job_id` envelope; a bare newest-first array whose records carry the shared core fields | ~/recovered/ols-source/apiserver.cpp:522, :2949; ~/recovered/ols-source/imagegen-readme.md:207-210 | imagesvc.cpp:2276-2283, :1052-1061 |
+| `generate_answers_the_job_id_envelope_and_the_list_is_newest_first` | the `job_id` envelope; a bare newest-first array whose records carry the shared core fields | ~/recovered/ols-source/apiserver.cpp:522, :2949; ~/recovered/ols-source/imagegen-readme.md:207-210 | imagesvc.cpp:2374-2382, :1052-1061 |
 | `cancel_lands_cancelled_and_unknown_or_ended_ids_are_refused_in_words` | cancel lands `cancelled`; unknown and already-ended ids are refused in words naming the job | ~/recovered/ols-source/apiserver.cpp:2029-2035, :2960-2973; ~/recovered/ols-source/imagegen-readme.md:225-227 | imagesvc.cpp:1474, :1496, :2340-2381 |
 | `load_with_no_engine_is_403_carrying_the_shared_sentence` | 403 (never a blanket 400) carrying "no image engine library stands beside this server" | ~/recovered/ols-source/ImageService.cpp:579-597 | imagesvc.cpp:575, :2027-2036 |
 | `prefs_round_trip_the_shared_keys_and_survive_a_rebuild` | model/tiling/sage_attn round-trip and persist across a store rebuild; a non-boolean switch is refused in words | ~/recovered/ols-source/imagegen-readme.md:220-223; ~/recovered/ols-source/ImageService.cpp:1265-1282; ~/recovered/ols-source/ui-image.test.cjs:84-86 | imagesvc.cpp:1600-1627, :1868-1883, :890-908 |
@@ -1010,7 +1010,7 @@ as conformance — an honest X beats a fake P — and each stays open until it c
 - **The residency answer differs in shape.** The predecessor's statusJson answers
   `{loaded[], generating[], active, resident[{model,bytes,device,quant}], budget_bytes,
   lru[]}` (~/recovered/ols-source/ImageService.cpp:3353-3395); fleet's residency door answers its own shape with
-  the window_max/window_stated honesty pair (imagesvc.cpp:988-1010; pinned by seven imgsvc
+  the window_max/window_stated honesty pair (imagesvc.cpp:1025-1047; pinned by seven imgsvc
   cases).
 - **The event stream does not exist.** `/api/jobs/<id>/events` refuses with 403 "no event
   stream stands behind this server" (imagesvc.cpp:2371-2378) where the predecessor streamed
