@@ -11,6 +11,20 @@ against the shipped table, re-measured 2026-12-11. §B–§F folded from the ret
 meter (PROGRESS.md) and the door tables, measured 2026-12-11.
 
 ## Gates, stated honestly
+**2026-12-12 — newest measured full-suite run, at `3741f0b` (dev-x1-hygiene-1).** The gate box ran
+`make -j8 gate-full` as `yonneh`; the run opens with the Makefile's attribution header,
+`gate-full: ran-as yonneh (uid 1000)` (`Makefile:707-710`). Read this session from the tail of the
+gate box's `/tmp/fleet_skip1_gatefull.log` — the newest full-suite log on the box, mtime
+2026-12-12 08:01:30Z — the suite JSON closes `"totals": {"cases": 1077, "pass": 1077, "fail": 0,
+"skip": 0}`, `"ok": true`, and the run prints `GATE_FULL_EXIT=0`. This record is the newest measured
+full-suite run and supersedes the `8ad2f7b` / 1060-case record below as such; that record and the
+earlier ones are kept as the audit trail. The 1077 executed cases are the Linux-executing census
+this file carries — 1084 line-start `FLEET_CASE(` definitions measured by
+`git grep -c -E '^FLEET_CASE\(' -- src/tests/` summed, minus the 7 `probe, win_*` cases behind
+`#ifdef _WIN32` at `src/tests/test_probe.cpp:496`, both re-measured for this record — the count the
+dev-x1-skip-1 note below predicted for the build user, which this run confirmed at 1077 pass /
+0 fail / 0 skip.
+
 **2026-12-12 — the harness grew a skip state (dev-x1-skip-1).** Newer than the 8ad2f7b record
 below, and superseding it as the newest measured full-suite run. The suite JSON's totals
 vocabulary is now `{"cases": N, "pass": n, "fail": m, "skip": s}` (`src/core/test.cpp`): a case
