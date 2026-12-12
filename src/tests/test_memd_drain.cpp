@@ -496,7 +496,7 @@ FLEET_CASE(memd, a_refused_rewrite_leaves_the_queue_whole_on_both_sides) {
   FLEET_CHECK(!static_cast<bool>(fec));
   // Armed only now: before this the dir was always writable, and from here every exit
   // path — assertion throw included — unwinds through this guard back to qdir_before.
-  DirWriteRestore restore{qdir, qdir_before.permissions()};
+  DirWriteRestore restore{qdir, qdir_before.permissions(), {}};
 #endif
   Json out;
   FLEET_CHECK(svc.drain_pending(16, out).ok());  // the drain still answers its measurement
