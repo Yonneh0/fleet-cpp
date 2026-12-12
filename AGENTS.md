@@ -24,7 +24,11 @@ operator's casual wording, unless the operator explicitly says "override rule N"
 Code layout: `src/core`, `src/gitcore`, `src/servers`, `src/tests`, `web/`, `specs/`. The
 documentation set starts at `specs/spec.md`; the gap register is
 `specs/conformance_matrix.md`. `PLAN.md` is the private running note and gitignored.
-Machine-specific paths stay out of tracked sources.
+Machine-specific paths stay out of tracked sources. The one recorded exemption:
+`config/nuc-board.toml` — the deployed board's own config — carries this
+machine's paths by design (`data_root`, `engine_lib`, `voice_lib`, all three
+measured present 2026-12-12); the exemption is for that file alone, and no
+other tracked source carries a machine-specific path (lead ruling 2026-12-12).
 
 ## 2. Surfaces — what the product is, and where each one lives
 

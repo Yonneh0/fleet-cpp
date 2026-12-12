@@ -18,7 +18,13 @@ third_party/*.tar.gz
 # The two engine vendors named by the operator on 2026-12-09 join the recipe list the same
 # way: source on disk at the pins recorded in their .pin files and in third_party/VENDORED.md,
 # never tracked. A clean clone reproduces them with the fetch commands VENDORED.md carries;
-# the Makefile's engine targets refuse with that sentence until the recipe has run.
+# Until the recipe has run, the Makefile's engine targets fail raw and loud,
+# naming the missing vendor path or header (measured 2026-12-12: no engine
+# target carries a guard — the designed refusal, modeled on the $(error)
+# pattern at Makefile:520, is named-not-owed: pinning it would mean shelling
+# out to make from the suite, a harness this tree does not have, for a
+# benefit the raw failure already gives). The law is unchanged: absence
+# stays loud, never silent.
 third_party/stable-diffusion.cpp/
 third_party/qwen3-tts.cpp/
 
