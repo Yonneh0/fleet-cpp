@@ -94,9 +94,56 @@ sha256 + bytes preserved in `discard-list.json`: `webui/voice.js` 141,232 B, `we
    the NUC path that catalogue named (`~/ols-final/tree-clean/`) is gone (re-measured 2026-12-11),
    so retrieval is closed as unreachable. The reconstruction stands as fleet's spec of record
    unless the operator produces a surviving copy.
-2. STT reality: the listen door is law-conformant refusal today (§1.1). Whether listen ever
-   gets a spine (SenseVoice-class or whisper-family STT behind a second dlopen seam) is a
-   ruling owed, not an omission.
+2. STT reality: the listen door is law-conformant refusal today (§1.1). **RULED 2026-12-11 by the
+   operator: there is no second engine.** The audio surface speaks qwen3-TTS and nothing else, so a
+   SenseVoice-class or whisper-family STT spine behind a second dlopen seam is **not owed** and `listen`
+   stays the honest refusal it is today. See §6.
 3. The async job path: speak is synchronous end-to-end today; the Job model already carries
    failed/error — a job-poll door would be the smallest honest extension if renders ever
-   outlive a request.
+   outlive a request. **RULED 2026-12-11 (lead): not now.** Consumers depend on the synchronous
+   answer, so `speak` stays synchronous; the extension is named here so its absence reads as decided.
+
+## 6. SCOPE LAW — one engine: qwen3-TTS, with all of its features (operator, 2026-12-11)
+
+Operator ruling, recorded here rather than only in a note because this is the scope that **"keeps
+toggling back and forth"** across the project's history: the audio engine supports **qwen3-TTS only,
+with all of its features, for now**. The multi-engine surface the old era carried (`vendor/audio.cpp/*`,
+seen in the recovered transcripts above) is **out**, and no second engine or STT seam is built. Widening
+past one engine is a regression of this law, not a feature. "All of its features" is what closes the
+other direction: the surface must reach the engine it has, not stand next to it.
+
+Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c31633`
+(`third_party/qwen3-tts.cpp/src/qwen3tts_c_api.h`) and the seam (`src/tts/seam.hpp`), which resolves
+**nine** of its **fifteen** functions:
+
+| vendor C API | header | in seam | reached by a door |
+| --- | --- | --- | --- |
+| `qwen3_tts_default_params` | `:35` | yes `:56` | `speak` (`voicesvc.cpp:615`) |
+| `qwen3_tts_create` | `:41` | yes `:57` | model open |
+| `qwen3_tts_is_loaded` | `:44` | yes `:58` | status |
+| `qwen3_tts_synthesize` | `:48` | yes `:59` | `POST /voice/api/speak` (`:629`) |
+| `qwen3_tts_sample_rate` | `:51` | yes `:62` | wav header |
+| `qwen3_tts_free_audio` | `:54` | yes `:63` | cleanup |
+| `qwen3_tts_destroy` | `:57` | yes `:64` | cleanup |
+| `qwen3_tts_get_error` | `:90` | yes `:65` | refusal text |
+| `qwen3_tts_synthesize_with_voice_file` | `:62` | yes `:60` | `speak` with `voice` naming a preset (`:618-627`) |
+| `qwen3_tts_synthesize_with_voice_samples` | `:69` | **no** | — |
+| `qwen3_tts_extract_embedding_file` | `:78` | **no** | — |
+| `qwen3_tts_synthesize_with_embedding` | `:85` | **no** | — |
+| `qwen3_tts_synthesize_in_context` | `:97` | **no** | — |
+| `qwen3_tts_synthesize_streaming` | `:113` | **no** | — |
+| `qwen3_tts_synthesize_in_context_streaming` | `:117` | **no** | — |
+
+**The params are all defaults and nothing is settable.** `voicesvc.cpp:614-615` zero-fills a
+`Qwen3TtsParams` and then calls `defaults()`, so every field carries the vendor default —
+`max_audio_tokens` 4096, `temperature` 0.9, `top_p` 1.0, `top_k` 50, `n_threads` 4,
+`repetition_penalty` 1.05 (`qwen3tts_c_api.h:15-25`) — and **no door sets any of the eight fields**,
+`language_id` included. That is a feature the engine has and the surface does not.
+
+**Owed under this law**, in priority: `synthesize_in_context` (ICL cloning — preserves accent and
+prosody, not just timbre, and needs the reference transcript); `extract_embedding_file` plus
+`synthesize_with_embedding` (extract once, reuse, skipping the encoder — the cost win that makes saved
+voices cheap); and exposing the generation params the doors currently freeze. **Named, not owed:**
+`synthesize_streaming` and `synthesize_in_context_streaming` (they change the transport contract, and the
+surface is file-over-byte-door today) and `synthesize_with_voice_samples` (no page flow uploads raw PCM).
+Anything beyond one engine is not owed at all: see the law above.
