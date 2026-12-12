@@ -54,6 +54,7 @@ rather than baked into a pre-converted file (the NUC's 4 GiB ceiling and its
 |---|---|
 | Upstream | `https://github.com/predict-woo/qwen3-tts.cpp` (MIT) |
 | Revision | `134251fbf573036f4aebb0a2283a4fbfe7c31633` — recorded in `third_party/qwen3-tts.cpp/.pin` |
+| How obtained | `git init` + `git remote add origin https://github.com/predict-woo/qwen3-tts.cpp` + `git fetch --depth 1 --filter=blob:none origin 134251fbf573036f4aebb0a2283a4fbfe7c31633` + `git checkout -b fleet-pin FETCH_HEAD`. The ggml recipe's form, whole-tree (no sparse-checkout: this repo builds the engine from its own `src/`, and the vendor tree's build files are not this tree's build). Recorded 2026-12-12 so a fresh clone can restore the tree mechanically; the build itself rides the root Makefile's `tts` target (Makefile:666-680), which needs this tree present before it can run |
 | Why vendored | The OLS tree vendored this library for its TTS duty (recovered archive path `qwen3-tts.cpp\ggml`); the 2026-12-09 operator instruction names the TTS backend as completed work to be proven by test. Same engine law: ggml Vulkan backend, no external model server, quant at load. |
 | License | MIT — `LICENSE` carried verbatim. |
 
