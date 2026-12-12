@@ -50,6 +50,27 @@
 //     separated from its cite by a clause boundary (; , . : | - or em-dash) is not
 //     merged across the boundary. An
 //     anchor applies ONLY where these forms exist; absence of an anchor is never a failure.
+//
+// The binding was broadened once, under measurement (B6d-e, dev-x1-anchor2-1,
+// 2026-12-12): the five-condition rule above binds 0 pairs across the whole
+// tracked tree, because the spec prose does not write "symbol <location-word>
+// cite" — it writes the cite as an APPOSITION to its subject. Two appositional
+// forms were added on top of it, neither a weakening of the five conditions
+// (which stand untouched): F1 binds a backtick symbol followed by nothing but
+// whitespace, an optional open paren, whitespace and an optional backtick,
+// the cite being the parenthetical's first element; F3 binds a symbol, a
+// comma, whitespace and an optional backtick, the cite sitting directly
+// against it. The extraction broadened with them: ::-qualified symbols
+// (`Store::load`) and a trailing `()` (`cards()`). Point cites bind under the
+// appositional forms ONLY — an apposition names its cite's subject outright,
+// so a point cite under one carries a content claim; the location-word form
+// keeps its point-cite exclusion above. One measured over-capture class is
+// refused: a cite heading a line list (`file:NNN, NNN, ...`) is not one-to-one
+// with the symbol before the list. Whole-tree measurement before wiring:
+// F1 binds 22 pairs, F3 binds 9, all 31 satisfied; the prototype's four
+// candidate failures were one refused list-head, two wrong-content cites
+// repaired in the unit before this one, and one historical fork cite reworded
+// in that same unit. Fixture case (3) pins every form; the case count stays 3.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp" // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 
@@ -196,6 +217,7 @@ struct Anchor {
   std::vector<std::string> parts;
   bool backtick = false;
   std::size_t pos = 0;
+  std::size_t end = 0; // where the backticked span ends on the citing line
 };
 
 // B6d content-anchor binding rule (the backtick form) — implemented, measured,
@@ -218,9 +240,11 @@ struct Anchor {
 // multi-clause pairings; zero fabricated failures, and fixture case (3) proves
 // the check fires on a broken cite. The adjacency form ("parse_query at
 // http.cpp:192") remains unwired: deciding "same clause" without a clause parser
-// over-anchors prose. An anchor is satisfied when ANY of the symbol's spellings —
-// the token plus its snake<->camel variants, whitespace-stripped — appears in the
-// range.
+// over-anchors prose. The appositional forms (B6d-e, dev-x1-anchor2-1) were
+// measured and wired later as fixed-character gaps between symbol and cite;
+// this five-condition rule stands above them, untouched. An anchor is satisfied when ANY of the
+// symbol's spellings — the token plus its snake<->camel variants, whitespace-stripped — appears in
+// the range.
 
 // The token plus its snake<->camel spellings, for any-part satisfaction.
 std::vector<std::string> spelling_variants(const std::string& tok) {
@@ -262,11 +286,84 @@ std::vector<Anchor> anchored_symbols(const std::string& line) {
     const std::string tok = (*it)[1].str();
     const bool symbol_shaped = tok.find('_') != std::string::npos ||
                                tok.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos;
-    if (symbol_shaped)
-      out.push_back(
-          Anchor{tok, spelling_variants(tok), true, static_cast<std::size_t>((*it).position())});
+    if (symbol_shaped) {
+      const std::size_t pos = static_cast<std::size_t>((*it).position());
+      out.push_back(Anchor{tok, spelling_variants(tok), true, pos, pos + tok.size() + 2});
+    }
   }
   return out;
+}
+
+// The broadened extraction (B6d-e): a backticked span that is one identifier,
+// optionally ::-qualified (`Store::load`), optionally with a trailing `()`
+// (`cards()`). The trailing parens are stripped from the symbol text; every
+// ::-component contributes its snake<->camel spellings to the parts list, so
+// a qualified symbol is satisfied by any component's spelling. The weakness
+// is on record: a common component can satisfy an qualified anchor, which can
+// only MISS a wrong-content cite, never fabricate one.
+std::vector<Anchor> appositional_symbols(const std::string& line) {
+  std::vector<Anchor> out;
+  static const std::regex bt(
+      R"re(`([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?)`)re");
+  for (auto it = std::sregex_iterator(line.begin(), line.end(), bt); it != std::sregex_iterator();
+       ++it) {
+    std::string tok = (*it)[1].str();
+    if (tok.size() >= 2 && tok.compare(tok.size() - 2, 2, "()") == 0)
+      tok.erase(tok.size() - 2);
+    if (tok.size() < 3)
+      continue;
+    Anchor a;
+    a.symbol = tok;
+    std::size_t from = 0;
+    while (true) {
+      const std::size_t q = tok.find("::", from);
+      const std::string part =
+          q == std::string::npos ? tok.substr(from) : tok.substr(from, q - from);
+      for (const std::string& v : spelling_variants(part))
+        a.parts.push_back(v);
+      if (q == std::string::npos)
+        break;
+      from = q + 2;
+    }
+    a.backtick = true;
+    a.pos = static_cast<std::size_t>((*it).position());
+    a.end = static_cast<std::size_t>((*it).position() + (*it).str().size());
+    out.push_back(std::move(a));
+  }
+  return out;
+}
+
+// The two appositional gaps, fixed character by character — the tightening is
+// in the fixity: F1 allows whitespace, one optional open paren, whitespace,
+// one optional backtick, whitespace, and nothing else; F3 allows a comma,
+// whitespace, one optional backtick, whitespace, and nothing else. Anything
+// else between symbol and cite — a word, a second clause, a second symbol —
+// is not apposition and binds nothing.
+bool apposition_gap_f1(const std::string& s) {
+  std::size_t i = 0;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t'))
+    ++i;
+  if (i < s.size() && s[i] == '(')
+    ++i;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t'))
+    ++i;
+  if (i < s.size() && s[i] == '`')
+    ++i;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t'))
+    ++i;
+  return i == s.size();
+}
+bool apposition_gap_f3(const std::string& s) {
+  if (s.empty() || s[0] != ',')
+    return false;
+  std::size_t i = 1;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t'))
+    ++i;
+  if (i < s.size() && s[i] == '`')
+    ++i;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t'))
+    ++i;
+  return i == s.size();
 }
 
 // The cite shape, built once for the process: Makefile joins the extensionless
@@ -400,6 +497,68 @@ std::vector<std::string> cite_verdicts(const std::string& citing_file, const std
         if (anchor.symbol == std::filesystem::path(cite).filename().string() ||
             anchor.symbol == std::filesystem::path(cite).stem().string())
           continue; // the cited file's own name is a pointer, not a content claim
+        bool satisfied = false;
+        for (const std::string& part : anchor.parts)
+          if (window.find(part) != std::string::npos) {
+            satisfied = true;
+            break;
+          }
+        if (!satisfied)
+          out.push_back(citing_file + ": cite " + cite + ":" + std::to_string(start) + "-" +
+                        std::to_string(stop) +
+                        " is in range but wrong content: the anchored symbol `" + anchor.symbol +
+                        "` does not appear inside the cited window");
+      }
+    }
+    // B6d-e broadened binding — the appositional forms (dev-x1-anchor2-1).
+    // The measurement that drove this: the five-condition rule above binds 0
+    // pairs across the whole tracked tree, because the spec prose does not
+    // write "symbol <location-word> cite" — it writes the cite as an
+    // apposition to its subject. Two forms bind, and both are tighter than
+    // they look: every character between symbol and cite is fixed, so a pair
+    // binds only when the prose itself sets the cite against the symbol.
+    //   F1: symbol, then nothing but whitespace, an optional open paren,
+    //       whitespace and an optional backtick — the cite is the
+    //       parenthetical's first element;
+    //   F3: symbol, then a comma, whitespace and an optional backtick — the
+    //       cite sits directly against the symbol.
+    // Both bind point cites and range cites: an apposition names its cite's
+    // subject outright, so a point cite under one carries the same content
+    // claim a range does. One measured over-capture class is refused: a cite
+    // heading a line list (`file:NNN, NNN, ...`) is not one-to-one with the
+    // symbol before the list — the matrix pin-list row measured exactly that
+    // fabrication. Whole-tree measurement before wiring: F1 binds 22 pairs,
+    // F3 binds 9, all 31 satisfied on the then-current tree; the prototype's
+    // four candidate failures were one refused list-head, two wrong-content
+    // cites repaired in the unit before this one, and one historical fork
+    // cite reworded in that same unit. Fixture case (3) pins every form.
+    std::size_t tail_at = m.position(0) + m.length(0);
+    while (tail_at < line.size() && (line[tail_at] == ' ' || line[tail_at] == '\t'))
+      ++tail_at;
+    bool list_head = false;
+    if (tail_at < line.size() && line[tail_at] == ',') {
+      ++tail_at;
+      while (tail_at < line.size() && (line[tail_at] == ' ' || line[tail_at] == '\t'))
+        ++tail_at;
+      list_head = tail_at < line.size() && line[tail_at] >= '0' && line[tail_at] <= '9';
+    }
+    if (!list_head) {
+      const std::string cite_name = std::filesystem::path(cite).filename().string();
+      const std::string cite_stem = std::filesystem::path(cite).stem().string();
+      for (const Anchor& anchor : appositional_symbols(line)) {
+        if (anchor.end > cite_pos)
+          continue;
+        const std::string between = line.substr(anchor.end, cite_pos - anchor.end);
+        if (!apposition_gap_f1(between) && !apposition_gap_f3(between))
+          continue;
+        if (anchor.symbol == cite_name || anchor.symbol == cite_stem)
+          continue;
+        const std::size_t qsep = anchor.symbol.rfind("::");
+        const std::string last_part =
+            qsep == std::string::npos ? anchor.symbol : anchor.symbol.substr(qsep + 2);
+        if (last_part == cite_stem)
+          continue;
+        const std::string window = stripped_window(target_text, start, stop);
         bool satisfied = false;
         for (const std::string& part : anchor.parts)
           if (window.find(part) != std::string::npos) {
@@ -559,7 +718,10 @@ FLEET_CASE(citelint, every_web_js_file_is_referenced_by_a_page_or_is_whitelisted
 // a pointer not a claim, a single-line cite is a point and never windows a
 // symbol, and a clause boundary between symbol and cite means two claims, not
 // one. Absence of an anchor is never a failure — the same law the header
-// states.
+// states. Subchecks 9-17 pin the appositional forms (B6d-e): the
+// parenthetical pairing, the comma pairing, point-cite apposition, the
+// qualified symbol's parts, the line-list refusal, and prose-between-is-not-
+// apposition.
 FLEET_CASE(citelint, the_content_anchor_reports_an_in_range_cite_whose_window_lacks_its_symbol) {
   const std::string dir = fleet::tmp_dir() + "/fleet_citelint_anchor_fixture";
   std::filesystem::create_directories(dir);
@@ -630,6 +792,64 @@ FLEET_CASE(citelint, the_content_anchor_reports_an_in_range_cite_whose_window_la
   //    not reported.
   FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
                                "the `widget_loop` handler; the door at anchor_target.md:2-3", files)
+                     .size(),
+                 0u);
+  // 9. The appositional form (B6d-e): a backtick symbol immediately followed
+  //    by a parenthesized cite binds without a location word — the measured
+  //    dominant spec shape. Broken: line 3 carries no symbol.
+  {
+    const std::vector<std::string> v =
+        cite_verdicts("anchor_citer.md", "the handler `widget_loop` (anchor_target.md:3)", files);
+    FLEET_CHECK_EQ(v.size(), 1u);
+    FLEET_CHECK(v[0].find("widget_loop") != std::string::npos);
+    FLEET_CHECK(v[0].find("anchor_target.md") != std::string::npos);
+  }
+  // 10. The same form satisfied: line 4 carries the camel spelling.
+  FLEET_CHECK_EQ(
+      cite_verdicts("anchor_citer.md", "the handler `widget_loop` (anchor_target.md:4)", files)
+          .size(),
+      0u);
+  // 11. A point cite binds under the appositional form too: the apposition
+  //     names the line outright, so line 1 must carry the symbol.
+  {
+    const std::vector<std::string> v =
+        cite_verdicts("anchor_citer.md", "the handler `widget_loop` (anchor_target.md:1)", files);
+    FLEET_CHECK_EQ(v.size(), 1u);
+  }
+  // 12. A cite heading a line list is not one-to-one with the symbol before
+  //     the list — the measured over-capture class: no binding, and the
+  //     wrong-looking window is not reported.
+  FLEET_CHECK_EQ(
+      cite_verdicts("anchor_citer.md", "the pins `widget_loop` (anchor_target.md:3, 4)", files)
+          .size(),
+      0u);
+  // 13. The comma-adjacent form: symbol, comma, cite — the window must carry
+  //     the symbol. Line 3 does not.
+  {
+    const std::vector<std::string> v =
+        cite_verdicts("anchor_citer.md", "the law `widget_loop`, anchor_target.md:3", files);
+    FLEET_CHECK_EQ(v.size(), 1u);
+  }
+  // 14. The same form satisfied on the camel line.
+  FLEET_CHECK_EQ(
+      cite_verdicts("anchor_citer.md", "the law `widget_loop`, anchor_target.md:4", files).size(),
+      0u);
+  // 15. A qualified symbol binds through its parts: the camel spelling in the
+  //     window satisfies `Store::widgetLoop`.
+  FLEET_CHECK_EQ(
+      cite_verdicts("anchor_citer.md", "the hand `Store::widgetLoop` (anchor_target.md:4)", files)
+          .size(),
+      0u);
+  // 16. A qualified symbol whose parts appear nowhere is reported.
+  {
+    const std::vector<std::string> v =
+        cite_verdicts("anchor_citer.md", "the hand `Store::gizmo` (anchor_target.md:2)", files);
+    FLEET_CHECK_EQ(v.size(), 1u);
+  }
+  // 17. Prose between symbol and cite is not apposition: no binding across it,
+  //     however wrong the window looks.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the handler `widget_loop` stands by (anchor_target.md:3)", files)
                      .size(),
                  0u);
 }
