@@ -39,6 +39,19 @@ other tracked source carries a machine-specific path (lead ruling 2026-12-12).
   (`C:\Projects\local_mcp\control-mcp`, operator ruling 2026-12-11), and the fleet's MCP
   door is memoryd's. Header links name only pages that exist; a link to a page that never
   shipped is a defect.
+- **Web UI design law (operator ruling 2026-12-12)** — the fleet-cpp web surface keeps the **end-of-era
+  open-local-services page design, layout and style**. The baseline is a measured artifact, not a taste, and it
+  lives **on the fleet NUC**, not on the edit box: `yonneh@10.255.0.9:~/recovered/ols-source/` — re-measured
+  2026-12-12, `style.css` 111,616 B, `MANIFEST.json` 9,214 B, with `app.js`, `chat.js`, `tts.js`, `ocr.js` and
+  `voice.js` among the recovered webui files (the `sessioncat` recovery is described at matrix `:357`). **Web
+  units read that baseline over SSH, read-only** — it is a recovered-operator artifact: read it when a task
+  names it, never write to it, never copy it into the tree, never commit it. **Re-designing the webui is not an
+  available move** — no new layouts, no restyling, no modernising pass, and no question to the operator about
+  how a page should look. Work is additive on that baseline: the index/status page carries the inference and
+  memory **graphs and activity monitors only** — the trackers for inference on the R9, X1, UM780 and MSI, and
+  memoryd's inference on the NUC — with no content, details or controls there; and the header navigation gains
+  entries for the session tooling, the fleet board and the memory controls. A web unit that changes look or
+  layout without an explicit operator request is a defect even when its tests pass.
 - **Project studio** — `web/studio.html` against the `/api/project/*` doors
   (`src/servers/projectsvc.cpp`) and the smart-HTTP git doors `/git/<slug>/*`
   (`src/gitcore/serve.cpp`, `src/gitcore/serve_receive.cpp`): code and docs browsing,
