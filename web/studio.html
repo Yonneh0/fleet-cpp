@@ -34,985 +34,34 @@
   A refusal anywhere is rendered as the door's own quartet (code/message/detail/hint),
   never as a generic error.
 -->
-    <style>
-      :root {
-        --bg: #0a0c0f;
-        --top: #101318;
-        --panel: #14171c;
-        --line: #23272e;
-        --tx: #e8eaed;
-        --tx2: #c8ccd2;
-        --dim: #8b9199;
-        --dim2: #5b626b;
-        --cyan: #2dd4d6;
-        --green: #41d184;
-        --amber: #e8b33c;
-        --red: #e46060;
-        --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--tx);
-        font:
-          14px/1.45 -apple-system,
-          "Segoe UI",
-          Roboto,
-          "Helvetica Neue",
-          Arial,
-          sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      #top {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        height: 46px;
-        padding: 0 16px;
-        background: var(--top);
-        border-bottom: 1px solid var(--line);
-        position: sticky;
-        top: 0;
-        z-index: 10;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-      }
-      .mark {
-        width: 11px;
-        height: 11px;
-        border-radius: 2px;
-        background: var(--cyan);
-      }
-      .ttl {
-        font-size: 15px;
-        font-weight: 700;
-      }
-      .sub {
-        color: var(--dim);
-        font-size: 12px;
-      }
-      .spacer {
-        flex: 1;
-      }
-      #top a {
-        color: var(--dim);
-        text-decoration: none;
-        font-size: 12.5px;
-      }
-      #top a:hover {
-        color: var(--tx);
-      }
-      select,
-      input[type="text"],
-      button {
-        font: inherit;
-        color: var(--tx);
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        padding: 5px 9px;
-      }
-      button {
-        cursor: pointer;
-      }
-      button:hover {
-        border-color: var(--dim2);
-      }
-      button.primary {
-        border-color: var(--cyan);
-        color: var(--cyan);
-      }
-      button:disabled {
-        opacity: 0.45;
-        cursor: default;
-      }
-      main {
-        max-width: 1400px;
-        margin: 0 auto;
-        padding: 18px 16px 60px;
-      }
-      section {
-        margin-bottom: 26px;
-      }
-      h2 {
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--dim);
-        margin: 0 0 10px;
-        font-weight: 600;
-      }
-      h3 {
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        color: var(--dim);
-        margin: 14px 0 7px;
-        font-weight: 600;
-      }
-      .note {
-        color: var(--dim);
-        font-size: 13px;
-      }
-      .note.small {
-        font-size: 12px;
-      }
-      table {
-        border-collapse: collapse;
-        width: 100%;
-        font-size: 13px;
-      }
-      th {
-        text-align: left;
-        color: var(--dim);
-        font-weight: 600;
-        font-size: 11.5px;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        padding: 6px 10px;
-        border-bottom: 1px solid var(--line);
-      }
-      td {
-        padding: 7px 10px;
-        border-bottom: 1px solid #1b1f24;
-        vertical-align: top;
-      }
-      tr.click {
-        cursor: pointer;
-      }
-      tr.click:hover td {
-        background: #14171c;
-      }
-      .mono {
-        font-family: var(--mono);
-        font-size: 12px;
-      }
-      .pill {
-        display: inline-block;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        padding: 1px 8px;
-        font-size: 11px;
-        color: var(--dim);
-        margin-right: 6px;
-      }
-      .pill.dirty {
-        color: var(--amber);
-        border-color: #3a3222;
-      }
-      .pill.bare {
-        color: var(--red);
-        border-color: #3a2626;
-      }
-      .pill.ok {
-        color: var(--green);
-        border-color: #22352a;
-      }
-      .quartet {
-        border: 1px solid #3a2626;
-        border-left: 3px solid var(--red);
-        border-radius: 6px;
-        padding: 10px 12px;
-        margin: 8px 0;
-        background: #16100f;
-      }
-      .quartet .qmsg {
-        color: var(--tx);
-      }
-      .quartet .qhint,
-      .quartet .qcode {
-        color: var(--dim);
-        font-size: 12px;
-        margin-top: 4px;
-      }
-      .quartet .qcode {
-        font-family: var(--mono);
-      }
-
-      /* --- the sheet (§5.2) --- */
-      #sheet-back {
-        position: fixed;
-        inset: 0;
-        background: rgba(0, 0, 0, 0.55);
-        z-index: 40;
-        display: none;
-      }
-      #sheet {
-        position: fixed;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: 400px;
-        max-width: 92vw;
-        background: var(--panel);
-        border-left: 1px solid var(--line);
-        z-index: 41;
-        display: none;
-        flex-direction: column;
-        padding: 18px;
-        overflow-y: auto;
-      }
-      body.sheet-open #sheet-back,
-      body.sheet-open #sheet {
-        display: flex;
-      }
-      #sheet h2 {
-        margin-bottom: 14px;
-      }
-      #sheet label {
-        display: block;
-        font-size: 12px;
-        color: var(--dim);
-        margin: 12px 0 4px;
-      }
-      #sheet input[type="text"],
-      #sheet select {
-        width: 100%;
-      }
-      #sheet .row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-top: 12px;
-      }
-      #sheet .row input[type="checkbox"] {
-        margin: 0;
-      }
-      #sheet .acts {
-        margin-top: 18px;
-        display: flex;
-        gap: 8px;
-      }
-      .slugprev {
-        font-family: var(--mono);
-        font-size: 12px;
-        color: var(--cyan);
-        margin-top: 4px;
-      }
-      .hintline {
-        font-size: 12px;
-        color: var(--dim);
-        margin-top: 4px;
-      }
-      #sheet .gapnote {
-        border: 1px dashed var(--line);
-        border-radius: 6px;
-        padding: 8px 10px;
-        margin-top: 14px;
-        font-size: 12px;
-        color: var(--dim);
-      }
-      #sheet-out {
-        margin-top: 14px;
-      }
-
-      /* --- the builds tab (§5.6) --- */
-      .bldlog {
-        font-family: var(--mono);
-        font-size: 12px;
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 10px;
-        margin: 6px 0 0;
-        max-height: 320px;
-        overflow: auto;
-        white-space: pre-wrap;
-        word-break: break-word;
-      }
-      #viewbuilds .issrow button {
-        margin-left: 6px;
-      }
-      #bldformhost input,
-      #bldformhost select {
-        box-sizing: border-box;
-      }
-
-      /* --- the code tab (§5.3): files | viewer | facts --- */
-      #codewrap {
-        display: none;
-      }
-      #codegrid {
-        display: grid;
-        grid-template-columns: 250px minmax(0, 1fr) 300px;
-        gap: 10px;
-        align-items: start;
-      }
-      @media (max-width: 1000px) {
-        #codegrid {
-          grid-template-columns: 210px minmax(0, 1fr);
-        }
-        #factscol {
-          grid-column: 1 / -1;
-        }
-      }
-      @media (max-width: 680px) {
-        #codegrid {
-          grid-template-columns: minmax(0, 1fr);
-        }
-      }
-      .col {
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 10px;
-        min-width: 0;
-      }
-      .colhead {
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        color: var(--dim);
-        font-weight: 600;
-        margin-bottom: 8px;
-      }
-
-      /* files column */
-      #filesearch {
-        width: 100%;
-        margin-bottom: 8px;
-      }
-      .tree ul {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-      }
-      .tree li {
-        margin: 0;
-      }
-      .trow {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 3px 6px;
-        border-radius: 5px;
-        cursor: pointer;
-        font-size: 13px;
-        white-space: nowrap;
-        overflow: hidden;
-      }
-      .trow:hover {
-        background: #1a1e24;
-      }
-      .trow.sel {
-        background: #14262a;
-        outline: 1px solid #1f4a4d;
-      }
-      .trow .tw {
-        width: 12px;
-        color: var(--dim);
-        font-family: var(--mono);
-        flex: none;
-      }
-      .trow .tn {
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .trow .tsz {
-        margin-left: auto;
-        color: var(--dim2);
-        font-size: 11px;
-        font-family: var(--mono);
-        flex: none;
-      }
-      .trow .tage {
-        margin-left: 8px;
-        color: var(--dim);
-        font-size: 11px;
-        font-family: var(--mono);
-        flex: none;
-      }
-      .trow .tcs {
-        margin-left: 8px;
-        color: var(--dim);
-        font-size: 11px;
-        max-width: 40%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        flex: none;
-      }
-      .trow .tdot {
-        margin-left: 8px;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: #d29922;
-        flex: none;
-      }
-      .trow.dir .tn {
-        color: var(--tx);
-      }
-      .trow.blob .tn {
-        color: var(--tx2);
-      }
-      .trow.dim .tn {
-        color: var(--dim2);
-      }
-      .tkids {
-        padding-left: 14px;
-      }
-      #treefoot {
-        margin-top: 10px;
-      }
-
-      /* viewer column */
-      #vhead {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-bottom: 8px;
-      }
-      #vpath {
-        font-family: var(--mono);
-        font-size: 13px;
-        color: var(--tx);
-        word-break: break-all;
-      }
-      #vactions {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-        margin-left: auto;
-      }
-      #vactions button {
-        font-size: 12px;
-        padding: 3px 8px;
-      }
-      #vbody {
-        position: relative;
-      }
-      #vcode-wrap {
-        display: flex;
-        font-family: var(--mono);
-        font-size: 12.5px;
-        line-height: 1.55;
-        overflow: auto;
-        max-height: 62vh;
-        background: #0d1013;
-        border: 1px solid #1b1f24;
-        border-radius: 6px;
-      }
-      #vgutter {
-        flex: none;
-        text-align: right;
-        color: var(--dim2);
-        padding: 8px 8px 8px 10px;
-        user-select: none;
-        border-right: 1px solid #1b1f24;
-        background: #0d1013;
-        position: sticky;
-        left: 0;
-      }
-      #vgutter div {
-        cursor: pointer;
-      }
-      #vgutter div:hover {
-        color: var(--cyan);
-      }
-      #vcode {
-        margin: 0;
-        padding: 8px 12px;
-        white-space: pre;
-        flex: 1;
-      }
-      #vcode .ln-hit {
-        background: rgba(232, 179, 60, 0.12);
-      }
-      .vmsg {
-        padding: 10px 2px;
-      }
-      .blamewrap {
-        margin-top: 10px;
-      }
-      .blamerow {
-        display: flex;
-        gap: 10px;
-        padding: 2px 0;
-        font-size: 0.9em;
-      }
-      .blameline {
-        min-width: 3.5em;
-        text-align: right;
-        opacity: 0.75;
-      }
-      .blamesubj {
-        flex: 1;
-      }
-      .blamewhen {
-        opacity: 0.75;
-      }
-      #vfind {
-        display: none;
-        gap: 6px;
-        margin-bottom: 8px;
-      }
-      #vfind.on {
-        display: flex;
-      }
-      #vfind input {
-        flex: 1;
-      }
-
-      /* facts column */
-      .fsec {
-        margin-bottom: 16px;
-      }
-      .frow {
-        display: flex;
-        align-items: baseline;
-        gap: 8px;
-        padding: 3px 0;
-        font-size: 13px;
-      }
-      .frow .fk {
-        color: var(--dim);
-        flex: none;
-        min-width: 74px;
-        font-size: 12px;
-      }
-      .frow .fv {
-        min-width: 0;
-        word-break: break-word;
-      }
-      .nothing {
-        color: var(--dim2);
-        font-style: italic;
-      }
-      .planrow {
-        display: flex;
-        align-items: flex-start;
-        gap: 7px;
-        padding: 3px 0;
-      }
-      .planrow input[type="checkbox"] {
-        margin-top: 3px;
-      }
-      .planrow .pt {
-        flex: 1;
-        min-width: 0;
-        word-break: break-word;
-      }
-      .planrow.done .pt {
-        color: var(--dim2);
-        text-decoration: line-through;
-      }
-      .planrow button {
-        padding: 0 6px;
-        font-size: 12px;
-        line-height: 1.4;
-      }
-      .planadd {
-        display: flex;
-        gap: 6px;
-        margin-top: 7px;
-      }
-      .planadd input {
-        flex: 1;
-        min-width: 0;
-      }
-      .symrow {
-        display: flex;
-        gap: 7px;
-        padding: 2px 0;
-        font-size: 12.5px;
-        cursor: pointer;
-        border-radius: 4px;
-      }
-      .symrow:hover {
-        background: #1a1e24;
-      }
-      .symrow .sk {
-        color: var(--dim2);
-        font-family: var(--mono);
-        font-size: 11px;
-        flex: none;
-        min-width: 64px;
-      }
-      .symrow .sn {
-        font-family: var(--mono);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .symrow .sl {
-        margin-left: auto;
-        color: var(--dim2);
-        font-family: var(--mono);
-        font-size: 11px;
-      }
-
-      /* toast */
-      #toast {
-        position: fixed;
-        left: 50%;
-        bottom: 26px;
-        transform: translateX(-50%);
-        background: #14262a;
-        border: 1px solid #1f4a4d;
-        color: var(--tx);
-        padding: 7px 14px;
-        border-radius: 8px;
-        font-size: 13px;
-        z-index: 60;
-        display: none;
-        max-width: 80vw;
-      }
-
-      details > summary {
-        cursor: pointer;
-        color: var(--dim);
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-      }
-      footer {
-        color: var(--dim2);
-        font-size: 12px;
-        margin-top: 30px;
-        line-height: 1.6;
-      }
-
-      /* --- phase E: tab strip + issues tab (namespaced ps-/iss-, spec §5.1/§5.4) --- */
-      .ps-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin: 0 0 16px;
-      }
-      .ps-tab {
-        font-size: 12.5px;
-        padding: 5px 13px;
-      }
-      .ps-tab[aria-pressed="true"] {
-        border-color: var(--cyan);
-        color: var(--cyan);
-      }
-      .ps-tab:disabled {
-        opacity: 0.45;
-      }
-      .iss-bar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 12px;
-      }
-      #issstate {
-        display: flex;
-        gap: 6px;
-      }
-      .iss-bar input[type="text"] {
-        min-width: 220px;
-        flex: 1;
-      }
-      .iss-count {
-        color: var(--dim);
-        font-size: 12px;
-        margin-left: auto;
-      }
-      .issword {
-        color: var(--dim);
-        font-size: 12px;
-        margin: 4px 0 10px;
-      }
-      .issrow {
-        display: flex;
-        align-items: baseline;
-        gap: 10px;
-        padding: 8px 10px;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        margin-bottom: 6px;
-        cursor: pointer;
-        background: var(--panel);
-      }
-      .issrow:hover {
-        border-color: var(--dim2);
-      }
-      .issrow.sel {
-        border-color: var(--cyan);
-      }
-      .issrow .iid {
-        font-family: var(--mono);
-        font-size: 11px;
-        color: var(--dim2);
-        flex: none;
-      }
-      .issrow .itt {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .issrow.closed .itt {
-        color: var(--dim);
-        text-decoration: line-through;
-      }
-      .issdot {
-        flex: none;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--green);
-      }
-      .issdot.shut {
-        background: var(--dim2);
-      }
-      .issev {
-        font-size: 10.5px;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--dim);
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        padding: 1px 7px;
-        flex: none;
-      }
-      .issev.blocker {
-        color: var(--red);
-        border-color: #3a2626;
-      }
-      .issev.bug {
-        color: var(--amber);
-        border-color: #3a3222;
-      }
-      .issfiletags {
-        font-family: var(--mono);
-        font-size: 11px;
-        color: var(--dim);
-        flex: none;
-        max-width: 40%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .tagrow {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-family: var(--mono);
-        font-size: 11px;
-        color: var(--dim);
-      }
-      .tagrow button {
-        font-size: 10px;
-        padding: 0 6px;
-      }
-      .tagform {
-        display: flex;
-        gap: 4px;
-        margin-top: 4px;
-      }
-      .tagform input {
-        width: 84px;
-        font-size: 11px;
-        font-family: var(--mono);
-      }
-      .tagform button {
-        font-size: 10px;
-        padding: 0 8px;
-      }
-      .issdetail {
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: var(--panel);
-        padding: 14px 16px;
-        margin: 10px 0 16px;
-      }
-      .issdetail h3 {
-        margin-top: 0;
-      }
-      .issmeta {
-        font-family: var(--mono);
-        font-size: 11px;
-        color: var(--dim);
-        margin-bottom: 10px;
-      }
-      .issbody {
-        white-space: pre-wrap;
-        font-size: 13px;
-        color: var(--tx2);
-        margin: 8px 0;
-      }
-      .isslabel {
-        display: inline-block;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        padding: 1px 9px;
-        font-size: 11px;
-        color: var(--dim);
-        margin: 0 5px 5px 0;
-      }
-      .issfiletag {
-        font-family: var(--mono);
-        font-size: 12px;
-        color: var(--tx2);
-        background: #101318;
-        border: 1px solid var(--line);
-        border-radius: 4px;
-        padding: 2px 8px;
-        margin: 0 6px 6px 0;
-        display: inline-block;
-      }
-      .isscomment {
-        border-left: 2px solid var(--line);
-        padding: 4px 0 4px 10px;
-        margin: 8px 0;
-      }
-      .isscomment .who {
-        font-family: var(--mono);
-        font-size: 11px;
-        color: var(--dim);
-      }
-      .isscomment .cbody {
-        white-space: pre-wrap;
-        font-size: 13px;
-        color: var(--tx2);
-      }
-      .isslink {
-        font-family: var(--mono);
-        font-size: 12px;
-        color: var(--cyan);
-        margin-right: 8px;
-      }
-      .issform {
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: var(--panel);
-        padding: 12px 14px;
-        margin: 10px 0;
-      }
-      .issform label {
-        display: block;
-        font-size: 12px;
-        color: var(--dim);
-        margin: 10px 0 4px;
-      }
-      .issform input[type="text"],
-      .issform input[type="number"],
-      .issform select,
-      .issform textarea {
-        width: 100%;
-        font: inherit;
-        color: var(--tx);
-        background: var(--bg);
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        padding: 6px 9px;
-      }
-      .issform textarea {
-        min-height: 90px;
-        resize: vertical;
-      }
-      .issform .row2 {
-        display: flex;
-        gap: 8px;
-      }
-      .issform .row2 > * {
-        flex: 1;
-        min-width: 0;
-      }
-      .issacts {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-top: 12px;
-      }
-      .issacts button.danger {
-        border-color: #3a2626;
-        color: var(--red);
-      }
-      .issout:empty {
-        display: none;
-      }
-      .issout {
-        margin-top: 8px;
-      }
-      .issok {
-        color: var(--green);
-        font-size: 12.5px;
-        margin-top: 6px;
-      }
-      .issfilehint {
-        font-size: 11px;
-        color: var(--dim2);
-        margin: 2px 0 8px;
-      }
-      .issfilerow {
-        display: flex;
-        gap: 6px;
-        margin-bottom: 6px;
-      }
-      .issfilerow input[type="text"] {
-        flex: 1;
-        min-width: 0;
-        width: auto;
-      }
-      .issfilerow .issline {
-        flex: 0 0 58px;
-      }
-      .issfilerow .isscommit {
-        flex: 0 0 110px;
-      }
-      .issfilerow button {
-        flex: none;
-      }
-      .issfilerow {
-        position: relative;
-      }
-      .ta-drop {
-        position: absolute;
-        top: 100%;
-        left: 0;
-        right: 0;
-        z-index: 30;
-        background: #12161b;
-        border: 1px solid #333b44;
-        max-height: 220px;
-        overflow: auto;
-      }
-      .ta-item {
-        padding: 4px 8px;
-        cursor: pointer;
-      }
-      .ta-item:hover {
-        background: #1c232b;
-      }
-    </style>
+    <link rel="stylesheet" href="style.css" />
   </head>
-  <body class="studio">
-    <div id="top">
-      <div class="brand">
-        <div class="mark"></div>
-        <div class="ttl">Studio</div>
-        <div class="sub">projects</div>
-      </div>
-      <select id="psel" title="project" style="min-width: 180px">
-        <option value="">— no project —</option>
-      </select>
-      <button id="pnew" class="primary" title="new project">[+] new</button>
-      <button id="padopt" title="register a directory that already stands">
-        adopt…
-      </button>
-      <div class="spacer"></div>
-      <a href="index.html">board</a>
-      <span
-        title="The session forensics page belongs to the sessionweb tool, not to this host: run sessionweb with a corpus root, then open http://127.0.0.1:9333/sessions.html on the fleet box's loopback."
-        >sessions · sessionweb tool · 127.0.0.1:9333</span
-      >
-    </div>
-
-    <main>
-      <nav id="pstabs" class="ps-tabs" aria-label="studio views">
+  <body>
+    <main class="monitor">
+      <section class="panel" id="top">
+        <div class="panel-title">studio</div>
+        <div class="meta">projects</div>
+        <div class="pill-row">
+          <select id="psel" title="project">
+            <option value="">— no project —</option>
+          </select>
+          <button id="pnew" class="primary" title="new project">[+] new</button>
+          <button
+            id="padopt"
+            title="register a directory that already stands"
+          >
+            adopt…
+          </button>
+        </div>
+        <div class="pill-row">
+          <a href="index.html">board</a>
+          <span
+            title="The session forensics page belongs to the sessionweb tool, not to this host: run sessionweb with a corpus root, then open http://127.0.0.1:9333/sessions.html on the fleet box's loopback."
+            >sessions · sessionweb tool · 127.0.0.1:9333</span
+          >
+        </div>
+      </section>
+      <nav id="pstabs" class="pill-row" aria-label="studio views">
         <button
           type="button"
           class="ps-tab"
@@ -1069,15 +118,15 @@
         </button>
       </nav>
 
-      <section id="statsline" class="note small"></section>
+      <section id="statsline" class="meta"></section>
 
       <div id="viewcode">
-        <section id="codewrap">
+        <section id="codewrap" hidden>
           <div id="codegrid">
-            <div class="col" id="filescolumn">
-              <div class="colhead">Files</div>
+            <section class="panel" id="filescolumn">
+              <div class="panel-title">files</div>
               <div class="branchrow">
-                <select id="branchsel" title="branch" style="min-width: 140px" hidden></select>
+                <select id="branchsel" title="branch" hidden></select>
                 <span id="branchwords" class="note small"></span>
               </div>
               <div id="projfacts" class="note small"></div>
@@ -1089,14 +138,14 @@
               />
               <div class="tree" id="tree"></div>
               <div id="treefoot" class="note small"></div>
-            </div>
-            <div class="col" id="viewercolumn">
-              <div class="colhead">Viewer</div>
+            </section>
+            <section class="panel" id="viewercolumn">
+              <div class="panel-title">viewer</div>
               <div id="vhead">
                 <span id="vpath" class="note">no file open</span>
                 <div id="vactions"></div>
               </div>
-              <div id="vfind">
+              <div id="vfind" hidden>
                 <input
                   type="text"
                   id="vfindbox"
@@ -1111,9 +160,9 @@
                   file-outline doors.
                 </div>
               </div>
-            </div>
-            <div class="col" id="factscol">
-              <div class="colhead">Facts</div>
+            </section>
+            <section class="panel" id="factscol">
+              <div class="panel-title">facts</div>
               <div class="fsec" id="factsmeta">
                 <h3>Planned (meta door)</h3>
                 <div id="metalist" class="note">reading the meta door…</div>
@@ -1134,28 +183,29 @@
                   pick a project — the chip follows it.
                 </div>
               </div>
-            </div>
+            </section>
           </div>
         </section>
 
         <section>
           <details id="logsec">
             <summary>Repository log (log door, 20 newest)</summary>
-            <div id="repolog" style="margin-top: 10px"></div>
+            <div id="repolog"></div>
           </details>
         </section>
 
         <section>
           <details id="imgsec">
             <summary>Image models (image doors)</summary>
-            <div id="models" style="margin-top: 10px"></div>
+            <div id="models"></div>
           </details>
         </section>
       </div>
       <!-- /viewcode -->
 
       <div id="viewissues" hidden>
-        <div class="iss-bar">
+        <section class="panel">
+        <div class="pill-row">
           <div id="issstate" role="group" aria-label="state filter">
             <button
               type="button"
@@ -1199,10 +249,12 @@
         <div id="isslist" aria-live="polite"></div>
         <div id="issdetail"></div>
         <div id="issformhost"></div>
+        </section>
       </div>
 
       <div id="viewpulls" hidden>
-        <div class="iss-bar">
+        <section class="panel">
+        <div class="pill-row">
           <div id="pullstate" role="group" aria-label="state filter">
             <button
               type="button"
@@ -1245,10 +297,12 @@
         <div id="pulllist" aria-live="polite"></div>
         <div id="pulldetail"></div>
         <div id="pullformhost"></div>
+        </section>
       </div>
 
       <div id="viewbuilds" hidden>
-        <div class="iss-bar">
+        <section class="panel">
+        <div class="pill-row">
           <button type="button" id="bldrefresh">refresh</button>
           <button type="button" id="bldnew" class="primary">
             new definition
@@ -1259,7 +313,7 @@
         <div id="bldwords" class="issword"></div>
         <div class="colhead">definitions</div>
         <div id="blddefs" aria-live="polite"></div>
-        <div class="colhead" style="margin-top: 14px">
+        <div class="colhead">
           runs — newest first
         </div>
         <div id="bldruns" aria-live="polite"></div>
@@ -1270,10 +324,12 @@
           <pre id="bldlog" class="bldlog"></pre>
         </div>
         <div id="bldformhost"></div>
+        </section>
       </div>
 
       <div id="viewremotes" hidden>
-        <div class="iss-bar">
+        <section class="panel">
+        <div class="pill-row">
           <button type="button" id="remrefresh">refresh</button>
           <span id="remcount" class="iss-count"></span>
         </div>
@@ -1323,10 +379,12 @@
             <button type="submit">rename remote</button>
           </div>
         </form>
+        </section>
       </div>
 
       <div id="viewsettings" hidden>
-        <div class="iss-bar">
+        <section class="panel">
+        <div class="pill-row">
           <button type="button" id="setrefresh">refresh</button>
         </div>
         <div id="setwords" class="issword"></div>
@@ -1379,6 +437,7 @@
           now], and bundle export/import — each waits on the door that writes
           it, named here so the tab does not pretend the fields do not exist.
         </div>
+        </section>
       </div>
 
       <footer>
@@ -1390,7 +449,13 @@
     </main>
 
     <div id="sheet-back"></div>
-    <div id="sheet" role="dialog" aria-modal="true" aria-label="new project">
+    <div
+      id="sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-label="new project"
+      hidden
+    >
       <h2>New project</h2>
       <div id="sheet-body">
         <label for="f-name">Name</label>
@@ -1401,7 +466,6 @@
         <div class="row">
           <input type="checkbox" id="f-readme" checked /><label
             for="f-readme"
-            style="margin: 0"
             >initial commit carries a README</label
           >
         </div>
@@ -2127,7 +1191,7 @@
           body.appendChild(
             el("div", "note vmsg", msg || "Open a file from the Files column."),
           );
-          $("vfind").classList.remove("on");
+          $("vfind").hidden = true;
         }
 
         function openFile(rel) {
@@ -2190,8 +1254,9 @@
           btn(
             "find",
             function () {
-              $("vfind").classList.toggle("on");
-              $("vfindbox").focus();
+              var vf = $("vfind");
+              vf.hidden = !vf.hidden;
+              if (!vf.hidden) $("vfindbox").focus();
             },
             "filter lines in this file",
           );
@@ -2379,7 +1444,7 @@
           var d = gut.children[n - 1];
           if (!d) return;
           d.scrollIntoView({ block: "center" });
-          d.style.color = "var(--amber)";
+          d.style.color = "var(--warn)";
           setTimeout(function () {
             d.style.color = "";
           }, 1600);
@@ -2398,12 +1463,12 @@
           var lines = text.split("\n");
           for (var i = 0; i < gut.children.length; i++) {
             var hit = v && lines[i] && lines[i].toLowerCase().indexOf(v) !== -1;
-            gut.children[i].style.color = hit ? "var(--amber)" : "";
+            gut.children[i].style.color = hit ? "var(--warn)" : "";
           }
         });
         $("vfindclear").addEventListener("click", function () {
           $("vfindbox").value = "";
-          $("vfind").classList.remove("on");
+          $("vfind").hidden = true;
           var gut = $("vgutter");
           if (gut)
             for (var i = 0; i < gut.children.length; i++)
@@ -2753,7 +1818,7 @@
         });
 
         function openSheet(mode) {
-          document.body.classList.add("sheet-open");
+          $("sheet").hidden = false;
           var create = mode !== "adopt";
           $("sheet-body").hidden = !create;
           $("sheet-adoptbody").hidden = create;
@@ -2772,7 +1837,7 @@
             }, 30);
         }
         function closeSheet() {
-          document.body.classList.remove("sheet-open");
+          $("sheet").hidden = true;
         }
         $("pnew").addEventListener("click", function () {
           openSheet("create");
@@ -2803,7 +1868,7 @@
         document.addEventListener("keydown", function (e) {
           if (
             e.key === "Escape" &&
-            document.body.classList.contains("sheet-open")
+            !$("sheet").hidden
           )
             closeSheet();
         });

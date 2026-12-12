@@ -70,11 +70,13 @@
 //       inner) and six style= attributes, and no stylesheet link.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
-//   (3) inline `style=` — DIRTY (studio.html x6; sessions.html carried x3 at
-//       the B7e measurement and was taken to zero by the addendum 15 unit,
-//       measured 2026-12-12). Pinning it red-first tree-wide is forbidden
-//       while the count is non-zero, and moving the sites into classes is a
-//       UI refactor, not a trivial fix. Deferred with the count.
+//   (3) inline `style=` — was DIRTY at the B7e measurement with 9 sites
+//       (sessions.html x3, studio.html x6). Both pages now measure zero,
+//       each taken to zero by its own stylesheet unit: sessions.html by
+//       addendum 15, studio.html by addendum 16, both measured 2026-12-12
+//       with the same per-file attribute count the B7e census used. The two
+//       page pins carry the count; a tree-wide pin remains deferred —
+//       folding the page pins into one tree-wide case is deferred work.
 //   (4) "every class used is defined in the css" — the static census is unreliable
 //       on this tree (page-specific classes, script-built markup), so a green pin
 //       cannot be asserted honestly yet. Deferred; needs a per-page harness.
