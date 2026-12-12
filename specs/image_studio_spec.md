@@ -80,13 +80,29 @@ Every door below is behind the credential and the rate gate like everything else
 | `/files/weights/<name>` | GET | A weights file, by name. |
 
 **Load-door status (measured 2026-12-11, B15):** the `/api/models/<id>/load` row above is
-the design of record, not a shipped door: the door table (`imagesvc.cpp:815-847`) carries no
+the design of record, not a shipped door: the door table (`imagesvc.cpp:852-884`) carries no
 such route, and the load door the service actually stands is `POST /api/image/model/load`
-(`imagesvc.cpp:818`, handler `imagesvc.cpp:2260-2269`), which names the card's `id`
+(`imagesvc.cpp:855`, handler `imagesvc.cpp:2358-2367`), which names the card's `id`
 (optionally `quant`) and answers `{"ok":true}` or its own refusal words - it is not a job
 door, and answers no 202 and no job id. The page's load hands asked the design row until
 B15 retargeted them to the real door (`web/app.js`, `web/monitor.js`); the download door
 remains the shipped gap stated in §2, and §4.4 below describes its design.
+
+**`/files` rows status (measured 2026-12-12, dev-x1-wire-1):** the three `/files/...`
+rows above are the design of record, not shipped doors: the door table
+(`imagesvc.cpp:852-884`) carries no `/files/` route, and no other host in the tree mounts
+them — fleet-control mounts `/api/*`, `/git/*`, `/voice/*` and the static `web/` tree, and
+the static fallback refuses `..` steps. Outputs are served under the gated
+`GET /api/image/file?kind=outputs&name=<file>` (door row `imagesvc.cpp:866`, handler
+`imagesvc.cpp:2224`, law `Store::resolve_file`, `imagesvc.cpp:2065`) — but an `<img>` or
+`<a download>` cannot carry the Bearer token that door requires, and no
+cookie-credential mechanism exists anywhere in the tree (`needs_token`,
+`src/core/auth.cpp:201-211`, gates on the header token alone). Landing a `/files/` door
+is therefore a decision, not a fix: ungated it breaks the content-door-carries-token
+law; gated it needs a credential-carry mechanism the tree does not have. And until the
+engine lands, no gallery picture can exist at all (`iea_generate` refuses), so nothing
+the decision would serve can render. The decision stands open, with its options recorded
+in the gap matrix.
 
 ---
 
@@ -675,7 +691,7 @@ one and `created` from the write time when it stated one (`imagesvc.cpp:1104-110
 and `unreadable` standing in where a fact was refused (`imagesvc.cpp:1108-1109`). No
 row carries a `url`: the address a picture is fetched from is built page-side (§ 14,
 `web/app.js:3268-3270`), and no `/files/` door stands in this tree — the door table
-(`imagesvc.cpp:815-847`) carries none.
+(`imagesvc.cpp:852-884`) carries none.
 
 - `GET /api/gallery?limit=&offset=` — the page's door (`imagesvc.cpp:2214-2224`):
   `limit` is the count, `offset` the skip; the answer is `Store::gallery_doc`
@@ -891,10 +907,18 @@ does, hand by hand, each with its witness:
   `web/app.js:2976-3060`), the window named `?limit=&offset=` (`web/app.js:3064-3067`).
   The picture address the page builds is `/files/outputs/<file>`
   (`web/app.js:3268-3270`, `web/app.js:3275-3279`) — a road this server does not
-  stand: no `/files/` entry exists in the door table (`imagesvc.cpp:815-847`,
-  measured), and no gallery record carries a `url` (§ 12) — so on this tree a gallery
-  picture's address resolves to nothing; the poster/preview branch keys on
-  `kind`/`preview`/`poster` fields no record carries (`web/app.js:3286-3293`).
+  stand: no `/files/` entry exists in the door table (`imagesvc.cpp:852-884`,
+  measured 2026-12-12), and no gallery record carries a `url` (§ 12); the
+  poster/preview branch keys on `kind`/`preview`/`poster` fields no record carries
+  (`web/app.js:3286-3293`). What the server does stand is the gated file door
+  `GET /api/image/file?kind=outputs&name=<file>` (door row `imagesvc.cpp:866`,
+  handler `imagesvc.cpp:2224`, law `Store::resolve_file`, `imagesvc.cpp:2065`) —
+  but an `<img>` or `<a download>` cannot carry the Bearer token that door
+  requires, and no cookie-credential mechanism exists anywhere in the tree, so the
+  page cannot use that door from a picture tag either. Landing a `/files/` door is
+  a decision, not a fix, and the decision stands open (preamble status note; its
+  options recorded in the gap matrix); until the engine lands, no gallery picture
+  can exist at all, so nothing the decision would serve can render.
 - **Batches in runs of its own fill.** The page caps one ask at 16 pictures
   (`web/app.js:1511`, `web/app.js:1223-1227`) and fills a run with 4 — one per clip
   (`web/app.js:1212-1218`). Those caps bind the page only: the generate door reads no
