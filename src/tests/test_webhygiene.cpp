@@ -892,7 +892,9 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
   // and whether the board should refuse it outright is the operator's
   // decision, not ours. (F2 retired the two link entries — the anchors at
   // sessions.html:446-447 became a non-link element — leaving this one.)
-  constexpr std::size_t kPageLinkExceptionCount = 1;
+  // The second entry is the link the gated page gains with its auth.js tag:
+  // the same mismatch at link granularity, retiring with the same decision.
+  constexpr std::size_t kPageLinkExceptionCount = 2;
   static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
       {"served-page", "web/sessions.html", 0, "", "fleet-control",
        "the board host serves sessions.html but registers none of its five /api/sessions "
@@ -902,6 +904,14 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "operator's decision, not ours",
        "retires when the operator's decision lands: the board refuses the page it cannot "
        "serve, or the board carries the five doors (matrix §D)"},
+      {"link", "web/sessions.html", 621, "/auth.js", "fleet-control",
+       "the board serves the gated page but registers none of its five /api/sessions "
+       "doors — the same mismatch the served-page entry above records, at link "
+       "granularity. The link's target is answerable on the tool host, whose allowlist "
+       "now carries /auth.js; on the board the page's own door references fail the "
+       "per-host check by construction",
+       "retires with the served-page entry: the board refuses the page it cannot serve, "
+       "or the board carries the five doors (operator's decision, matrix §D)"},
   };
   for (const auto& e : kPageLinkExceptions) {
     FLEET_CHECK(e.kind != nullptr && e.from != nullptr && e.to != nullptr && e.host != nullptr &&
@@ -1026,14 +1036,19 @@ FLEET_CASE(webhygiene, key_shim_names_none_of_the_three_dead_credential_shapes) 
 }
 
 FLEET_CASE(webhygiene, the_studio_pages_gate_their_main_scripts_behind_fleet_auth) {
-  // R-2's contract on the two studio pages (lead ruling 2026-12-11, unit ordered
+  // R-2's contract on the gated pages (lead ruling 2026-12-11, unit ordered
   // 2026-12-12): a locked page issues ZERO API calls (auth.js:4-5), so
   // imagegen.html and voice.html declare their probe before auth.js loads and
   // inject their main script only inside fleetAuth.ready() — the board's own
   // pattern (web/index.html:145-183). Before the fix both pages carried static
   // <script src="app.js"> / <script src="voice.js"></script> tags and no probe,
   // and the injected main polled every ~2 s with no backoff while locked.
-  const char* pages[][2] = {{"web/imagegen.html", "app.js"}, {"web/voice.html", "voice.js"}};
+  // sessions.html joined the same contract 2026-12-12: its main script is the
+  // page's own inline block, so there is no external tag to ban (the empty
+  // name skips that check) and the four gate properties bind it whole.
+  const char* pages[][2] = {{"web/imagegen.html", "app.js"},
+                            {"web/voice.html", "voice.js"},
+                            {"web/sessions.html", ""}};
   std::vector<std::string> bad;
   for (const auto& page : pages) {
     const std::string text = read_all(page[0]);
@@ -1041,9 +1056,12 @@ FLEET_CASE(webhygiene, the_studio_pages_gate_their_main_scripts_behind_fleet_aut
       bad.push_back(std::string(page[0]) + ": unreadable or empty from the repo root");
       continue;
     }
-    const std::string static_main = "<script src=\"" + std::string(page[1]) + "\"></script>";
-    if (text.find(static_main) != std::string::npos)
-      bad.push_back(std::string(page[0]) + ": still carries the static " + page[1] + " tag");
+    if (page[1][0] != '\0') {
+      const std::string static_main =
+          "<script src=\"" + std::string(page[1]) + "\"></script>";
+      if (text.find(static_main) != std::string::npos)
+        bad.push_back(std::string(page[0]) + ": still carries the static " + page[1] + " tag");
+    }
     const auto probe = text.find("window.FLEET_AUTH_PROBE");
     const auto auth = text.find("src=\"auth.js\"");
     if (probe == std::string::npos)

@@ -613,6 +613,13 @@
     <div id="log"></div>
 
     <script>
+      // The page declares its probe before auth.js loads (auth.js:2-3). The
+      // probe answers one law — credential held and valid — and
+      // /api/sessions is the page's own first door: same /api/ token gate.
+      window.FLEET_AUTH_PROBE = "/api/sessions";
+    </script>
+    <script src="auth.js"></script>
+    <script>
       "use strict";
       const $ = (s) => document.querySelector(s);
       const esc = (s) =>
@@ -650,7 +657,12 @@
       }
 
       async function api(path, opts) {
-        const res = await fetch(path, opts);
+        // The board's door wants the held credential on every ask; token() is
+        // the page's only read path (auth.js:8-10).
+        const held = window.fleetAuth ? fleetAuth.token() : null;
+        const headers = Object.assign({}, opts && opts.headers);
+        if (held) headers.Authorization = "Bearer " + held;
+        const res = await fetch(path, Object.assign({}, opts, { headers }));
         const text = await res.text();
         let body = null;
         try {
@@ -1152,9 +1164,13 @@
         // that case is the REPORT, not an error, so parse it regardless of the HTTP status.
         let rep;
         try {
+          const held = window.fleetAuth ? fleetAuth.token() : null;
           const res = await fetch("/api/sessions/stitch", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: Object.assign(
+              { "Content-Type": "application/json" },
+              held ? { Authorization: "Bearer " + held } : {},
+            ),
             body: JSON.stringify({ path: path }),
           });
           rep = JSON.parse(await res.text());
@@ -1213,22 +1229,27 @@
       }
 
       // ---- wire up ---------------------------------------------------------------
-      $("#reload-sessions").addEventListener("click", loadSessions);
-      $("#sessions-search").addEventListener("input", renderSessions);
-      $("#load-inventory").addEventListener("click", loadInventory);
-      $("#session-filter").addEventListener("change", () => {
-        const id = $("#session-filter").value;
-        const s = sessions.find((x) => x.id === id);
-        if (s) selectSession(s);
-      });
-      $("#tag-filter").addEventListener("change", loadInventory);
-      $("#floor").addEventListener("change", loadInventory);
-      $("#stitch-btn").addEventListener("click", doStitch);
-      $("#stitch-path").addEventListener("keydown", (e) => {
-        if (e.key === "Enter") doStitch();
-      });
+      // The page boots only once a credential is validated (the auth.js ready()
+      // contract): while locked it wires nothing and asks nothing, so the first
+      // /api/sessions call cannot go out before the credential.
+      fleetAuth.ready(function () {
+        $("#reload-sessions").addEventListener("click", loadSessions);
+        $("#sessions-search").addEventListener("input", renderSessions);
+        $("#load-inventory").addEventListener("click", loadInventory);
+        $("#session-filter").addEventListener("change", () => {
+          const id = $("#session-filter").value;
+          const s = sessions.find((x) => x.id === id);
+          if (s) selectSession(s);
+        });
+        $("#tag-filter").addEventListener("change", loadInventory);
+        $("#floor").addEventListener("change", loadInventory);
+        $("#stitch-btn").addEventListener("click", doStitch);
+        $("#stitch-path").addEventListener("keydown", (e) => {
+          if (e.key === "Enter") doStitch();
+        });
 
-      loadSessions();
+        loadSessions();
+      });
     </script>
   </body>
 </html>
