@@ -69,17 +69,20 @@ diff) — stdlib-only, specced through the forge docs and the matrix's git rows.
   `/api/image/*` doors + 13 page-name aliases (`src/servers/imagesvc.cpp:815-847`);
   voice **11 exact doors + 3 segment prefixes** (`src/servers/voicesvc.cpp:695-705`);
   configsvc **5 rows / 3 paths** (`src/servers/configsvc.cpp:231-237`).
-- **Deployed state (measured 2026-12-11 22:10Z, lead):** the NUC carries a fresh clone at
-  `~/fleet-cpp` (HEAD `e46576f`, worktree clean, no stash) after the old checkout was deleted
-  to clear the previous lineage. **No fleet daemon is running.** The box rebooted at 21:06Z;
-  the pair that had been serving from deleted inodes is gone, `pgrep` finds neither
-  `fleet-control` nor `memoryd`, and `ss -ltnp` shows nothing on 9120/9121. The board is down
-  entirely, not merely down for content. Bringing it back means starting both daemons from the
-  current clone, and that is the operator's call — no lane and no lead starts, restarts or
-  signals them, and the systemd units stay inactive as they are. Live verification in the
-  meantime runs against a throwaway pair on non-production ports. `config/memoryd.toml` is
-  gitignored, so the deployed copy went with the old folder; `config/nuc-board.toml` and
-  `config/memoryd.example.toml` are tracked and present.
+- **Deployed state (measured 2026-12-12 01:02Z, dev-x1-2, read-only SSH):** the NUC carries
+  `~/fleet-cpp` at HEAD `255514d`, worktree clean — eight commits behind origin at measurement
+  (origin master `936b64d`); the pulls carrying tonight's R-3 answer shapes, the docs packages
+  and the studio-page auth gate are queued. **Both daemons run:** `fleet-control` pid 32967,
+  started 2026-12-12 00:33:18 UTC, binary `build/fleet-control` mtime 00:30:29 UTC (built after
+  the 00:30 relink), config `config/nuc-board.toml`, log
+  `/home/yonneh/.fleet/logs/control-server.log`; `memoryd` pid 32968, same start, binary mtime
+  2026-12-11 21:35:18 UTC, config `/home/yonneh/logs/memoryd.toml`, log
+  `/home/yonneh/logs/memoryd.log`. The board answers on :9120 — measured live through the
+  browser MCP at ~00:57Z (pages render; `/api/*` answers 401 without a credential). The prior
+  stamp (2026-12-11 22:10Z, lead) recorded the reboot aftermath — box down, no daemons, HEAD
+  `e46576f` — and is superseded by this one; the gitignored-config fact it carried stands
+  measured at its new home: the deployed `memoryd.toml` lives outside the repo, at
+  `/home/yonneh/logs/memoryd.toml`.
 - The audio engine stood live on the NUC (qwen3-tts, load→speak→wav witnessed end to end
   2026-12-10 — a historical record: the engine stood at a NUC checkout path that the
   deletion removed). The image engine library stands in-tree but partial
