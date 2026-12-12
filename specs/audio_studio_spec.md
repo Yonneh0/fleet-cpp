@@ -39,7 +39,7 @@ and the byte door serves exactly those files and nothing else.
 | /voice/api/voices | GET | saved voice presets |
 | /voice/api/library/delete | POST | {name\|id\|file} — one render gone (:746-755) |
 | /voice/api/voices/save | POST | preset body -> voice_save (:756-757); REFUSES a name carrying no .wav IN WORDS: `the voice name "<name>" carries no .wav: saved this way the voice can never speak` — resolve answers <stem>.wav / <stem>.txt only (dev-x1-voicesave-1) |
-| /voice/api/voices/rename | POST | {from,to} (:758-764) |
+| /voice/api/voices/rename | POST | {from,to} — the door reads them at src/servers/voicesvc.cpp:995-997, the page posts them at web/voice.js:1507-1510; REFUSES a new name carrying no .wav IN WORDS: `the new name "<name>" carries no .wav: renamed this way the voice can never speak` — resolve answers <stem>.wav only (dev-x1-renamewire-1) |
 | /voice/api/voices/delete | POST | {name} (:765-770) |
 | /voice/api/speak | POST | text+voice+model -> {job_id, state:"done", wav:"/voice/audio/<name>"} (:771-782) |
 | /voice/api/listen | POST | REFUSES IN WORDS: "this board carries no speaker you can listen through; the render stands in the library" (:783-790) |
@@ -70,8 +70,8 @@ ids (:93); a done render lands in the library under its job name and the speak d
 with its byte-door path immediately (synchronous speak today).
 
 ## 2. The page surface
-`web/voice.html` + `web/voice.js` (121,948 B measured 2026-12-12 by file size on the edit
-box, after the keep-door name law landed) — the restored voice page; 28 `/voice/api/…` call
+`web/voice.html` + `web/voice.js` (121,956 B measured 2026-12-12 by file size on the edit
+box, after the rename-wire unit landed) — the restored voice page; 28 `/voice/api/…` call
 sites measured. The doors table was built as the names THIS page actually asks (hpp:1-2).
 Every name the page posts to the keep door carries the .wav ending that door requires:
 `wavVoiceName` (web/voice.js:1661-1667) keeps `safeVoiceName`'s plain-name law — no path,
@@ -79,10 +79,15 @@ no traversal, the page's characters, the page's 64-name cap — and appends the 
 resolver needs; the three save hands route through it (the file keep hand converts at
 :1670 and posts at :1687; the recording hand posts at :1950; the create-keep hand converts
 at :2949 and posts at :2969), pinned by the webhygiene addendum-19 case. The rename hand
-(:1494) posts to a door with no .wav law and is untouched.
+posts the rename door's own body — {from, to} at web/voice.js:1507-1510, with the new name
+formed by wavVoiceName — and the rename door refuses a new name carrying no .wav, the save
+door's orphan law carried across (dev-x1-renamewire-1), pinned by the voicesvc
+rename-refusal case and the webhygiene addendum-20 case.
 
 ## 3. Suites
-- test_voicesvc.cpp: 4 cases (doors on a Store without engine; honest absence states)
+- test_voicesvc.cpp: 11 cases (measured 2026-12-12 by a line-start FLEET_CASE census of the
+  file: doors on a Store without engine, honest absence states, and the save- and
+  rename-door name-refusal pins)
 - test_tts.cpp: 5 cases (census 2026-12-11); the synthesis case stands or falls with the
   Qwen3Tts library on the box — on a library-less box it answers the honest refusal,
   recorded, not skipped

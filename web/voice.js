@@ -1505,8 +1505,8 @@ function drawVoiceLibrary(voices) {
         }
         void (async function () {
           const moved = await ui.actDoor("/voice/api/voices/rename", {
-            name: name,
-            new_name: wanted,
+            from: name,
+            to: wavVoiceName(wanted),
           });
           if (!moved.ok)
             log("the name did not move: " + (moved.error || ""), "err");

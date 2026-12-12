@@ -513,6 +513,22 @@ fleet::Result Store::voice_rename(const std::string& from, const std::string& to
     return fleet::Result::fail(fleet::Code::BadArgs, "the new name \"" + to + "\" is " + why,
                                "a voice is one plain file under the presets directory");
   }
+  // The same resolvability law the save door carries (dev-x1-voicesave-1):
+  // resolve_voice_reference answers <stem>.wav under the presets directory, so
+  // a voice renamed to a name carrying no .wav lists and reads back yet can
+  // never speak. Refuse it in words rather than orphan it.
+  const std::string wav_suffix = ".wav";
+  if (to.size() <= wav_suffix.size() ||
+      to.compare(to.size() - wav_suffix.size(), wav_suffix.size(), wav_suffix) != 0) {
+    return fleet::Result::fail(fleet::Code::BadArgs,
+                               "the new name \"" + to +
+                                   "\" carries no .wav: renamed this way the voice can never "
+                                   "speak",
+                               "the speak door resolves a voice through <stem>.wav under the "
+                               "presets directory; rename the voice to a name with its .wav "
+                               "ending, e.g. \"" +
+                                   to + ".wav\"");
+  }
   std::error_code ec;
   const std::filesystem::path src = paths_.presets / from;
   if (!std::filesystem::is_regular_file(src, ec)) {
