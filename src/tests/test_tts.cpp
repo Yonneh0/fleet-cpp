@@ -102,11 +102,11 @@ FLEET_CASE(tts, wav_header_is_riff_and_carries_the_rate) {
   FLEET_CHECK_EQ(riff_size, 36u + 480u);
   const uint32_t fmt_len = b[16] | (b[17] << 8) | (b[18] << 16) | (uint32_t(b[19]) << 24);
   FLEET_CHECK_EQ(fmt_len, 16u);
-  FLEET_CHECK_EQ(b[20] | (b[21] << 8), 1u); // PCM
-  FLEET_CHECK_EQ(b[22] | (b[23] << 8), 1u); // mono
+  FLEET_CHECK_EQ(uint32_t(b[20] | (b[21] << 8)), 1u); // PCM
+  FLEET_CHECK_EQ(uint32_t(b[22] | (b[23] << 8)), 1u); // mono
   const uint32_t rate = b[24] | (b[25] << 8) | (b[26] << 16) | (uint32_t(b[27]) << 24);
   FLEET_CHECK_EQ(rate, 24000u);
-  FLEET_CHECK_EQ(b[34] | (b[35] << 8), 16u); // bits
+  FLEET_CHECK_EQ(uint32_t(b[34] | (b[35] << 8)), 16u); // bits
   FLEET_CHECK_EQ(std::memcmp(b.data() + 36, "data", 4), 0);
   const uint32_t data_len = b[40] | (b[41] << 8) | (b[42] << 16) | (uint32_t(b[43]) << 24);
   FLEET_CHECK_EQ(data_len, 480u);
