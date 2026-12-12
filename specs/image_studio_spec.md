@@ -33,7 +33,7 @@ nothing in this tree; the OLS-era file map below describes it. There is no secon
 executable, no python, no subprocess for drawing — the engine answers through the seam,
 and what it hands back this machine writes to disk itself.
 
-| File | What stands in it |
+| File | What stands in it — **the OLS-era predecessor's map**, superseded (:17-18); none of these files exists in this tree (measured 2026-12-12: `src/ImageService.h`, `src/ImageService.cpp`, `src/OpenLocalServices.cpp`, `webui/app.js` all absent) |
 | --- | --- |
 | `src/ImageService.h` | The module's whole public surface: the constructor and every hand the doors call. |
 | `src/ImageService.cpp` | Everything else: the model tables, the weights room law, the open/line/card law, the run, the clip writers, the gallery, the refs, the timings. |
