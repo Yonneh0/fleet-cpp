@@ -1341,6 +1341,49 @@ FLEET_CASE(collector, memory_lane_emits_on_transitions_only) {
   FLEET_CHECK(!col::memory_lane_emit(fresh_have, fresh_ok, true));
 }
 
+// dev-x1-board-1 — the serving box's own row must be markable fresh by its one observation
+// channel. A transport="none" host with NO serve (the NUC row in config/nuc-board.toml) is
+// observed by nothing else but the memoryd probe, which scrape_host runs for the host whose
+// wired address IS this run's memoryd endpoint; that probe deliberately never calls set_state
+// (P4 ruling), so before this law no path could lift the box off down. Measured live on the
+// NUC 2026-12-12: GET /api/board answered hosts[nuc] state=down stale=true age_s=null while the
+// SAME host's memory.ok=true code=OK — the box answered memoryd and the board still called it
+// down. The pure predicate below is the decision scrape_host stamps on; RED first because the
+// predicate did not exist, so a serveless transport-none host row could not be marked fresh.
+FLEET_CASE(collector, serveless_transport_none_host_fresh_from_its_memoryd_slot) {
+  // Boot row: nothing observed. Not the memoryd host yet -> no slot, not up, stays down.
+  col::HostEntry h;
+  FLEET_CHECK_EQ(h.state, std::string("down"));
+  FLEET_CHECK(!h.memory.has_value());
+  FLEET_CHECK(!col::memoryd_slot_observed_up(h));
+
+  // A DEGRADED slot is an observation, but not an "up" one: memoryd answered badly. It must not
+  // lift the host (a dead memoryd degrades the card; it neither raises nor drops the host).
+  col::MemorySlot degraded;
+  degraded.ok = false;
+  degraded.code = "http_500";
+  h.memory = degraded;
+  FLEET_CHECK(!col::memoryd_slot_observed_up(h));
+
+  // An OK slot is the box answering this tick: observed up. This is what scrape_host stamps on.
+  col::MemorySlot good;
+  good.ok = true;
+  good.code = "OK";
+  h.memory = good;
+  FLEET_CHECK(col::memoryd_slot_observed_up(h));
+
+  // The consequence the law buys: stamped ready + fresh, the row stops reading stale and stops
+  // dragging the board to degraded. Mirrors what scrape_host does once the predicate is true.
+  const uint64_t t0 = 1700000000000ull;
+  h.state = "ready";
+  h.last_full_ms = t0;
+  h.have_full = true;
+  col::apply_staleness(h, t0 + 1000ull, 2, false);
+  FLEET_CHECK(!h.stale);
+  FLEET_CHECK_EQ(*h.age_s, 1ull);
+  FLEET_CHECK_EQ(std::string(col::board_status({h})), std::string("ok"));
+}
+
 // [FLOOD FIX 2026-12-04 — nucops §6] THE LAW: a failing lane keeps its throttle while a SIBLING
 // lane on the same host succeeds. Reproduced from the live board, not invented: um780's /metrics
 // answered garbage every tick while its probe merged fine every tick, and the pre-fix HostRt held
