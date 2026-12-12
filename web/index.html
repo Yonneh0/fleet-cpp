@@ -86,6 +86,16 @@
       </section>
 
       <section class="panel">
+        <div class="panel-title">fleet activity</div>
+        <!-- The inference and memory trackers the board law names for this page:
+           one chip per serve and one for the memoryd slot, all drawn from the
+           single /api/board document this page already gates on. board-graphs.js
+           paints them after auth; nothing here is claimed before a reading
+           arrives, and there are no controls or detail rows on this panel. -->
+        <div class="machine-chips" id="board-activity"></div>
+      </section>
+
+      <section class="panel">
         <div class="panel-title">
           network
           <button
@@ -165,16 +175,17 @@
         } catch (bridgeErr) {
           /* bridging is best-effort; the panels still load */
         }
-        ["common.js", "config.js", "monitor.js", "network.js"].forEach(
+        ["common.js", "config.js", "monitor.js", "network.js", "board-graphs.js"].forEach(
           function (src) {
             var s = document.createElement("script");
             s.src = src;
             // Panels read window.ols at evaluation time (common.js:2008 defines
-            // `ui`; monitor.js:12, config.js:8 and network.js:11 all touch it the
-            // moment they run), so the four must EXECUTE in this order. scripts
-            // added by script default to async — unordered — so pin async=false:
-            // ordered dynamic scripts run in insertion order (HTML spec's ordered
-            // list), which is exactly the old static-tag order.
+            // `ui`; monitor.js:12, config.js:8, network.js:11 and board-graphs.js
+            // all touch it the moment they run), so these must EXECUTE in this
+            // order. scripts added by script default to async — unordered — so
+            // pin async=false: ordered dynamic scripts run in insertion order
+            // (HTML spec's ordered list), which is exactly the old static-tag
+            // order.
             s.async = false;
             document.body.appendChild(s);
           },
