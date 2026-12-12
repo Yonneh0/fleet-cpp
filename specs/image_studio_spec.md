@@ -346,42 +346,61 @@ continues from that byte".
 
 ## 5. Opening a model
 
-`openContext` opens a model's weights or takes the one already standing. It is the one
-place the engine is asked for a context, and the law it keeps:
+What opens a model in this tree is one door: `POST /api/image/model/load`
+(`imagesvc.cpp:818`, handler `imagesvc.cpp:2260-2269`), answered by `Store::load`
+(`imagesvc.cpp:1172-1323`). There is no `openContext` symbol in the tree and no second
+road that makes a model resident. The law the door keeps, each claim with its witness:
 
-- **The form is resolved once, out here** — the ask's chosen quant, else what the files
-  standing here answer with (§ 2). Every file of every slot must be here before the engine
-  is asked for anything; the engine is handed the first of a shard set, which is the one
-  it reads the rest from.
-- **Slots** the tables may name: `model`, `clip_l`, `clip_g`, `t5xxl`, `diffusion_model`,
-  `vae`, `llm`, `llm_vision`, `audio_vae`. A table naming a part the engine has no door
-  for logs "names a part this machine cannot hand on" rather than loading short and never
-  saying so.
-- **The device**: the card of this machine, named in the engine's words (hip/vulkan
-  preferred over others), or `cpu` when the run asks for it or no card answers. mmap on;
-  threads from `OLS_THREADS`. MiniMax H3 takes its noise from the cpu (`CPU_RNG`), as both
-  of its pages name. Flash-attention is turned off for cards under compute 7.5 — the
-  engine's kernel has no device code for them and aborts the whole process; the rule is
-  held to the cards the abort was ever seen on, and the card is asked once.
-- **The vram budget** the engine cuts its graphs against: the card's GiB minus four, floor
-  four, and six for an 8 GiB card (measured: the manager counts its runtime buffers, and
-  four GiB starved a twelve-frame clip while the card stood 6.6 GiB free).
-- **Standing weights move** when the ask names another device or another form than the
-  context that stands — a run is never answered with a device it did not ask for.
-- **Room is made after the new weights stand, never before**, and asked for on reuse too:
-  idle models close least-recently-used first until the resident weights fit three
-  quarters of the card's heap (floor: ¾ of 24 GiB when no card answers). A model that is
-  drawing is never the victim.
-- **When the card refuses**: close the LRU idle model and try again; if nothing else
-  stands in the way and this is a video model, ask once with the engine's streaming recipe
-  (`params_backend "*=cpu"` — weights on the cpu, the card holding the working set).
-  Still refused, the words are "No room for X on this machine: closing the loaded models
-  did not free enough" or "This machine cannot hold X even with nothing else loaded".
-- **The engine's own last complaint** is kept from its log callback; a failed run speaks
-  it (§ 8).
+- **The card must be named, and the file must stand.** An id no card carries is refused
+  in words (`imagesvc.cpp:1175-1185`); the file's presence is a server-side fact checked
+  before the engine is asked anything, and a missing file moves the card and says so
+  (`imagesvc.cpp:1187-1198`).
+- **The container is refused before anything is resident.** `can_open` goes first, and a
+  non-GGUF path — a `.safetensors`, say — is turned away by name: the engine refuses it
+  with "safetensors-era containers are not carried; the engine reads GGUF only"
+  (`imagesvc.cpp:1213-1223`; the refusal at `engine.cpp:210-233`, its sentence at
+  `engine.cpp:216-219`, the GGUF magic check at `engine.cpp:226-231`). With no engine
+  standing the same call answers the not-standing sentence, never a crash
+  (`imagesvc.hpp:203-205`).
+- **The rung list is the engine's, rebuilt per file.** The card's dropdown is rebuilt
+  from the standing file through `iea_quant_count`/`iea_quant_at`, keeping only the rungs
+  the engine says it can run right now (`imagesvc.cpp:1225-1237`); the engine's table
+  offers two rungs, native and q2 (`engine.cpp:262-277`, native-or-q2 at `engine.cpp:276`,
+  the supported flag at `engine.cpp:312`). A quant the engine did not just offer is
+  refused in words naming what it can (`imagesvc.cpp:1239-1259`); absent, or "as shipped",
+  is native — and NULL, never the word, crosses the seam (`imagesvc.cpp:1241, 1296`; the
+  law at `engine_api.h:113-127`).
+- **One model stands at a time.** The engine states no window, so this server holds one
+  (`imagesvc.cpp:997-1006, 1261-1264`); a full window releases the least-recently-used
+  IDLE model — never the in-use card, never one a job is drawing on
+  (`imagesvc.cpp:1265-1291`, release at `imagesvc.cpp:519-538`) — and when nothing idle
+  can leave, the refusal names the window instead of dropping a model the page is using
+  (`imagesvc.cpp:1282-1289`). There is no heap-fraction eviction law in this tree.
+- **What stands is read back from the engine.** vram and the quant in use come from
+  `iea_loaded_info`, `holds` is recomputed from residency plus the file check, and the
+  moment is stamped (`imagesvc.cpp:1302-1313`); the load's own cost goes to the timings
+  ledger (`imagesvc.cpp:1314-1321`, § 11).
+- **Letting go.** `POST /api/image/model/unload` (`imagesvc.cpp:819`, handler
+  `imagesvc.cpp:2270-2275`) returns one card's memory and keeps the files
+  (`imagesvc.cpp:1325-1360`); a card a job is drawing on cannot be released under it
+  (`imagesvc.cpp:1350-1357`), and a card with nothing resident answers in words that
+  there is no memory to return (`imagesvc.cpp:1339-1349`). The page-name door
+  `POST /api/unload` (`imagesvc.cpp:841, 2313-2320`) is the same trade.
 
-Every open, close, and draw stands on `ols::deviceCard()` — the one global mutex the
-voice engine shares (spec.md §12): the device does not know which module asked.
+**Predecessor surface, not in this tree.** This section used to tell an `openContext`
+story — slot tables (`model`, `clip_l`, `clip_g`, `t5xxl`, `diffusion_model`, `vae`,
+`llm`, `llm_vision`, `audio_vae`), a device law (hip/vulkan preferred, cpu on ask,
+`CPU_RNG` for the video model), a flash-attention cutoff at compute 7.5, a vram budget
+of the card's GiB minus four, three-quarters-of-heap eviction, a streaming-recipe retry
+(`params_backend "*=cpu"`), and a shared `ols::deviceCard()` mutex with the voice
+engine. None of it stands here, measured this session: none of the names the story
+stands on — `openContext`, `ols::deviceCard()`, `CPU_RNG`, `params_backend` — exists
+under `src/`, and `Store::load` read whole (`imagesvc.cpp:1172-1323`) carries no device
+choice, no budget and no retry recipe. A card is one GGUF file from the
+weights-directory scan (`imagesvc.cpp:859-889`); the engine enumerates devices and
+reports them, and nothing else (`engine.cpp:235-260`); residency is this server's own
+per-Store table (`imagesvc.cpp:435-486`). The old story is design of record for a later
+engine unit — it is not a description of this product, and nothing here promises it.
 
 ---
 
@@ -419,139 +438,155 @@ the card this instant.
 
 ## 7. The run
 
-`POST /api/generate` takes a json body and answers 200 with `{"job_id": "j1"}` — the id is
-`"j"` plus a per-boot sequence (`imagesvc.cpp:1398-1400`). The
-body's fields, and what they mean:
+`POST /api/generate` — and its studio-name twin `POST /api/image/generate`
+(`imagesvc.cpp:820` and `imagesvc.cpp:842`; both handled at `imagesvc.cpp:2276-2284`) —
+takes a json body, enqueues one job, and answers 200 with `{"job_id": "j<N>"}`; the id is
+`"j"` plus a per-boot sequence (`imagesvc.cpp:1398-1400`). This is a receipt, not a
+picture: no engine-driven run has ever produced a file on this tree, because the engine's
+generate refuses — `iea_generate` answers "the sampler graph does not stand yet; the
+engine holds weights but cannot run them" and returns -1 (`engine.cpp:461-483`; § 6
+records the live capture).
 
-| Field | Default | Meaning |
+The body's fields — the whole set the door reads (`Store::enqueue`,
+`imagesvc.cpp:1362-1465`):
+
+| Field | Law | Witness |
 | --- | --- | --- |
-| `model` | — | Which model to draw with (required; may ride the door's `<id>`). |
-| `prompt` | "a quiet street at dusk" | The words. |
-| `negative_prompt` | the model's shipped negative | What to keep out. |
-| `width` / `height` | the model's card size, else 768 | The sides. 64..4096. |
-| `steps` | the model's card | 1..150. |
-| `guidance` | the model's card | 0..100, finite. 0 is answered as 1.0 — the same sentence in the engine's words for a distilled model. |
-| `seed` | -1 | -1 draws a fresh one. |
-| `count` | 1 | Pictures in one run, clamped to 16. A video model is always 1. |
-| `frames` | the model's card | A clip's length, 5..243 (the engine keeps counts on its 17n+5 grid; the ceiling is the last grid point under it). |
-| `fps` | — | Recorded; the engine keeps the rate its weights were trained at and reports the one it encoded with. |
-| `strength` | 0.6 (redraw) / engine's own (video) | How far an opening picture is followed. |
-| `references` / `reference` | — | Names of kept pictures or paths, in order (§ 9). |
-| `tiling` | the page's switch | The vae road. Forced on for `z-image-turbo`, `qwen-image-2.1`, `qwen-image-2.1-turbo` unless the run names `false` — their untiled decode crawls on this driver (725 s against 241 tiled). |
-| `cache` | true (where the card allows) | The step cache; a run may name `false` to compare the same generation with and without it. |
-| `sage_attn` / `cpu` | the page's switches | Which part of the machine works, and the sage-attention switch. |
-| `quant` | the held choice | The form to open as; a name the model is not offered as is refused at the door with the names it can be opened as. |
+| `prompt` | required, non-empty string; nothing else is defaulted in | `imagesvc.cpp:1369-1373` |
+| `kind` | `"still"` or `"clip"`, default still | `imagesvc.cpp:1374-1380` |
+| `model` | required; must name a card the store holds | `imagesvc.cpp:1381-1397` |
+| `negative` | optional string | `imagesvc.cpp:1412-1414` |
+| `width` / `height` | optional numbers; the `size` string `"WxH"` is read too, and an unparsable one leaves the defaults | `imagesvc.cpp:1416-1430` |
+| `steps` / `guidance` / `seed` | optional numbers, taken as given | `imagesvc.cpp:1431-1436` |
+| `reference` | one optional plain name, kept underneath the refs directory; a path, an absolute name, or a name not on disk is refused | `imagesvc.cpp:1438-1455`; name law `imagesvc.cpp:123-155` |
 
-The bounds are named once and the refusal words are built from the same numbers: "the
-side asked for is outside 64..4096", "the steps asked for are outside 1..150", "the
-guidance asked for is outside 0..100", "the clip asked for is outside 5..243 frames".
+Absent numbers keep the run-params defaults: 512 × 512, 20 steps, guidance 7.0, seed 0
+(`imagesvc.cpp:402-414`). The output name is the job's under the outputs directory —
+`<job>.png` for a still, `<job>.mp4` for a clip — and the full path is what the engine is
+handed, because the server owns the directory (`imagesvc.cpp:1457-1459`;
+`engine_api.h:152-154`).
 
-**The card's window for a clip.** A card holds only so many picture-frames at once — the
-maker's own recipe runs 56 frames of 864×480 on a 24 GiB card, so that many scaled by the
-card's size is the window (two thirds of it when the clip starts from a picture — the
-picture's features cost more per frame). An ask past the window bends: without a source
-picture, the length comes down (to a multiple of four, floor five); with one, the
-**picture bends before the length** — a five-frame clip reads as a still no matter what
-the model drew, so the sides shrink (floor 256, quarter grid kept) until twenty-two whole
-moved-from frames fit, and the length follows the grid. What was asked and what stands
-are both kept in the record (`frames_asked` beside `frames`), and the log says the bend
-out loud.
+**No range law stands.** `enqueue` validates no side, no step count, no guidance and no
+batch: the numbers that arrive are the numbers the run params carry
+(`imagesvc.cpp:1416-1436`), and no refusal sentence for an out-of-range ask exists
+anywhere in the tree. The bounds an earlier revision of this file carried (sides 64..4096,
+steps 1..150, guidance 0..100, batch clamped to 16, frames 5..243, "0 answered as 1.0")
+describe the predecessor, not this door; § 15 records which of those numbers stand
+anywhere today.
 
-**The sampler and scheduler** the card names are asked in the engine's words; the
-engine's choice for the family stands where the card names nothing, and a name the engine
-does not know is kept as a note — "the card names a sampler the engine does not know (X);
-the engine's own choice stands" — rather than a failure. The scheduler's default is asked
-*after* the solver is settled, because the grid a solver walks belongs to the solver. The
-solver and grid this run really sampled with are kept beside it, so a run's cost is filed
-under the solver that did the work.
+**Fields the door does not read.** `count`, `frames`, `fps`, `strength`, `references`
+(the plural), `tiling`, `cache`, `sage_attn`, `cpu` and `quant` ride no part of the run:
+`enqueue` reads exactly the fields the table above names and ignores anything else
+(`imagesvc.cpp:1362-1465`). The page's three switches (`tiling`, `sage_attn`, `cpu`) are
+kept by the prefs store (`imagesvc.cpp:1600-1610`) and never reach the engine; the form
+is a load-time law (§ 2, `Store::load`), not a run field.
 
-**Progress.** The engine's one hook hears every phase, and every phase climbs a ladder of
-its own — weights count tensors, tiles count tile passes. Only the ladder whose total
-reads the number of steps the ask named, seen from its first step, is the sampling; every
-other ladder never teaches the page. The bar holds at zero rather than lying about a step
-it never took, and moves forward only — except the engine's own zero tick, which lifts
-the bar off whatever the loading left it at. A batch's window is `steps × pictures`.
+**The worker.** One worker, `Store::run` (`imagesvc.cpp:1664-1780`): it claims a queued
+job only when that job's model is already resident (`imagesvc.cpp:1683-1690`) — so a
+queued job whose model was never loaded waits forever, the worker never loading for a
+job (§ 6). The engine call runs with the store lock released (`imagesvc.cpp:1725-1730`).
+Success is claimed only when the output file actually stands in the outputs directory
+(`imagesvc.cpp:1742-1749`); a success with no file fails with the server's own named
+sentence (`imagesvc.cpp:1763-1767`); a nonzero return fails with the engine's own
+sentence verbatim (`imagesvc.cpp:1768-1774`), and a job the cancel door had moved to
+"cancelling" ends cancelled, not failed (`imagesvc.cpp:1773`).
 
-**Stopping.** A stop asked after a run has drawn pictures of its batch is believed from
-the start of the next picture, so what came out stays; a stop before the first picture is
-believed at once. A stop asked while the job waited behind the run before it is believed
-before the engine starts at all.
+**Progress.** The seam carries a progress callback (`engine_api.h:145-150`); the server's
+thunk stores percent/stage/seq under the running job's own mutex
+(`imagesvc.cpp:488-504`) and `GET /api/image/jobs` merges it onto the running job's row
+(`imagesvc.cpp:1017-1050`). What the callback would report is the engine's word, relayed
+verbatim; since `iea_generate` refuses, no progress is produced today. The predecessor's
+progress-ladder story — ladders per phase, a window of steps × pictures — has no code
+here and is not described further.
 
-**When the engine says no**, the job carries what the engine last complained of: "the
-picture did not come out: <the engine's words>" (or "the clip did not come out").
+**Stopping.** `POST /api/image/job/cancel`, or the page's `POST /api/jobs/<id>/cancel`
+(`imagesvc.cpp:2362-2370`): a queued job is cancelled at once, its run params dropped
+(`imagesvc.cpp:1480-1487`); a running job takes the engine's cooperative cancel and moves
+to "cancelling", the generate's own return deciding the end
+(`imagesvc.cpp:1488-1494`); an already-ended job is refused in words naming its state
+(`imagesvc.cpp:1472-1476`); an unknown id is refused (`imagesvc.cpp:1496-1497`). The
+batch-position semantics a reader may remember — stops believed from the next picture —
+describe the predecessor; nothing here divides a run into pictures.
 
 ---
 
 ## 8. What a run leaves on disk
 
-### 8.1 Pictures
+What stands, and all that stands: a run's target is a file the server names under the
+outputs directory — `<job-id>.png` for a still, `<job-id>.mp4` for a clip
+(`imagesvc.cpp:1457-1459`) — handed to the engine as the full path, because the server
+owns the directory and the gallery law stays with it (`engine_api.h:152-154`). When the
+engine returns success the server verifies the file actually stands before claiming the
+job done, and the job's record carries the output's name (`imagesvc.cpp:1742-1749`,
+`imagesvc.cpp:1958`); a success with no file on disk fails the job with the server's own
+sentence (`imagesvc.cpp:1763-1767`).
 
-`outputs/gen-<job>-<n>.png`, each with its record `gen-<job>-<n>.png.json`:
-`id, file, kind:"image", created, model, name, width, height, prompt, steps, seed,
-references, quant, device, machine, vram_bytes, sampler, scheduler, tiling, ms, open_ms`.
-The words are the same readings the job record carries, so a file and its record can
-never tell two different stories about one run. Each picture lands as an `image` event
-with its `/files/outputs/…` url.
+The gallery then answers what the outputs directory holds — it is a listing of the room,
+not a ledger beside it: a directory scan, newest write first, one row per file carrying
+`id` (the file name), `file`, `bytes` when the OS stated one and `created` from the write
+time, `unreadable` standing in where a fact was refused (§ 12, `imagesvc.cpp:1080-1113`).
 
-### 8.2 Clips
+**What does not stand, named so no reader comes looking for it.** No per-output record
+file: nothing writes a `gen-<job>-<n>.png.json` (or any `.json`) beside an output, and
+the field list an earlier revision of this section carried (`model, name, width, height,
+prompt, steps, seed, references, quant, device, machine, vram_bytes, sampler, scheduler,
+tiling, ms, open_ms`) describes no file this tree writes. No clip part family: the
+`.avi` / `.raw.avi` / `.poster.png` / `.preview.apng` / `.wav` suite, the byte-for-byte
+AVI writer, the motion number and the frames/audio laws that came with it are
+predecessor surface with no code here — a clip run names a `.mp4` target and nothing
+else (`imagesvc.cpp:1458`). No room-depth law: no ceiling, no trim pass, no
+`OLS_GALLERY_MAX` — the gallery lists what stands and keeps no count of how much that
+is (measured this session: no gallery-ceiling or trim symbol stands under `src/`; § 15).
+And no exception law beyond the worker's own end-states: a job ends done, failed or
+cancelled from the generate's return (`imagesvc.cpp:1742-1774`), never from a caught
+exception becoming the job's error.
 
-One video run stands as five files, named from the clip (`gen-<job>-0`), each the thing a
-different hand needs:
-
-| File | What it is |
-| --- | --- |
-| `.avi` | The clip: MJPEG frames (JPEG quality capped at 90 — above it the encoder's sampling breaks MJPG playback) with the model's stereo sound muxed in. What a person saves. |
-| `.raw.avi` | The same frames with no codec to know — raw bottom-up rows. Only stood under 48 MiB, where a person can still carry the file. |
-| `.poster.png` | The first frame, so a room of clips can be named by its pictures. |
-| `.preview.apng` | A small animated copy — 256 side, 8 fps, at most 32 frames spread across the whole clip — that a browser draws as an image. Stored deflate blocks, no compressor in this machine; fcTL/fdAT numbered in one ascending sequence with no gaps. |
-| `.wav` | The clip's sound on its own, PCM 16-bit at the rate the engine carried it. Browsers play WAV natively. |
-
-The parts are **not outputs of their own**: the gallery never lists them, and every
-removal that drops a clip drops them with it. A clip's audio is part of what the model
-made, not something added afterwards, so the track is written rather than dropped, and a
-clip that came without sound says so in its record instead of standing as a silent one.
-
-The clip record adds `frames, motion, fps, duration_ms, poster, preview, audio, raw,
-channels, sample_rate, frames_asked` to the picture's fields. **motion** is the one
-number that says whether a clip moves — the mean change of a picture between the frames
-it stands between, read off the pixels the run made. Measured: clips that move stand at
-three to twelve of 255 between neighbours; a still sits at zero.
-
-The AVI is written by this machine, byte for byte, following the vendored engine's own
-example writer's layout; every size field is read off the bytes that were built, so a
-field count cannot drift from the size a reader is told.
-
-### 8.3 The room's depth
-
-The newest `gKeptMax` outputs stay (default 10 000, set by `OLS_GALLERY_MAX`); the room is
-trimmed once it stands 128 past its ceiling, oldest slack off in one pass. A job's
-exception on its own thread becomes the job's error state — "the run stopped without
-words" — never the process's end.
+And the standing fact over all of it: on this tree no run has ever left a file on disk,
+because `iea_generate` refuses until the sampler graph lands (`engine.cpp:461-483`).
+This section states the law a finished run will write by when that day comes; today no
+run writes it.
 
 ---
 
 ## 9. Kept pictures (refs)
 
-A working set of pictures a later run can start from, in `data/refs` (the folder beside
-the outputs). The newest **24** stay.
+The refs room is the Store's own directory (`Store::Paths::refs`,
+`imagesvc.hpp:250-257`), and what stands in it is a copy law, not a library:
+`POST /api/refs` with `{"source": "<name>"}` promotes one kept render — the name must
+be a plain file name of something already standing in the outputs directory
+(`imagesvc.cpp:2321-2327` → `Store::ref_add`, `imagesvc.cpp:1838-1866`): the name law
+first (`imagesvc.cpp:1841-1844`), then "no kept render is named ..." for anything the
+outputs directory does not hold (`imagesvc.cpp:1845-1850`), then the copy, an existing
+destination overwritten (`imagesvc.cpp:1851-1864`). The refusal words an earlier
+revision of this section quoted — "what to keep was not named", the 2 MB cap, the
+png/jpg/webp law — belong to the predecessor; this tree's words are the ones quoted
+here and at `imagesvc.cpp:1842-1849`.
 
-- `GET /api/refs` → `{items: [{id, file, name, created, source, url}]}`, newest first.
-- `POST /api/refs` takes either `{source, name}` — a gallery id, a clip id, or any image
-  path on this machine — or `{name, image_b64, format}` for a picture the browser is
-  holding and sends as its own bytes.
-  A kept picture comes as a png, a jpg or a webp, and the bytes are capped at 2 MB.
-  Keeping a **clip** keeps its poster — what a model that moves can start from is the
-  still, not the container — and the record names the clip it came from. A browser-kept
-  picture records `source: "kept in the browser"`.
-  Refusals: "what to keep was not named", "nothing by that name is here to keep",
-  "a kept picture comes as a png, a jpg or a webp", "no picture came with the ask",
-  "Picture exceeds the keep limit (2 MB)", and the folder/copy/record failures.
-- `DELETE /api/refs/<id>` tries every ending a kept thing can stand under.
+- `GET /api/image/refs` answers the bare array; `GET /api/refs` answers
+  `{items: [...]}` (`imagesvc.cpp:2102-2105, 2226-2229`; `refs_doc`,
+  `imagesvc.cpp:1832-1836`). Each row is what the directory scan saw: `id` and `file`
+  (the file name), `bytes` and `since` when the OS stated them, `unreadable` standing
+  in for a fact it refused (`imagesvc.cpp:1115-1137`). No `name`, `created`, `source`
+  or `url` field stands on any row, and no newest-first sort law stands — rows answer
+  in the directory's own order.
+- Deletion names one file and names it plainly: `POST /api/image/ref/delete`
+  `{"id": ...}` (`imagesvc.cpp:2303-2308`) and the page's `DELETE /api/refs/<name>`
+  (`imagesvc.cpp:2424-2451`) both land on `Store::delete_ref`
+  (`imagesvc.cpp:1531-1558`): an illegal name in its own words, a legal-and-absent
+  name in its own different words, and the removal itself reported from the OS.
+- A run takes references by one field: `reference`, a single plain name that must stand
+  in the refs directory when the run is queued (`imagesvc.cpp:1438-1455`); the name law
+  refuses paths, absolutes and parent steps (`imagesvc.cpp:123-155`).
 
-**How a run resolves a reference name** (`resolveReference`): the refs folder → the
-outputs folder (`.png/.jpg/.jpeg/.webp`) → a clip's poster or preview, when the name
-stands as a clip → any absolute path on this machine. So a page can name a gallery
-picture, a kept picture, or a clip's still, and one answer serves every door.
+**What does not stand.** No browser-bytes upload: the header names it as the open
+decision — the fleet HTTP layer has no multipart decoder, and an upload needs either a
+base64 body or a pick-a-file-that-is-already-here door; what this tree stands is the
+promote door above, and the upload decision stays open (`imagesvc.hpp:94-101`). No
+format law (png/jpg/webp), no size cap, no "newest 24" retention, no clip-poster rule —
+none of those symbols or limits stands under `src/` (§ 15). And no `resolveReference`
+chain: a reference resolves nowhere but the refs directory; the outputs fallback, the
+clip poster/preview lookup and the absolute-path answer are predecessor behaviour, and
+absolute names are refused by the name law, not resolved.
 
 ---
 
@@ -572,20 +607,34 @@ a switch the page should not be asked to leave standing.
 
 ## 11. What a run costs (timings)
 
-The honest answer to "what will this draw take" is what these same settings cost here
-before. Every run that finished every step of its window is filed in the ledger
-(`.run-timings.json`, at most 400 rows, oldest-touched off the end) under a key of
-`kind|model|settings` — the sides, steps, guidance as used, the form really opened, the
-solver and grid really sampled with, the cache, the tiling road really taken, the device
-in its own name, the sage switch, the batch, the reference count, and for a clip the
-length. **The seed is in no key**: another seed is the same work at these settings. A run
-that was cancelled or failed is not filed.
+What stands is a ledger, not a statistics engine. The file is the Store's `timings`
+path — the prefs file's directory plus `timings.json` when nothing better is named
+(`imagesvc.cpp:909-911`) — and every row is appended verbatim as it happened
+(`Store::append_timings_row`, `imagesvc.cpp:1909-1944`): no key, no aggregation, no row
+ceiling, no eviction. Two pages of rows stand in it:
 
-`GET /api/timings` → `{generations: [...], loads: [...], row_count}`, newest first, each
-row carrying `count, mean_ms, min_ms, max_ms, last_ms, mean_ms_per_step` (the mean over
-the steps the run really sampled — steps × pictures — so a batch never prices a step four
-times over) and `mean_ms_per_picture`. A set of settings nobody has run is simply not in
-the answer, and a page says that rather than inventing a number.
+- **loads** — one row per successful model load: `{model, ms, at}`, `ms` measured
+  around the whole `Store::load` call (`imagesvc.cpp:1174, 1314-1321`).
+- **generations** — one row per run that finished with its picture on disk:
+  `{model, steps, width, height, ms_per_step, at}`, filed only inside the success
+  branch, only when steps were asked and the output file stands
+  (`imagesvc.cpp:1742-1761`). A cancelled or failed run is therefore never filed —
+  the law the predecessor's ledger kept, kept here by construction.
+
+`GET /api/timings` (`imagesvc.cpp:840, 2234-2237`) answers
+`{generations: [...], loads: [...]}` (`Store::timings_doc`,
+`imagesvc.cpp:1884-1907`): the rows as they stand in the file, in file order — oldest
+first — with no `row_count`, no mean/min/max columns and no per-setting grouping. The
+answer contains what was run and nothing else; no door invents a number.
+
+**Predecessor surface, not in this tree.** The ledger an earlier revision described —
+`.run-timings.json`, a 400-row ceiling (`kMaxTimingRows`), oldest-touched eviction, a
+`kind|model|settings` key carrying sides, steps, guidance, form, solver, grid, cache,
+tiling, device, sage switch, batch, reference count and clip length with the seed
+deliberately out, and `count/mean_ms/min_ms/max_ms/last_ms/mean_ms_per_step/
+mean_ms_per_picture` columns newest-first — stands nowhere: measured this session, none
+of those symbols exists under `src/` (§ 15), and the file this tree writes is
+`timings.json` beside the prefs, rows appended and never keyed.
 
 ---
 
@@ -665,27 +714,30 @@ the per-run batch ceiling only binds another client that asks deeper.
 
 ## 15. Constants
 
-| Name | Value | Where it bites |
-| --- | --- | --- |
-| `kDefaultSide` | 768 | The last-resort side when neither the ask nor the card names one. |
-| sides | 64..4096 | One run's width and height. |
-| steps | 1..150 | One run's sampling. |
-| guidance | 0..100, finite | Refused before the sampler, not-a-number included. |
-| `kMaxBatchPerRun` | 16 | Pictures in one run (video: 1). |
-| `kMaxReferenceImages` | 10 | References one run may take, whatever a card allows. |
-| frames | 5..243 | A clip's length (the 17n+5 grid's last point under the ceiling). |
-| `kFetchSliceSeconds` | 20 | One round of an internet fetch. |
-| stalls | 5 | Rounds that carry nothing before a file is given up on. |
-| `kKeptRefs` | 24 | Kept pictures. |
-| `kGalleryCeilingDefault` | 10 000 | Outputs kept, and the deepest the gallery answers (`OLS_GALLERY_MAX`). |
-| `kPruneSlack` | 128 | How far past the ceiling before the room is trimmed. |
-| `kMaxTimingRows` | 400 | Rows in the timings ledger. |
-| `kKeptJobs` | 200 | Jobs this engine remembers (spec.md §6). |
-| preview | 32 frames · 256 side · 8 fps | The APNG a gallery card moves. |
-| raw clip | < 48 MiB | When the codec-free copy is stood. |
-| kept bytes | 2 MiB | A browser-sent picture. |
-| vram budget | ¾ of the card's heap (floor ¾ of 24 GiB) | When resident weights get evicted. |
-| engine budget | GiB − 4, floor 4, 8 GiB cards → 6 | What the engine cuts its graphs against. |
+The constants this tree actually stands, each with its witness:
+
+| Name | Value | Where it bites | Witness |
+| --- | --- | --- | --- |
+| run defaults | 512 × 512, 20 steps, guidance 7.0, seed 0 | The numbers a run keeps when the ask names none | `imagesvc.cpp:402-414` |
+| job id | `"j"` + per-boot sequence | The receipt every generate answers | `imagesvc.cpp:1398-1400` |
+| file door cap | 64 MiB (`kFileMaxBytes`) | One answer's worth of bytes through `/api/image/file` | `imagesvc.cpp:2145-2153` |
+| gallery page default | 20 rows | A gallery page that names no size | `imagesvc.cpp:1089` |
+| worker poll | 60 ms | The wait between passes for a runnable job | `imagesvc.cpp:1717-1722` |
+| residency window | 0 stated — one model at a time | What a full window releases, and the refusal it carries | `imagesvc.cpp:997-1006, 1261-1264` |
+| engine ABI | 1; 512-byte error sentence | The handshake number and the refusal room | `engine_api.h:56, 61` |
+| engine rung table | 2 rungs — native, q2 | What a load may be asked for | `engine.cpp:262-277` |
+
+**The predecessor's constants table, named and not carried.** sides 64..4096, steps
+1..150, guidance 0..100, `kDefaultSide` 768, `kMaxBatchPerRun` 16, `kMaxReferenceImages`
+10, frames 5..243, `kFetchSliceSeconds` 20, five stalled rounds, `kKeptRefs` 24,
+`kGalleryCeilingDefault` 10 000 with `OLS_GALLERY_MAX`, `kPruneSlack` 128,
+`kMaxTimingRows` 400, `kKeptJobs` 200, the 32-frame · 256-side · 8-fps preview, the
+48 MiB raw-clip rule, the 2 MiB browser-picture cap, the ¾-of-heap eviction budget and
+the GiB-minus-four engine budget: measured this session, none of these symbols stands
+anywhere under `src/`, and the one name that survives outside this ledger is
+`kDefaultSide`, page-side only at `web/app.js:961` — a browser constant no door reads.
+The table describes the predecessor; it is recorded here so a reader meets the old
+numbers as history and not as law.
 
 ---
 
