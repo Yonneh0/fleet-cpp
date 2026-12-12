@@ -295,8 +295,10 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
   // seam was actually consulted for the defaults underneath.
   g_fake_default_calls = 0;
   std::string why = "unset";
-  Json all = parse_body(R"json({"text":"hi","max_audio_tokens":1024,"temperature":0.3,
-    "top_p":0.8,"top_k":20,"n_threads":2,"repetition_penalty":1.2,"language_id":2058}json)");
+  Json all = parse_body("{\"text\":\"hi\",\"max_audio_tokens\":1024,"
+                        "\"temperature\":0.3,\"top_p\":0.8,\"top_k\":20,"
+                        "\"n_threads\":2,\"repetition_penalty\":1.2,"
+                        "\"language_id\":2058}");
   const Qwen3TtsParams p = fleet::voicesvc::speak_params_from(fake, all, why);
   FLEET_CHECK(why.empty());
   FLEET_CHECK_EQ(g_fake_default_calls, 1);
@@ -314,7 +316,7 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
   // unchanged for every body the page sends now.
   g_fake_default_calls = 0;
   std::string why2 = "unset";
-  Json none = parse_body(R"json({"text":"hi"})json)";
+  Json none = parse_body("{\"text\":\"hi\"}");
   const Qwen3TtsParams q = fleet::voicesvc::speak_params_from(fake, none, why2);
   FLEET_CHECK(why2.empty());
   FLEET_CHECK_EQ(g_fake_default_calls, 1);
@@ -329,7 +331,7 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
 
   // One set, the rest frozen: no hard-coded overwrite hiding between.
   std::string why3 = "unset";
-  Json one = parse_body(R"json({"text":"hi","temperature":0.0}json)");
+  Json one = parse_body("{\"text\":\"hi\",\"temperature\":0.0}");
   const Qwen3TtsParams o = fleet::voicesvc::speak_params_from(fake, one, why3);
   FLEET_CHECK(why3.empty());
   FLEET_CHECK_EQ(o.temperature, 0.0f); // 0 = greedy, the header's own words
@@ -338,7 +340,7 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
 
   // Legal edges: top_k 0 (disabled) and top_p 1.0 stand.
   std::string why4 = "unset";
-  Json edges = parse_body(R"json({"text":"hi","top_k":0,"top_p":1.0}json)");
+  Json edges = parse_body("{\"text\":\"hi\",\"top_k\":0,\"top_p\":1.0}");
   const Qwen3TtsParams e = fleet::voicesvc::speak_params_from(fake, edges, why4);
   FLEET_CHECK(why4.empty());
   FLEET_CHECK_EQ(e.top_k, 0);
@@ -350,15 +352,15 @@ FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
   // the wrong JSON kind; and the eighth field, ref_code_path, which is the
   // engine's escape hatch and never the door's.
   const char* bad[] = {
-      R"json({"text":"hi","temperature":2.0}json)",
-      R"json({"text":"hi","temperature":-0.5}json)",
-      R"json({"text":"hi","top_p":0}json)",
-      R"json({"text":"hi","top_p":1.5}json)",
-      R"json({"text":"hi","n_threads":0}json)",
-      R"json({"text":"hi","max_audio_tokens":0}json)",
-      R"json({"text":"hi","repetition_penalty":0}json)",
-      R"json({"text":"hi","max_audio_tokens":"many"}json)",
-      R"json({"text":"hi","ref_code_path":"/tmp/codecs.bin"}json)",
+      "{\"text\":\"hi\",\"temperature\":2.0}",
+      "{\"text\":\"hi\",\"temperature\":-0.5}",
+      "{\"text\":\"hi\",\"top_p\":0}",
+      "{\"text\":\"hi\",\"top_p\":1.5}",
+      "{\"text\":\"hi\",\"n_threads\":0}",
+      "{\"text\":\"hi\",\"max_audio_tokens\":0}",
+      "{\"text\":\"hi\",\"repetition_penalty\":0}",
+      "{\"text\":\"hi\",\"max_audio_tokens\":\"many\"}",
+      "{\"text\":\"hi\",\"ref_code_path\":\"/tmp/codecs.bin\"}",
   };
   for (const char* raw : bad) {
     std::string w;
