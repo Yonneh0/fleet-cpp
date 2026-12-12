@@ -436,6 +436,11 @@ funded — funding is the lead's ranking, and several of these are the operator'
 - `fleet-probe` is absent on UM780: **25 of 25 ring events read `"REMOTE_ERROR exit 127"`** verbatim,
   which proves it without shelling in. `~/.fleet/` on the NUC also lacks it, so the install step never
   seeded the fleet. **[measured]**
+- **The served tree drifts file-by-file and nothing witnesses it.** `/usr/local/share/fleet/web` is an
+  installed copy, not the worktree; `voice.js` was serving pre-fix bytes until a lane noticed and
+  re-installed it (`69ea3b2` era), the same shape recorded earlier for `sessions.html`. A
+  **served-vs-repo md5 witness** — a gate case or a standing deploy step — would make drift loud
+  instead of luck. **[measured]**
 - The live session side (`~/memory/sessions`) holds **zero** `.zstd` files; the forensics index is
   built entirely from the recovered corpus (492 rows: 485 `.zstd` + 7 `.jsonl`), and those 7
   `msi-extract` artifacts pollute the index. **[measured]**
