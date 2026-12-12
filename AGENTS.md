@@ -48,8 +48,8 @@ Machine-specific paths stay out of tracked sources.
   refusal. Linking the engine statically is a regression of the seam law. The engine
   implementation stands in-tree and partial — `src/engine/engine.cpp` since the root commit
   carries handshake, container refusal, device enumeration, quant table and load, while
-  `iea_generate` is not implemented yet and refuses honestly (engine.cpp:10); engine wiring
-  is its own pack. Spec: `specs/image_studio_spec.md`.
+  `iea_generate` is not implemented yet and refuses honestly (engine.cpp:10, :461-483); engine
+  wiring is its own pack. Spec: `specs/image_studio_spec.md`.
 - **Session forensics** — memoryd's `/api/sessions*` doors are the production surface;
   `web/sessions.html` browsed by `src/tools/sessionweb.cpp` over a corpus root given as an
   argument: every session, chat previews, user-message and tool-call tables, file table and
@@ -71,9 +71,10 @@ Machine-specific paths stay out of tracked sources.
   `specs/audio_studio_spec.md` (RECONSTRUCTED — see its provenance note).
 - **Planned recovery surfaces** — the OCR studio and the remaining open-local-services surfaces
   are planned work items: ports of the predecessor's services, each coming up behind the same
-  door law. OCR recovery is out of scope for the finished product: no unit is packaged for
-  it, and the stashed GGUF weights (DeepSeek-OCR, chandra-ocr-2 — sizes in PLAN.md) have
-  never been loaded by anything in the tree.
+  door law. OCR recovery is out of scope for the finished product: no loader for the stashed
+  GGUF weights (DeepSeek-OCR, chandra-ocr-2 — sizes in PLAN.md) exists in the tree —
+  `git grep -in "\bocr\b" -- src` returns no matches — and no unit is packaged for OCR
+  recovery.
 - **Libraries and vendoring** — `src/gitcore` (ground-up git: wire, objects, packfile,
   receive, serve), `src/core` (http, json, store, auth, test harness), the ggml subtree and
   vendored zstd under `third_party/`. `src/servers/webd.cpp` is the dev-only alternate host;
@@ -168,6 +169,8 @@ say "guess". Never present unverified code, output, or behavior as verified. A c
 claim is state-dependent: name the state it was observed in. Measured 2026-12-12: memoryd
 honored SIGTERM within ~2.5 s on a cleanly stopped store, superseding an earlier
 "SIGKILL required" report that described a different state — both were true of their state.
+A negative claim names the request form that produced it; a claim that an endpoint or
+interface requires X cites the document that says so.
 
 R10 — No secrets, no destructive commands outside the repo. Tokens travel as files and
 headers, never as literals in sources or messages. The operator's directories — `ols/` and the

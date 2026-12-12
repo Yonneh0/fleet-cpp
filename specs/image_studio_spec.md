@@ -356,7 +356,8 @@ the card this instant.
 
 ## 7. The run
 
-`POST /api/generate` takes a json body and answers 200 with `{"job_id": "img-…"}`. The
+`POST /api/generate` takes a json body and answers 200 with `{"job_id": "j1"}` — the id is
+`"j"` plus a per-boot sequence (`imagesvc.cpp:1398-1400`). The
 body's fields, and what they mean:
 
 | Field | Default | Meaning |
@@ -659,8 +660,12 @@ as conformance — an honest X beats a fake P — and each stays open until it c
 - **generate answers 200 where the predecessor answered 202.** The `job_id` envelope matches;
   the status does not (~/recovered/ols-source/apiserver.cpp:2949, :3707 vs imagesvc.cpp:2282 +
   http.hpp:52). The predecessor's 202-and-poll pattern is named-not-owed: this tree answers
-  with the picture, and a job-poll door would be a redesign — recorded here so its absence
-  reads as decided.
+  with a receipt, and the gallery fetch carries the picture. Live finding 2026-12-12 (builder's
+  capture): a run answered `{"job_id":"j1"}` with 200, and j1 sat `queued, percent 0` across
+  nine polls over roughly two minutes with nothing resident and no engine-or-job line in the
+  control log — the queue does not drain; whether no worker exists or a worker's start is gated
+  is being measured, and scope awaits the operator's ruling. Recorded so the receipt's silence
+  reads as measured rather than as success.
 - **Gallery states no offset window.** The predecessor's answer "states the window it served
   and how many records the machine holds"; fleet's `gallery_doc` answers `{items,total}`
   without the window (imagesvc.cpp:1793-1807).
