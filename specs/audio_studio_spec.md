@@ -114,36 +114,45 @@ other direction: the surface must reach the engine it has, not stand next to it.
 
 Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c31633`
 (`third_party/qwen3-tts.cpp/src/qwen3tts_c_api.h`) and the seam (`src/tts/seam.hpp`), which resolves
-**nine** of its **fifteen** functions:
+**twelve** of its **fifteen** functions (the three named-not-owed below stay unresolved by law):
 
 | vendor C API | header | in seam | reached by a door |
 | --- | --- | --- | --- |
-| `qwen3_tts_default_params` | `:35` | yes `:56` | `speak` (`voicesvc.cpp:615`) |
-| `qwen3_tts_create` | `:41` | yes `:57` | model open |
-| `qwen3_tts_is_loaded` | `:44` | yes `:58` | status |
-| `qwen3_tts_synthesize` | `:48` | yes `:59` | `POST /voice/api/speak` (`:629`) |
-| `qwen3_tts_sample_rate` | `:51` | yes `:62` | wav header |
-| `qwen3_tts_free_audio` | `:54` | yes `:63` | cleanup |
-| `qwen3_tts_destroy` | `:57` | yes `:64` | cleanup |
-| `qwen3_tts_get_error` | `:90` | yes `:65` | refusal text |
-| `qwen3_tts_synthesize_with_voice_file` | `:62` | yes `:60` | `speak` with `voice` naming a preset (`:618-627`) |
+| `qwen3_tts_default_params` | `:35` | yes `:67` | `speak` via `speak_params_from` (`voicesvc.cpp:546`) |
+| `qwen3_tts_create` | `:41` | yes `:68` | model open |
+| `qwen3_tts_is_loaded` | `:44` | yes `:69` | status |
+| `qwen3_tts_synthesize` | `:48` | yes `:70` | `POST /voice/api/speak` (`:720`) |
+| `qwen3_tts_sample_rate` | `:51` | yes `:79` | wav header |
+| `qwen3_tts_free_audio` | `:54` | yes `:80` | cleanup |
+| `qwen3_tts_destroy` | `:57` | yes `:81` | cleanup |
+| `qwen3_tts_get_error` | `:90` | yes `:82` | refusal text |
+| `qwen3_tts_synthesize_with_voice_file` | `:62` | yes `:72` | `speak` with `voice` naming a preset (`:713-718`) |
+| `qwen3_tts_extract_embedding_file` | `:78` | yes `:76` | — |
+| `qwen3_tts_synthesize_with_embedding` | `:85` | yes `:78` | — |
+| `qwen3_tts_synthesize_in_context` | `:97` | yes `:74` | — |
 | `qwen3_tts_synthesize_with_voice_samples` | `:69` | **no** | — |
-| `qwen3_tts_extract_embedding_file` | `:78` | **no** | — |
-| `qwen3_tts_synthesize_with_embedding` | `:85` | **no** | — |
-| `qwen3_tts_synthesize_in_context` | `:97` | **no** | — |
 | `qwen3_tts_synthesize_streaming` | `:113` | **no** | — |
 | `qwen3_tts_synthesize_in_context_streaming` | `:117` | **no** | — |
 
-**The params are all defaults and nothing is settable.** `voicesvc.cpp:614-615` zero-fills a
-`Qwen3TtsParams` and then calls `defaults()`, so every field carries the vendor default —
-`max_audio_tokens` 4096, `temperature` 0.9, `top_p` 1.0, `top_k` 50, `n_threads` 4,
-`repetition_penalty` 1.05 (`qwen3tts_c_api.h:15-25`) — and **no door sets any of the eight fields**,
-`language_id` included. That is a feature the engine has and the surface does not.
+**The params were frozen and nothing was settable — until FOCUS 8's pass-through (2026-12-12).**
+`speak` builds its `Qwen3TtsParams` through `speak_params_from` (`voicesvc.cpp:546`): the frozen set
+still comes from the seam's own `defaults()` — `max_audio_tokens` 4096, `temperature` 0.9, `top_p` 1.0,
+`top_k` 50, `n_threads` 4, `repetition_penalty` 1.05, `language_id` 2050, `ref_code_path` null
+(`qwen3tts_c_api.h:15-25`; the vendor's own assignments measured at `qwen3tts_c_api.cpp:93-104`) —
+and the body may now set seven of the eight fields within the door's ranges: `temperature` [0,1]
+(0 = greedy, the header's own words), `top_p` (0,1], `top_k` >= 0 (0 disables), `n_threads` >= 1,
+`max_audio_tokens` >= 1, `repetition_penalty` > 0 (the door's law; the header is silent), and
+`language_id` any integer the C type holds. The eighth, `ref_code_path`, is refused through the
+door — the engine's escape hatch, not a page's — answered in words like every refusal here. A body
+carrying none of the fields yields the frozen set byte-for-byte; the pin runs both directions
+(`test_voicesvc.cpp`, suite `voicesvc`).
 
-**Owed under this law**, in priority: `synthesize_in_context` (ICL cloning — preserves accent and
-prosody, not just timbre, and needs the reference transcript); `extract_embedding_file` plus
-`synthesize_with_embedding` (extract once, reuse, skipping the encoder — the cost win that makes saved
-voices cheap); and exposing the generation params the doors currently freeze. **Named, not owed:**
+**Owed under this law — all three landed 2026-12-12:** `synthesize_in_context` (ICL cloning —
+preserves accent and prosody, not just timbre, and needs the reference transcript) and
+`extract_embedding_file` + `synthesize_with_embedding` (extract once, reuse, skipping the encoder —
+the cost win that makes saved voices cheap) resolve in the seam (d7068b7), and the generation params
+the doors freeze are exposed (c2191b5, above). Doors reaching the three are the next ranks of the
+same ladder — the seam stands resolved-optional, and no door asks them yet. **Named, not owed:**
 `synthesize_streaming` and `synthesize_in_context_streaming` (they change the transport contract, and the
 surface is file-over-byte-door today) and `synthesize_with_voice_samples` (no page flow uploads raw PCM).
 Anything beyond one engine is not owed at all: see the law above.
