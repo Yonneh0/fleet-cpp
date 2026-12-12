@@ -364,22 +364,8 @@ FLEET_CASE(webhygiene, every_door_path_the_pages_call_resolves_against_the_serve
     const char* why;     // the measured evidence + ruling that it is pending
     const char* removal; // the condition under which this entry retires
   };
-  constexpr std::size_t kExceptionCount = 7;
+  constexpr std::size_t kExceptionCount = 3;
   static const Exception kExceptions[kExceptionCount] = {
-      {"web/network.js", 120, "/api/network",
-       "POST from the panel's control path; no /api/network door exists anywhere in src/ "
-       "(zero grep hits measured for B11); host-radio control belongs to control-mcp by "
-       "operator ruling 2026-12-11, recorded in matrix C",
-       "retires when the panel ships against real doors or is retired per the ruling"},
-      {"web/network.js", 1813, "/api/network/scan",
-       "the re-scan hand's ask; the same absent door and the same ruling as :120",
-       "retires with the panel's doors or its retirement"},
-      {"web/network.js", 1842, "/api/network",
-       "the panel's refresh read; the same absent door and ruling",
-       "retires with the panel's doors or its retirement"},
-      {"web/network.js", 1866, "/api/network",
-       "the panel's lastReading cache key; the same absent door and ruling",
-       "retires with the panel's doors or its retirement"},
       {"web/app.js", 2721, "/api/models/",
        "fragment of the download hand's POST /api/models/<id>/download; matrix E "
        "records the door absent (X, no download entry in the table "
@@ -437,7 +423,7 @@ FLEET_CASE(webhygiene, every_door_path_the_pages_call_resolves_against_the_serve
     // Two ledger entries are dead OPERATIONS, not dead paths: their
     // fragments resolve to prefix doors, but the action asked for is refused
     // (the why-strings cite the refusal sites). The print marks them so the
-    // inventory shows all seven ledger sites, not only the five dead paths.
+    // inventory shows all three ledger sites, not only the one dead path.
     const char* tag = ok ? (on_ledger ? "resolves+ledger  " : "resolves         ")
                          : (on_ledger ? "EXCEPTED(dead)   " : "DEAD(no ledger)  ");
     std::fprintf(stderr, "webhygiene-doors: %s %s:%zu %s\n", tag, s.file.c_str(), s.line,

@@ -1,12 +1,9 @@
-// Network panel: one document read from /api/network paints the machine's
-// links, wifi and doors, and one door (/api/network, posted) works
-// them. Every number here is the machine's own: rates come from the counter
-// pairs the server sampled, uptimes from the moments it saw a link change,
-// and every change answers with the machine's own tools' words - netsh on
-// Windows, netplan and the rest on Linux - never with a guess about what
-// probably happened. Controls the machine cannot honour are drawn turned off
-// beside the reason it gave, because a door that refuses honestly is worth
-// more than a button that lies.
+// Network panel: this server stands no network door. The document this panel
+// reads has no route anywhere in src, and host-radio control belongs to
+// control-mcp by operator ruling 2026-12-11, so building the door is out.
+// The panel renders its one honest state and stands there: no poll, no hand,
+// no request leaves the page. The painters that would draw a live document
+// stay in this file, uncalled, so a future real door finds its paint ready.
 (function () {
   const ui = window.ols;
   const E = ui.E;
@@ -23,11 +20,8 @@
   const scanHand = E("net-scan-hand");
   if (!line || !adaptersHost) return; // the page has no network panel
 
-  let snapshot = null; // the last whole document read
-  let scanDoc = null; // the last scan the radio answered (or the one kept)
-  let busy = false; // one change at a time, as the server keeps them
-  let scanning = false;
-  let firstScanAsked = false;
+  let snapshot = null; // the last whole document read (painters only, uncalled)
+  let scanDoc = null; // the last scan the radio answered (painters only)
   // What a person typed into a form survives a redraw: the values live here,
   // keyed by adapter or section, and the inputs are the window onto them.
   const formMemory = {};
@@ -101,40 +95,28 @@
     return text.length > width ? text.slice(0, width) + "…" : text;
   }
 
-  // ---------- the one working door ----------
-  // Every change is one post; the answer's own words go to the log, the
-  // toast, and - because the machine knows best now - straight into a fresh
-  // read.
+  // A chip's words live in its .cr span; writing them is one place.
+  function setChipWords(chip, words) {
+    const cr = chip && chip.querySelector(".cr");
+    if (cr) cr.textContent = words;
+  }
+
+  // ---------- the door that is not ----------
+  // Every change this panel could ask for travels through here, and the door
+  // it would post to does not exist: the server registers no network route
+  // anywhere in src, and host-radio control belongs to control-mcp by
+  // operator ruling 2026-12-11. So a change is refused in the open — the
+  // absence is named, nothing goes out, and the panel's one state stands.
   async function ask(body, doingWords) {
-    if (busy) {
-      ui.toastPush(
-        "one change at a time: the last one is still with the machine",
-        "warn",
-      );
-      return null;
-    }
-    busy = true;
-    ui.log("net: " + doingWords, "wait");
-    let answer = null;
-    try {
-      answer = await ui.api("/api/network", "POST", body);
-    } finally {
-      busy = false;
-    }
-    if (!answer) {
-      const why = ui.apiError || "the door said " + ui.apiStatus;
-      ui.log(
-        "net: " + doingWords + " - the door did not answer: " + why,
-        "err",
-      );
-      ui.toastPush(oneLiner(why, 160), "err");
-      return null;
-    }
-    const words = String(answer.words || "the machine said nothing");
-    ui.log("net: " + words, answer.did ? "ok" : "err");
-    ui.toastPush(oneLiner(words, 180), answer.did ? "ok" : "err", 12);
-    refresh().catch(function () {});
-    return answer;
+    ui.log(
+      "net: " +
+        doingWords +
+        " - refused: this server stands no network door; host radio control " +
+        "belongs to control-mcp",
+      "err",
+    );
+    ui.toastPush("refused: this server stands no network door", "err");
+    return null;
   }
 
   // A hand for a change: it reads turned-off whenever a change is in flight
@@ -1777,13 +1759,6 @@
       scanDoc = doc.scan;
       wifiShapeKey = ""; // the table belongs to the wifi block; let it redraw
     }
-    const features = doc.features || {};
-    // The first page on a machine with a radio asks for one scan of its own:
-    // a table that fills itself reads better than a hand no one pressed.
-    if (!firstScanAsked && features.scan && !scanDoc) {
-      firstScanAsked = true;
-      rescan(false);
-    }
     line.textContent =
       "live · " +
       String(doc.os || doc.platform || "a machine") +
@@ -1801,76 +1776,29 @@
     line.className = Number(doc.at) > 0 ? "meta-ok" : "meta";
   }
 
-  async function rescan(forced) {
-    if (scanning) return;
-    scanning = true;
-    const was = line.textContent;
-    if (forced)
-      line.textContent =
-        "the radio is scanning - it answers in a second or two…";
-    let doc = null;
-    try {
-      doc = await ui.api("/api/network/scan" + (forced ? "?fresh=1" : ""));
-    } finally {
-      scanning = false;
-    }
-    if (doc && doc.ok) {
-      scanDoc = doc;
-      wifiShapeKey = "";
-      if (snapshot) drawWifi(snapshot);
-      if (forced)
-        ui.log(
-          "net: the radio answered with " +
-            (Array.isArray(doc.networks) ? doc.networks.length : 0) +
-            " network" +
-            (Array.isArray(doc.networks) && doc.networks.length === 1
-              ? ""
-              : "s"),
-          "ok",
-        );
-    } else if (forced) {
-      ui.log(
-        "net: the scan did not answer" +
-          (doc && doc.note ? ": " + String(doc.note) : ""),
-        "err",
-      );
-    }
-    if (forced && doc) line.textContent = was;
-  }
-
-  async function refresh() {
-    const doc = await ui.api("/api/network");
-    if (!doc) {
-      offline();
-      return;
-    }
-    draw(doc);
-  }
-
-  function offline() {
-    line.textContent = "the network door did not answer";
+  // ---------- the one honest state ----------
+  // There is no document to paint: this server stands no network door. The
+  // renderer names the absence in the panel's own words, turns the chips from
+  // "not read" — a promise of a reading that will never come — to the plain
+  // fact, hides the re-scan hand that would call the equally dead scan door,
+  // and clears the shape keys so nothing stale can ever be drawn over it.
+  function standNoDoor() {
+    line.textContent =
+      "this server stands no network door — host radio control belongs to " +
+      "control-mcp";
     line.className = "meta";
-    if (adapterShapeKey) {
-      adapterShapeKey = "";
-    }
+    setChipWords(linksChip, "links: no door");
+    setChipWords(ratesChip, "traffic: no door");
+    setChipWords(wifiChip, "wifi: no door");
+    setChipWords(doorsChip, "changes: none asked");
+    if (scanHand) scanHand.hidden = true;
+    if (adapterShapeKey) adapterShapeKey = "";
     wifiShapeKey = "";
     settingsShapeKey = "";
   }
 
-  // ---------- hands and the loop ----------
-  if (scanHand)
-    ui.onPress(scanHand, function () {
-      rescan(true);
-    });
-
-  const kept = ui.lastReading("/api/network");
-  if (kept && kept.data) draw(kept.data);
-
-  async function main() {
-    // The server samples the counters every two seconds; the page reads at
-    // that pace, so every reading it draws is one the machine actually took.
-    await ui.poll(refresh, offline, 2000);
-  }
-
-  main();
+  // ---------- the state that stands ----------
+  // No hand is wired and no loop runs: there is nothing to ask and nothing to
+  // poll. The panel renders its absence once and stands there.
+  standNoDoor();
 })();
