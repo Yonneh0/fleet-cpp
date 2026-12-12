@@ -428,7 +428,7 @@ door — is predecessor behaviour, none of it living in this tree (`git grep` ov
 `web/` returns zero hits for `gJobOrder` and `waitForTurn`, and no reorder door stands in
 the door table at `src/servers/imagesvc.cpp:852-884`). What does stand is one worker,
 `Store::run` (`imagesvc.cpp:1712-1828`), which claims a queued job only when its model is
-already resident (`imagesvc.cpp:1686-1687`) — so a queued job whose model was never loaded
+already resident (`imagesvc.cpp:1734-1735`) — so a queued job whose model was never loaded
 waits forever, the worker never loading for a job, and no generation has ever completed on
 the live box (§ 16 records the capture); even with a model resident the generate door
 refuses, `iea_generate` answering "the sampler graph does not stand yet; the engine holds
