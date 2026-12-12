@@ -213,15 +213,18 @@ bool needs_token(std::string_view path) {
 // ---- the rejection ---------------------------------------------------------
 // MOVED verbatim from control_server.cpp (marker :228-229).
 
-// The rejection: 401 + fixed strict-JSON body. No echo of the token, no hint about which
-// check failed, no WWW-Authenticate (the ruling fixed the response to status + this body).
-// Cache-Control matches every other JSON reply in this file.
+// The rejection: 401 + the four-key honesty body (R-3a, lead ruling 2026-12-11 —
+// it supersedes the wave-4a fixed body). No echo of the credential, no hint about
+// which check failed, no WWW-Authenticate; the hint names the way in, not the
+// failure. Cache-Control matches every other JSON reply in this file.
 fleet::http::Response unauthorized_response() {
   fleet::http::Response r;
   r.status = 401;
   r.set_header("Content-Type", "application/json");
   r.set_header("Cache-Control", "no-store");
-  r.body = "{\"error\":\"unauthorized\"}";
+  r.body = "{\"code\":\"AUTH_FAILED\",\"message\":\"this door answers only "
+           "with a fleet credential\",\"detail\":\"\",\"hint\":\"the board's "
+           "key card mints one; pages read it through fleet-auth\"}";
   return r;
 }
 

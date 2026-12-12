@@ -458,22 +458,28 @@ void Server::dispatch(const fleet::http::Request& req, fleet::http::Response& re
   if (req.method == "HEAD") { // v1: HEAD unsupported, 405 is acceptable
     res.status = 405;
     res.set_header("Allow", "GET, POST");
-    res.set_header("Content-Type", "text/plain; charset=utf-8");
-    res.body = "405 Method Not Allowed\n";
+    res.set_header("Content-Type", "application/json");
+    res.body = "{\"code\":\"METHOD_NOT_ALLOWED\",\"message\":\"this path does not answer that "
+               "method\",\"detail\":\"\",\"hint\":\"the Allow header names the methods it does "
+               "answer\"}";
     return;
   }
 
   // Unknown path for POST (and every other method): 404.
   res.status = 404;
-  res.set_header("Content-Type", "text/plain; charset=utf-8");
-  res.body = "404 Not Found\n";
+  res.set_header("Content-Type", "application/json");
+  res.body = "{\"code\":\"NOT_FOUND\",\"message\":\"no door stands at this path\","
+             "\"detail\":\"\",\"hint\":\"the page's own door table names the paths that "
+             "answer\"}";
 }
 
 void Server::serve_static(std::string_view url_path, fleet::http::Response& res) {
   const auto not_found = [&res] {
     res.status = 404;
-    res.set_header("Content-Type", "text/plain; charset=utf-8");
-    res.body = "404 Not Found\n";
+    res.set_header("Content-Type", "application/json");
+    res.body = "{\"code\":\"NOT_FOUND\",\"message\":\"no door stands at this path\","
+               "\"detail\":\"\",\"hint\":\"the page's own door table names the paths that "
+               "answer\"}";
   };
   // Conservative v1 rule: absolute path only, and ANY occurrence of ".." is
   // refused — even in otherwise-legal names like "a..b". No realpath(): the
@@ -497,7 +503,7 @@ void Server::serve_static(std::string_view url_path, fleet::http::Response& res)
   {
     std::lock_guard<std::mutex> lk(config_mu_);
     // Optional allowlist gate (sessionweb F0): a non-empty set refuses every path
-    // not in it with the same bare 404, before the file is opened. The traversal
+    // not in it with the same four-key 404, before the file is opened. The traversal
     // refusals above stay the first gate; routes were consulted before the static
     // fallback, so a registered door can never be reached from here. Empty (the
     // default) changes nothing for any host.

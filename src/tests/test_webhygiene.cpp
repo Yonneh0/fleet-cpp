@@ -825,7 +825,7 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
       if (!to.empty() && to[0] != '/')
         to = "/" + to;
       if (to == "/")
-        to = "/index.html"; // serve_static maps the root (http_server.cpp:488-489)
+        to = "/index.html"; // serve_static maps the root (http_server.cpp:499-500)
       const std::string src_text = read_all(s.from);
       const bool absent = served.count(to) == 0;
       const bool a_fails = !absent && doorrefs_fail(src_text, routes);
