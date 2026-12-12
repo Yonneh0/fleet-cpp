@@ -260,6 +260,72 @@ FLEET_CASE(voicesvc, the_save_door_refuses_a_name_the_speak_door_could_never_rea
   srv.stop();
 }
 
+// dev-x1-renamewire-1: the rename door moved a voice onto a new name carrying
+// no .wav and left it listing but unresolvable — the same orphan the save door
+// refuses just above (cc07be8): resolve_voice_reference answers <stem>.wav
+// under the presets directory (voicesvc.cpp:679-690), so a voice renamed
+// extension-less lists and reads back yet can never speak. The rename door now
+// refuses a new name the speak door could never reach, in its own words; both
+// directions are pinned here — the .wav rename still lands and the voice
+// stands under the new name, and the extension-less rename is refused with the
+// old name still standing.
+FLEET_CASE(voicesvc, the_rename_door_refuses_a_new_name_the_speak_door_could_never_reach) {
+  Scratch s;
+  fleet::voicesvc::Store::Paths p{s.models, s.library, s.presets};
+  fleet::voicesvc::Store store(std::move(p), "no-such-voice-library-here.so");
+  fleet::httpsrv::Server srv;
+  fleet::voicesvc::register_doors(srv, store);
+  FLEET_CHECK(srv.start(0).ok());
+  const int port = srv.chosen_port();
+  const std::vector<unsigned char> tiny = {1u, 2u, 3u, 4u};
+
+  fleet::httpclient::ClientResponse resp;
+  fleet::Result r = fleet::httpclient::post(
+      "127.0.0.1", port, "/voice/api/voices/save", resp, 3000,
+      "{\"name\": \"kept.wav\", \"data\": \"" + b64(tiny) + "\"}", "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 200);
+
+  // The .wav direction still renames — and the voice stands under the new name.
+  r = fleet::httpclient::post("127.0.0.1", port, "/voice/api/voices/rename", resp, 3000,
+                              "{\"from\": \"kept.wav\", \"to\": \"renamed.wav\"}",
+                              "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 200);
+  r = fleet::httpclient::get("127.0.0.1", port, "/voice/api/voices/renamed.wav", resp, 3000);
+  FLEET_CHECK_EQ(resp.status, 200);
+  {
+    const Json vone = parse_body(resp.body);
+    FLEET_CHECK_EQ(vone.find("name")->as_string(), "renamed.wav");
+  }
+
+  // The extension-less direction is refused, and the refusal says why: the new
+  // name that was refused and the .wav it must carry, not a bare BAD_ARGS.
+  r = fleet::httpclient::post("127.0.0.1", port, "/voice/api/voices/rename", resp, 3000,
+                              "{\"from\": \"renamed.wav\", \"to\": \"orphaned\"}",
+                              "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 400);
+  const Json refusal = parse_body(resp.body);
+  const Json* message = refusal.find("message");
+  FLEET_CHECK(message != nullptr);
+  FLEET_CHECK(message->is_string());
+  FLEET_CHECK(message->as_string().find("orphaned") != std::string::npos);
+  FLEET_CHECK(message->as_string().find(".wav") != std::string::npos);
+
+  // Nothing moved under the refused name: the voice still stands at its old
+  // name, and the list still holds the one voice that can speak.
+  r = fleet::httpclient::get("127.0.0.1", port, "/voice/api/voices/renamed.wav", resp, 3000);
+  FLEET_CHECK_EQ(resp.status, 200);
+  r = fleet::httpclient::get("127.0.0.1", port, "/voice/api/voices", resp, 3000);
+  FLEET_CHECK_EQ(resp.status, 200);
+  {
+    const Json vlist = parse_body(resp.body);
+    FLEET_CHECK_EQ(vlist.find("total")->as_int64(), 1);
+  }
+  srv.stop();
+}
+
 FLEET_CASE(voicesvc, the_job_door_answers_a_refusal_in_words_for_a_job_that_never_stood) {
   Scratch s;
   fleet::voicesvc::Store::Paths p{s.models, s.library, s.presets};

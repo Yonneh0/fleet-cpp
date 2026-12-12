@@ -1557,3 +1557,103 @@ FLEET_CASE(webhygiene, every_name_the_pages_post_to_the_save_door_carries_the_wa
     std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
   FLEET_CHECK_EQ(bad.size(), 0u);
 }
+
+// Addendum 20 (dev-x1-renamewire-1, 2026-12-12) — the rename wire: every
+// rename call site in the web scripts posts the body the rename door reads,
+// and the new name it hands the door carries the .wav ending. The door reads
+// `from` and `to` (src/servers/voicesvc.cpp:995-997) and refuses any other
+// body with "the rename body names no voices" (:999-1000); the page's hand
+// posted {name, new_name} at the fork (web/voice.js:1507-1510) — keys the door
+// does not read — so every rename the page attempted answered that refusal,
+// and no pin saw the wire from either end. This case holds the page to the
+// door: at every /voice/api/voices/rename literal in a web script it demands
+// the from: and to: keys within reach of the call, forbids the new_name: key
+// the fork carried, and holds the value of to: to the same three-form wav law
+// the save pin above states — the wavVoiceName( call itself, a .wav string
+// literal, or a local this file shows wavVoiceName formed — because the rename
+// door refuses a new name carrying no .wav (Store::voice_rename, the save
+// door's orphan law carried across: resolve_voice_reference, :679-690,
+// answers <stem>.wav alone, so a renamable-away ending orphans the voice).
+// What this pin witnesses: the key shape the door reads and the new name's
+// origin at the call. What it cannot see: a call that builds the body object
+// elsewhere and hands it in whole, and a to: local reassigned to a non-wav
+// value after wavVoiceName formed it — the same blind spots addendum 19
+// names for the save sites.
+FLEET_CASE(webhygiene, the_voice_page_renames_under_the_names_the_door_reads) {
+  std::vector<std::string> bad;
+  std::size_t rename_sites = 0;
+  for (const auto& name : web_files(".js")) {
+    const std::string file = "web/" + name;
+    const std::string text = read_all(file);
+    if (text.empty()) {
+      bad.push_back(file + ": unreadable or empty from the repo root");
+      continue;
+    }
+    const std::regex rename_lit(R"re((["'`])/voice/api/voices/rename\1)re");
+    std::size_t sites_here = 0;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), rename_lit);
+         it != std::sregex_iterator(); ++it) {
+      ++sites_here;
+      const std::size_t at = static_cast<std::size_t>(it->position(0)) + it->length(0);
+      const std::size_t end = std::min(at + 600, text.size());
+      const std::string after = text.substr(at, end - at);
+      const std::size_t line =
+          static_cast<std::size_t>(std::count(text.begin(), text.begin() + at, '\n')) + 1;
+      if (after.find("from:") == std::string::npos)
+        bad.push_back(file + ":" + std::to_string(line) +
+                      ": the rename call carries no from: field, the current name the door "
+                      "reads");
+      if (after.find("to:") == std::string::npos)
+        bad.push_back(file + ":" + std::to_string(line) +
+                      ": the rename call carries no to: field, the new name the door reads");
+      if (after.find("new_name:") != std::string::npos)
+        bad.push_back(file + ":" + std::to_string(line) +
+                      ": the rename call still carries new_name:, the key the door does not "
+                      "read");
+      const std::regex to_field(R"re(\bto:\s*)re");
+      std::smatch tm;
+      if (!std::regex_search(after, tm, to_field))
+        continue; // the missing-field complaint above already carries this site
+      const std::string value =
+          after.substr(static_cast<std::size_t>(tm.position(0)) + tm.length(0), 160);
+      // Form one: the value is the ending-forming helper itself.
+      if (value.rfind("wavVoiceName(", 0) == 0)
+        continue;
+      // Form two: a string literal carrying the .wav ending.
+      bool wav_literal = false;
+      if (!value.empty() && (value[0] == '"' || value[0] == '\'')) {
+        const std::size_t close = value.find(value[0], 1);
+        if (close != std::string::npos) {
+          const std::string literal = value.substr(1, close - 1);
+          wav_literal = literal.size() >= 4 && literal.compare(literal.size() - 4, 4, ".wav") == 0;
+        }
+      }
+      if (wav_literal)
+        continue;
+      // Form three: a local this file shows wavVoiceName formed.
+      const std::regex lead(R"re(^\s*([A-Za-z_][A-Za-z0-9_]*))re");
+      std::smatch lm;
+      if (std::regex_search(value, lm, lead)) {
+        const std::string local = lm[1].str();
+        const std::regex assigned("\\b" + local + "\\s*=\\s*wavVoiceName\\s*\\(");
+        if (std::regex_search(text, assigned))
+          continue;
+      }
+      {
+        const std::string shown = value.substr(0, std::min<std::size_t>(value.size(), 60));
+        bad.push_back(file + ":" + std::to_string(line) +
+                      ": the new name posted to the rename door is neither wavVoiceName(, a .wav "
+                      "string literal, nor a local wavVoiceName formed: " +
+                      shown);
+      }
+    }
+    if (sites_here == 0)
+      continue;
+    rename_sites += sites_here;
+  }
+  if (rename_sites == 0)
+    bad.push_back("no web script carries a /voice/api/voices/rename call — the law sees nothing");
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
