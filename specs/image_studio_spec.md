@@ -24,10 +24,14 @@ law — absence is law-conformant). See matrix §E.
 
 ## 0. Shape and related files
 
-One engine stands behind this module: the vendored **stable-diffusion.cpp** library,
-linked into the same process as everything else (see spec.md §0). There is no second
-executable, no python, no subprocess for drawing — the library answers in-process, and
-what it hands back (pixels, frames, sound) this machine writes to disk itself.
+One engine stands behind this module — as a separate library, not in-process:
+`libfleet-engine.so`, built by `make engine` from `src/engine/engine.cpp` (Makefile:632-643)
+and reached through the dlopen seam at `src/engine/engine_api.h`, never linked into the
+server, absent by default so every dependent door answers the honest refusal. The vendored
+**stable-diffusion.cpp** is the predecessor's shape — pinned per VENDORED.md, built by
+nothing in this tree; the OLS-era file map below describes it. There is no second
+executable, no python, no subprocess for drawing — the engine answers through the seam,
+and what it hands back this machine writes to disk itself.
 
 | File | What stands in it |
 | --- | --- |
@@ -87,7 +91,13 @@ What this machine can draw stands in three hand-written tables beside one row li
 `ImageService.cpp`. A model is **known** because it is in the row list — nothing is
 discovered from disk, and nothing is offered that the tables do not name.
 
-### 1.1 The row list (`kModelList`)
+### 1.1 The row list
+
+There is no `kModelList` symbol in the tree (zero `src/` hits); the card list is the
+weights-directory scan at runtime — `scan_dir(paths_.weights, rows, why)` at
+imagesvc.cpp:866, cards ARE the weights directory (imagesvc.cpp:859-863), `holds` set
+only via `recompute_holds` — so §1.1's table is illustrative pack vocabulary, not a
+tree-fact, and the real row count is whatever the weights directory holds on the machine.
 
 One row per model: `id`, `name`, `repo`, `steps`, `guidance`, a demo `prompt`, a shipped
 `negative`, optional `sigmas`, an optional `civitaiVersion`, the `files` the model is made
