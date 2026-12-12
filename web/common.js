@@ -1504,6 +1504,9 @@
   // the page you are on. Page content itself lives in each page's own file.
   // The home tab stands at the left, and the two studios read to its right: the
   // machine is what a person looks at first, and the page the bare address opens.
+  // The sessions entry is the one that names another host on purpose: the
+  // session forensics page belongs to the sessionweb tool, which serves it from
+  // its own loopback address, not from this page's host.
   const NAV = [
     [
       "index.html",
@@ -1519,6 +1522,11 @@
       "voice.html",
       "voice studio",
       "Speak text with the audio.cpp engines: voices, models, renders.",
+    ],
+    [
+      "http://127.0.0.1:9333/sessions.html",
+      "sessions",
+      "Browse the session corpus: chats, tool calls, files and trees, served by the sessionweb tool on the fleet box loopback.",
     ],
   ];
   // The header carries only what every page needs about the work: what the
