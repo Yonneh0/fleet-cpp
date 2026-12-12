@@ -60,6 +60,14 @@
 //       once with zero inline styles. studio.html is the tree's other
 //       non-conforming page and belongs to another lane, so the pin is
 //       scoped to sessions.html.
+//   Addendum 16 adds the shared-stylesheet pin for the studio page
+//       (dev-x1-studio-2, 2026-12-12): web/studio.html must carry
+//       <link rel="stylesheet" href="style.css">, no inline <style> block,
+//       and no inline style= attribute. The sessions pin scoped itself to
+//       sessions.html because studio.html belonged to another lane; this
+//       unit is that lane. The measured defect at landing: one inline
+//       <style> block (21,016 B measured including the tags, 21,001 B
+//       inner) and six style= attributes, and no stylesheet link.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
 //   (3) inline `style=` — DIRTY (studio.html x6; sessions.html carried x3 at
@@ -76,7 +84,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 10.
+// Case count: 11.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -1254,6 +1262,65 @@ FLEET_CASE(webhygiene,
     if (blocks != 0)
       bad.push_back("web/sessions.html carries " + std::to_string(blocks) +
                     " inline style block(s)");
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+// Addendum 16 (dev-x1-studio-2, 2026-12-12) — the shared-stylesheet pin for
+// the studio page, the sessions pin's sibling. The measured defect it fails
+// on: web/studio.html carried one inline <style> block (21,016 B measured
+// including the tags, 21,001 B inner), six inline style= attributes, and no
+// stylesheet link, while the web design law (AGENTS.md §2, operator ruling
+// 2026-12-12) puts the page on the shared end-of-era sheet. Addendum 15
+// scoped itself to sessions.html because studio.html belonged to another
+// lane; this unit is that lane. The law stated: the page links the shared
+// stylesheet through a <link> tag carrying both rel="stylesheet" and
+// href="style.css" — attribute order inside the tag is not pinned — carries
+// no inline <style> block, and carries no inline style= attribute. The
+// style= test is this page's own addition: the design law's conformance
+// measure is zero inline styles, and the six sites are part of the same
+// defect; the B7e census row in specs/conformance_matrix.md moves with the
+// migration commit.
+FLEET_CASE(webhygiene, the_studio_page_links_the_shared_stylesheet_and_carries_no_inline_style) {
+  const std::string text = read_all("web/studio.html");
+  std::vector<std::string> bad;
+  if (text.empty()) {
+    bad.push_back("web/studio.html: unreadable or empty from the repo root");
+  } else {
+    const std::regex link_tag(R"re(<link\b[^>]*>)re");
+    bool linked = false;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), link_tag);
+         it != std::sregex_iterator(); ++it) {
+      const std::string tag = it->str();
+      if (tag.find("rel=\"stylesheet\"") != std::string::npos &&
+          tag.find("href=\"style.css\"") != std::string::npos)
+        linked = true;
+    }
+    if (!linked)
+      bad.push_back("web/studio.html: no link tag carries rel=stylesheet for style.css");
+    const std::regex style_block(R"re(<style\b)re", std::regex::icase);
+    std::size_t blocks = 0;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), style_block);
+         it != std::sregex_iterator(); ++it)
+      ++blocks;
+    if (blocks != 0)
+      bad.push_back("web/studio.html carries " + std::to_string(blocks) + " inline style block(s)");
+    // The style= attribute law, scoped to this page: `style` followed by `=`
+    // and a quote. The page's JS property writes (node.style.x = …) carry a
+    // dot between style and the assignment and do not match this form;
+    // measured against the pre-migration file the regex finds exactly the
+    // six markup sites and zero script sites.
+    const std::regex style_attr(R"re(\bstyle\s*=\s*["'])re");
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), style_attr);
+         it != std::sregex_iterator(); ++it) {
+      const std::size_t line =
+          static_cast<std::size_t>(std::count(text.begin(), text.begin() + it->position(0), '\n')) +
+          1;
+      bad.push_back("web/studio.html:" + std::to_string(line) +
+                    " carries an inline style= attribute");
+    }
   }
   for (const std::string& b : bad)
     std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
