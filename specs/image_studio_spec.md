@@ -52,9 +52,8 @@ Every door below is behind the credential and the rate gate like everything else
 | Door | Method | What it opens |
 | --- | --- | --- |
 | `/api/models` | GET | Every model this machine knows, with what is on disk. |
-| `/api/generate` | POST | A run: a picture or a clip. Answers 202 with a job id. |
-| `/api/models/<id>/download` | POST | Fetch a model's weights. Answers 202 with a job id. |
-| `/api/models/<id>/load` | POST | Open a model's weights. Answers 202 with a job id. |
+| `/api/generate` | POST | A run: a picture or a clip. Answers 200 with a job id. |
+| `/api/models/<id>/load` | POST | Open a model's weights. Answers 200 — the shipped door is `/api/image/model/load`, answering `{"ok":true}` or its own refusal words (note below). |
 | `/api/unload` | POST | Let one model go. |
 | `/api/jobs` | GET | Every job this engine keeps, newest first, with its place in the line. |
 | `/api/jobs/<id>` | GET | One job's whole record. |
@@ -80,8 +79,8 @@ such route, and the load door the service actually stands is `POST /api/image/mo
 (`imagesvc.cpp:818`, handler `imagesvc.cpp:2260-2269`), which names the card's `id`
 (optionally `quant`) and answers `{"ok":true}` or its own refusal words - it is not a job
 door, and answers no 202 and no job id. The page's load hands asked the design row until
-B15 retargeted them to the real door (`web/app.js`, `web/monitor.js`); the download row
-above stands under the same shipped gap stated in §2.
+B15 retargeted them to the real door (`web/app.js`, `web/monitor.js`); the download door
+remains the shipped gap stated in §2, and §4.4 below describes its design.
 
 ---
 
@@ -357,7 +356,7 @@ the card this instant.
 
 ## 7. The run
 
-`POST /api/generate` takes a json body and answers 202 with `{"job_id": "img-…"}`. The
+`POST /api/generate` takes a json body and answers 200 with `{"job_id": "img-…"}`. The
 body's fields, and what they mean:
 
 | Field | Default | Meaning |
@@ -658,7 +657,10 @@ as conformance — an honest X beats a fake P — and each stays open until it c
   (measured: zero hits for Range/206/413/416); its file door caps at 64 MiB and answers over
   cap with CapabilityUnavailable (imagesvc.cpp:2145-2153).
 - **generate answers 200 where the predecessor answered 202.** The `job_id` envelope matches;
-  the status does not (~/recovered/ols-source/apiserver.cpp:2949, :3707 vs imagesvc.cpp:2282 + http.hpp:52).
+  the status does not (~/recovered/ols-source/apiserver.cpp:2949, :3707 vs imagesvc.cpp:2282 +
+  http.hpp:52). The predecessor's 202-and-poll pattern is named-not-owed: this tree answers
+  with the picture, and a job-poll door would be a redesign — recorded here so its absence
+  reads as decided.
 - **Gallery states no offset window.** The predecessor's answer "states the window it served
   and how many records the machine holds"; fleet's `gallery_doc` answers `{items,total}`
   without the window (imagesvc.cpp:1793-1807).

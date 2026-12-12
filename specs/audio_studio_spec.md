@@ -22,7 +22,7 @@ library, save voices as presets, and report honestly when no engine stands. The 
 (one daemon, one token, words-for-refusals, spec-or-nothing).
 
 ## 1. The shipped shape in fleet-cpp (measured 2026-12-10)
-Server side: `src/servers/voicesvc.hpp` (113 L) + `src/servers/voicesvc.cpp` (925 L),
+Server side: `src/servers/voicesvc.hpp` (113 L) + `src/servers/voicesvc.cpp` (942 L as of 2026-12-12),
 registered by fleet-control. Law comment voicesvc.cpp:1-6: one table of names, one wiring
 pass, the same law the image studio lives by — the seam is dlopen'd, never linked; its
 absence is a REPORTED state, and every door that needs it answers in words when nothing
@@ -37,13 +37,13 @@ and the byte door serves exactly those files and nothing else.
 | /voice/api/model-stats | GET | resident/loaded model stats |
 | /voice/api/library | GET | renders the board has spoken |
 | /voice/api/voices | GET | saved voice presets |
-| /voice/api/library/delete | POST | {name\|id\|file} — one render gone (:729-738) |
-| /voice/api/voices/save | POST | preset body -> voice_save (:739-740) |
-| /voice/api/voices/rename | POST | {from,to} (:741-747) |
-| /voice/api/voices/delete | POST | {name} (:748-753) |
-| /voice/api/speak | POST | text+voice+model -> {job_id, state:"done", wav:"/voice/audio/<name>"} (:754-764) |
-| /voice/api/listen | POST | REFUSES IN WORDS: "this board carries no speaker you can listen through; the render stands in the library" (:766-772) |
-Plus the byte door `/voice/audio/<name>` (speak reply :762; library rows :302) — audio_bytes
+| /voice/api/library/delete | POST | {name\|id\|file} — one render gone (:746-755) |
+| /voice/api/voices/save | POST | preset body -> voice_save (:756-757) |
+| /voice/api/voices/rename | POST | {from,to} (:758-764) |
+| /voice/api/voices/delete | POST | {name} (:765-770) |
+| /voice/api/speak | POST | text+voice+model -> {job_id, state:"done", wav:"/voice/audio/<name>"} (:771-782) |
+| /voice/api/listen | POST | REFUSES IN WORDS: "this board carries no speaker you can listen through; the render stands in the library" (:783-790) |
+Plus the byte door `/voice/audio/<name>` (speak reply :777-779; library rows :301-307) — audio_bytes
 serves finished render bytes (hpp:67-68).
 
 Refusal voice: every non-2xx answers the honesty shape {code,message,detail,hint} via
@@ -75,7 +75,7 @@ with its byte-door path immediately (synchronous speak today).
 actually asks (hpp:1-2).
 
 ## 3. Suites
-- test_voicesvc.cpp: 3 cases (doors on a Store without engine; honest absence states)
+- test_voicesvc.cpp: 4 cases (doors on a Store without engine; honest absence states)
 - test_tts.cpp: 5 cases (census 2026-12-11); the synthesis case stands or falls with the
   Qwen3Tts library on the box — on a library-less box it answers the honest refusal,
   recorded, not skipped

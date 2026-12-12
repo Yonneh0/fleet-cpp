@@ -45,8 +45,11 @@ Machine-specific paths stay out of tracked sources.
 - **Image studio** — the `/api/image/*` doors in `src/servers/imagesvc.cpp` plus the engine
   seam `src/engine/engine_api.h`: a dlopen'd ggml-Vulkan GGUF engine, never linked into the
   server, absent by default so every image door answers the honest "no engine standing"
-  refusal. Linking the engine statically is a regression of the seam law. No engine
-  implementation is in-tree; engine wiring is its own pack. Spec: `specs/image_studio_spec.md`.
+  refusal. Linking the engine statically is a regression of the seam law. The engine
+  implementation stands in-tree and partial — `src/engine/engine.cpp` since the root commit
+  carries handshake, container refusal, device enumeration, quant table and load, while
+  `iea_generate` is not implemented yet and refuses honestly (engine.cpp:10); engine wiring
+  is its own pack. Spec: `specs/image_studio_spec.md`.
 - **Session forensics** — memoryd's `/api/sessions*` doors are the production surface;
   `web/sessions.html` browsed by `src/tools/sessionweb.cpp` over a corpus root given as an
   argument: every session, chat previews, user-message and tool-call tables, file table and
@@ -59,12 +62,20 @@ Machine-specific paths stay out of tracked sources.
 - **Audio studio (shipped, engine fleet-side)** — the `/voice/api/*` doors in
   `src/servers/voicesvc.cpp`, mounted on fleet-control and gate-covered like `/api/`: speak with
   installed TTS models, keep a library, save voices. The qwen3-TTS engine rides a dlopen seam
-  (`src/tts/seam.hpp`) and stood live on the fleet's NUC 2026-12-10. Spec:
+  (`src/tts/seam.hpp`) and stood live on the fleet's NUC 2026-12-10. Scope law (operator,
+  2026-12-11 — it keeps toggling back and forth across the project's history, so it is
+  written in both places): **qwen3-TTS only** — no second engine, no STT spine, nothing
+  resembling the old multi-engine surface; the owed order from the spec's §6 is ICL cloning,
+  then embedding extract/cache, then exposing the frozen generation params; streaming and
+  raw-sample entry points are named, not owed. Spec:
   `specs/audio_studio_spec.md` (RECONSTRUCTED — see its provenance note).
 - **Planned recovery surfaces** — the OCR studio and the remaining open-local-services surfaces
   are planned work items: ports of the predecessor's services, each coming up behind the same
-  door law. No OCR code exists; the bullet exists so no reader mistakes its absence for an
-  omission.
+  door law. OCR recovery is out of scope for the finished product: no unit is packaged for
+  it, and the stashed GGUF weights (DeepSeek-OCR, chandra-ocr-2 — sizes in PLAN.md) have
+  never been loaded by anything in the tree. (Retyped 2026-12-12: the prior "No OCR code
+  exists" was an unmeasured negative the lead ruled out of the law file; a sweep against
+  the earlier wording's "never loaded" claim found zero OCR-adjacent code in `src/`.)
 - **Libraries and vendoring** — `src/gitcore` (ground-up git: wire, objects, packfile,
   receive, serve), `src/core` (http, json, store, auth, test harness), the ggml subtree and
   vendored zstd under `third_party/`. `src/servers/webd.cpp` is the dev-only alternate host;
