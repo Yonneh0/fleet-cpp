@@ -41,17 +41,23 @@ other tracked source carries a machine-specific path (lead ruling 2026-12-12).
   shipped is a defect.
 - **Web UI design law (operator ruling 2026-12-12)** — the fleet-cpp web surface keeps the **end-of-era
   open-local-services page design, layout and style**. The baseline is a measured artifact, not a taste, and it
-  lives **on the fleet NUC**, not on the edit box: `yonneh@10.255.0.9:~/recovered/ols-source/` — re-measured
-  2026-12-12, `style.css` 111,616 B, `MANIFEST.json` 9,214 B, with `app.js`, `chat.js`, `tts.js`, `ocr.js` and
-  `voice.js` among the recovered webui files (the `sessioncat` recovery is described at matrix `:357`). **Web
-  units read that baseline over SSH, read-only** — it is a recovered-operator artifact: read it when a task
-  names it, never write to it, never copy it into the tree, never commit it. **Re-designing the webui is not an
-  available move** — no new layouts, no restyling, no modernising pass, and no question to the operator about
-  how a page should look. Work is additive on that baseline: the index/status page carries the inference and
-  memory **graphs and activity monitors only** — the trackers for inference on the R9, X1, UM780 and MSI, and
-  memoryd's inference on the NUC — with no content, details or controls there; and the header navigation gains
-  entries for the session tooling, the fleet board and the memory controls. A web unit that changes look or
-  layout without an explicit operator request is a defect even when its tests pass.
+  lives **on MSI**, the box that ran it: `Yonneh@10.255.0.11:C:\Projects\open-local-services\webui\` — the
+  **deployed** end-of-era webui, era mtimes 2026-10-31 to 2026-11-20, measured 2026-12-12 over control-mcp SSH
+  read-only: `style.css` 100,696 B (`9DE0B23BB2ED6C80`), `app.js` 193,906 B, `monitor.js` 98,476 B, `common.js`
+  73,716 B, `network.js` 51,029 B, `voice.js` 114,985 B, `index.html` 5,378 B, `imagegen.html` 21,373 B,
+  `voice.html` 16,393 B, `config.js` 15,461 B, `key-shim.js` 9,564 B, `status-cache.js` 13,248 B. That tree has
+  **no `.git`**, so it is pinned by this size/mtime/hash table, not by a commit. **Not the baseline:** the NUC's
+  `yonneh@10.255.0.9:~/recovered/ols-source/` is a **recovery artifact** — a flat tree whose every file is dated
+  2026-12-11, the day it was recovered, with `*.report.json` siblings beside each, and whose `app.js` is 15,820 B
+  where the deployed file is 193,906 B. It is useful for the `sessioncat` source recovery at matrix `:357` and it
+  is **not** what any page rendered, so no web unit measures look against it. **Web units read the MSI baseline
+  read-only** — operator territory (R10): never write to it, never copy it into the tree, never commit it.
+  **Re-designing the webui is not an available move** — no new layouts, no restyling, no modernising pass, and no
+  question to the operator about how a page should look. Work is additive on that baseline: the index/status page
+  carries the inference and memory **graphs and activity monitors only** — the trackers for inference on the R9,
+  X1, UM780 and MSI, and memoryd's inference on the NUC — with no content, details or controls there; and the
+  header navigation gains entries for the session tooling, the fleet board and the memory controls. A web unit
+  that changes look or layout without an explicit operator request is a defect even when its tests pass.
 - **Project studio** — `web/studio.html` against the `/api/project/*` doors
   (`src/servers/projectsvc.cpp`) and the smart-HTTP git doors `/git/<slug>/*`
   (`src/gitcore/serve.cpp`, `src/gitcore/serve_receive.cpp`): code and docs browsing,
