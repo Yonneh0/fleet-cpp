@@ -253,7 +253,7 @@ Concretely, as the shipped code stands it (`imagesvc.cpp:1225-1310`):
   with the names it does answer to (`imagesvc.cpp:1239-1256`) — nothing is invented and
   nothing is opened short.
 - What the row's card shows as `uses_quant` is the rung the engine said stands in use
-  (`loaded_info`, imagesvc.cpp:753-774); where a file's own form *is* a named rung, that
+  (`loaded_info`, imagesvc.cpp:790-814); where a file's own form *is* a named rung, that
   rung's name is said, so a page never reads "no form in use" about bytes that are one of
   the named forms.
 
@@ -808,9 +808,9 @@ stands under `src/`.
 
 ### The job record, whole
 
-One job stands as the `Job` struct (`imagesvc.hpp:150-165`): `id`, `model_id`, `kind`
+One job stands as the `Job` struct (`imagesvc.hpp:154-169`): `id`, `model_id`, `kind`
 (`still` or `clip`), `state` — one of `queued`, `running`, `cancelling`, `done`,
-`failed`, `cancelled` (`imagesvc.hpp:154`) — `percent`, `stage` (the engine's word,
+`failed`, `cancelled` (`imagesvc.hpp:158`) — `percent`, `stage` (the engine's word,
 relayed verbatim), `output` (the file name once it exists), `error` (the engine's
 sentence when the job failed), `seq` (monotonic per boot, the page's dedupe key),
 `created` (ISO-8601 UTC seconds), `request` (the ask kept verbatim for the

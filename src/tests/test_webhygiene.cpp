@@ -1419,9 +1419,9 @@ FLEET_CASE(webhygiene, the_shared_sheet_carries_a_global_hidden_rule) {
 // /api/generate carries the run's negative prompt under the name the door
 // reads. The door reads `negative` (src/servers/imagesvc.cpp:1460-1462) —
 // the engine contract's own name (src/engine/engine_api.h:156, iea_generate
-// takes `negative`) — and the page posted `negative_prompt` (web/app.js:1234
-// at the fork), so every negative prompt the page asked for was dropped at
-// the door. This pin states both halves of the landed wire: the wrong name
+// takes `negative`) — and the page posted `negative_prompt` at the fork, on
+// the line the fix rewrote, so every negative prompt the page asked for was
+// dropped at the door. This pin states both halves of the landed wire: the wrong name
 // stands nowhere in the page script, and the name the door reads stands in
 // it. The page-side name is pinned here because the door-side pin lives in
 // the suite that can see the run's params (imgsvc, the wire pin there); a
