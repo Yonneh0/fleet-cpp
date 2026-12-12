@@ -379,7 +379,7 @@ invented** — and where a mapped file does not exist, that is recorded rather t
 | builder file | fleet-cpp reality | status |
 |---|---|---|
 | `SPEC.md` | **this file** — the top-level spec, consolidating `specs/` | new 2026-12-12 |
-| `RULES.md` | **does not exist.** `AGENTS.md` carries the operating law (R1–R12, gate commands, auth law, design law, reserved decisions) and every brief instantiates from it | **[open]** instantiation is a lead decision |
+| `RULES.md` | **exists** — the operating law: R1–R12, the tiered gate, endpoint classes, commit discipline, the rulings of record. The `AGENTS.md` facts/law split is **landed** (2026-12-12): law lives here, public repo facts live in `AGENTS.md`, and every brief instantiates from this file | **[read]** `RULES.md` |
 | `PLAN.md` | **retired by ruling 2026-12-11** in favour of ranked work through `receiving`; there is no tracked PLAN file | **[read]** `specs/spec.md:6-7` |
 | `BLOCKED.md` | **does not exist.** Hard blockers are carried in the lane ledger and routed to the operator by the lead | **[open]** |
 | `PROGRESS.md` | **retired 2026-12-11**: "chronicles live in commit messages, status lives in the specs, gaps live in the matrix" | **[read]** `specs/spec.md:6-7` |
@@ -529,6 +529,7 @@ Named so no lane rediscovers them as "obvious work":
 | document | role |
 |---|---|
 | **`SPEC.md`** | this file — top-level spec, consolidated, developable alone |
+| **`RULES.md`** | **the sole operating law** — R1–R12, the rulings of record, the tiered gate, endpoint classes, commit discipline; `AGENTS.md` carries public repo facts only and defers to it |
 | `AGENTS.md` | public repo facts **and** operating law (R1–R12) |
 | `specs/spec.md` | the core anchor: binaries, house law, state of record, docs map |
 | `specs/memory_spec.md` | claim store, claim ladder and provenance, MCP, dream cycle, RSI loop, verification ladder (`ck-` certs) |
