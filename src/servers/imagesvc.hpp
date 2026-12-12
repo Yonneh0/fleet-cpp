@@ -269,6 +269,15 @@ public:
   Json cards();
   Json residency_json();
   Json jobs_json();
+  // The negative prompt the queued run named `job_id` asked to leave out — the
+  // `negative` the generate door read from its body (imagesvc.cpp:1412-1414,
+  // the engine contract's own name, engine_api.h:156). The run's engine args
+  // are not Job fields; they stand beside the job until the worker takes them
+  // (RunParams, imagesvc.cpp), so this is the queue's own answer to what a run
+  // asked, askable with no engine standing. Empty when no run stands under the
+  // id, or once the worker has taken the job. Pinned by test_imagesvc.cpp's
+  // wire case, which sends the page's actual body and reads the answer back.
+  std::string queued_negative(const std::string& job_id);
   Json gallery_json(std::int64_t before, std::int32_t page);
   Json refs_json();
   Json prefs_json();

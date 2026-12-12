@@ -1064,6 +1064,17 @@ Json Store::jobs_json() {
   return Json::make_array(std::move(rows));
 }
 
+std::string Store::queued_negative(const std::string& job_id) {
+  std::lock_guard<std::mutex> lk(mu_);
+  // The run's params stand beside the job until the worker takes them
+  // (enqueue stores them in the residency row; run() erases the row when it
+  // takes the job); the queue's answer to "what did this run ask to leave
+  // out" is that row's negative, or empty when no row stands under the id.
+  const StoreResidency& res = store_residency_ref(this);
+  const auto it = res.params.find(job_id);
+  return it == res.params.end() ? std::string() : it->second.negative;
+}
+
 Json Store::gallery_json(std::int64_t before, std::int32_t page) {
   std::vector<Json> items;
   std::int64_t total = 0;

@@ -826,9 +826,18 @@ does, hand by hand, each with its witness:
   and handed to `POST /api/generate` (`web/app.js:2716-2724`, `web/app.js:2754`); the
   three switches (`tiling`, `sage_attn`, `cpu` — `web/app.js:65-67`) are kept through
   `POST /api/prefs` (`web/app.js:132-136`) and never reach the engine (§ 7, § 10).
-  The door reads what § 7's table names and nothing else: the page's `negative_prompt`
-  (`web/app.js:1234`) travels under a name the door does not read — it reads `negative`
-  (`imagesvc.cpp:1412-1414`) — and `count` (`web/app.js:1241-1244`), `references`
+  The door reads what § 7's table names and nothing else: the negative prompt
+  travels under the contract's name at both ends — the page posts it as `negative`
+  (`web/app.js:1234`, and the field's page-side readers at `web/app.js:1577`,
+  `web/app.js:1615`, `web/app.js:2181` and `web/app.js:3752` carry the same name)
+  and the door reads `negative` (`imagesvc.cpp:1412-1414`, the name
+  `engine_api.h:156` gives it). The fork carried the page-side name as
+  `negative_prompt`, which the door does not read, so every negative prompt the
+  page asked for was dropped; dev-x1-wire-1 closed it and pinned it from both
+  ends — `src/tests/test_webhygiene.cpp:1418-1450` holds the page script to the
+  contract name, and `src/tests/test_imagesvc.cpp:575-616` sends the page's
+  actual body through the door and reads the run's negative back through
+  `Store::queued_negative`. And `count` (`web/app.js:1241-1244`), `references`
   plural (`web/app.js:1252-1254`), `strength` (`web/app.js:1256`) and
   `tiling`/`sage_attn` (`web/app.js:1250-1251`) ride no part of the run (§ 7).
 - **Watches the line.** Standing jobs are watched through the page's pending cards and

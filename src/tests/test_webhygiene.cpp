@@ -79,6 +79,14 @@
 //       page load; the page's only state change on the pane is
 //       sec.hidden = false (sessions.html:366) and it never sets
 //       style.display, so nothing else hid or showed it.
+//   Addendum 18 adds the run-body wire pin (dev-x1-wire-1, 2026-12-12):
+//       the image page posts the run's negative prompt under the name the
+//       generate door reads — `negative`, the engine contract's own name
+//       (engine_api.h:156) — and the wrong name the page carried at the fork
+//       (negative_prompt, web/app.js:1234) stands nowhere in the page script.
+//       The measured defect at landing: the page posted negative_prompt and
+//       the door reads negative (imagesvc.cpp:1412-1414), so every negative
+//       prompt the page asked for was dropped at the door.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
 //   (3) inline `style=` — was DIRTY at the B7e measurement with 9 sites
@@ -97,7 +105,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 12.
+// Case count: 13.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -1401,6 +1409,40 @@ FLEET_CASE(webhygiene, the_shared_sheet_carries_a_global_hidden_rule) {
       bad.push_back("web/sessions.html: the sec-detail tag carries no "
                     "hidden attribute");
     }
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+// Addendum 18 (dev-x1-wire-1, 2026-12-12) — the run body the page posts to
+// /api/generate carries the run's negative prompt under the name the door
+// reads. The door reads `negative` (src/servers/imagesvc.cpp:1412-1414) —
+// the engine contract's own name (src/engine/engine_api.h:156, iea_generate
+// takes `negative`) — and the page posted `negative_prompt` (web/app.js:1234
+// at the fork), so every negative prompt the page asked for was dropped at
+// the door. This pin states both halves of the landed wire: the wrong name
+// stands nowhere in the page script, and the name the door reads stands in
+// it. The page-side name is pinned here because the door-side pin lives in
+// the suite that can see the run's params (imgsvc, the wire pin there); a
+// page that drifted back to the old name would leave the door-side pin green
+// while the wire was broken again, and only this case sees the page.
+FLEET_CASE(webhygiene, the_image_page_posts_the_negative_prompt_under_the_name_the_door_reads) {
+  const std::string text = read_all("web/app.js");
+  std::vector<std::string> bad;
+  if (text.empty()) {
+    bad.push_back("web/app.js: unreadable or empty from the repo root");
+  } else {
+    std::size_t at = text.find("negative_prompt");
+    while (at != std::string::npos) {
+      const std::size_t line =
+          static_cast<std::size_t>(std::count(text.begin(), text.begin() + at, '\n')) + 1;
+      bad.push_back("web/app.js:" + std::to_string(line) +
+                    " still carries negative_prompt, the name the generate door does not read");
+      at = text.find("negative_prompt", at + 1);
+    }
+    if (text.find("negative:") == std::string::npos)
+      bad.push_back("web/app.js: carries no negative: key, the field the generate door reads");
   }
   for (const std::string& b : bad)
     std::fprintf(stderr, "webhygiene: %s\n", b.c_str());

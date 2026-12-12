@@ -1231,7 +1231,7 @@ function payload(count) {
   const body = {
     model: modelChoice(),
     prompt: ui.textField("prompt-field").trim() || ownPrompt(modelChoice()),
-    negative_prompt: ui.textField("negative-field").trim(),
+    negative: ui.textField("negative-field").trim(),
     width: size.width,
     height: size.height,
     seed: ui.numberField("seed", -1),
@@ -1574,7 +1574,7 @@ function describeAsk() {
           ? Number(body.guidance)
           : Number(card.guidance) || 0,
       seed: Number(body.seed),
-      negative: String(body.negative_prompt || ""),
+      negative: String(body.negative || ""),
       frames:
         Number(body.frames) > 0
           ? Number(body.frames)
@@ -1612,7 +1612,7 @@ function pendingItem(row) {
     width: row.width,
     height: row.height,
     steps: row.steps || "",
-    negative_prompt: "",
+    negative: "",
     guidance: "",
     frames: video ? row.frames || "" : "",
     fps: video ? row.fps || "" : "",
@@ -2178,7 +2178,7 @@ function recordFields(record) {
     height: height,
     steps: steps,
     guidance: guidance,
-    negative: String(ask.negative_prompt || ""),
+    negative: String(ask.negative || ""),
     frames: Number(ask.frames || stated.frames) || 0,
     fps: Number(stated.fps) || Number(card.fps) || 0,
     refUrls: Array.isArray(ask.ref_urls) ? ask.ref_urls : [],
@@ -3749,7 +3749,7 @@ function stackKeyFor(item) {
     // not one ask explored at another chance, so they do not belong on one card.
     String(item.steps || ""),
     String(item.guidance || ""),
-    String(item.negative_prompt || ""),
+    String(item.negative || ""),
     String(item.frames || ""),
     String(item.fps || ""),
   ].join("\u0001");

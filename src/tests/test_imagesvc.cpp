@@ -6,7 +6,12 @@
 // "when the library is absent the server still builds, still answers its other doors"),
 // and the cases below are the proof, not a description.
 //
-// Case count: 28 FLEET_CASE blocks. (1)–(12) are the original suite: (1) door agreement
+// Case count: 30 FLEET_CASE blocks — measured by the line-start `FLEET_CASE(` census of
+// this file, which is the authority for the count; the enumeration that used to stand here
+// was stale (it counted 28 and left the page-names case out of its (1)–(12) list; the
+// census counted 29 before dev-x1-wire-1 landed). dev-x1-wire-1 adds the wire pin: the
+// run body the page sends is read by the door under the contract name, from both ends.
+// The original suite, as the old enumeration named it: (1) door agreement
 // both directions over the wire;
 // (2) a wrong verb answered 405 with the verbs the door DOES take (Allow); (3) a load
 // with no engine standing refused 403 (the not-standing sentence), never 400/BadArgs;
@@ -565,6 +570,49 @@ FLEET_CASE(imgsvc, jobs_are_newest_first_and_seq_grows_monotonic_per_boot) {
   std::string none;
   FLEET_CHECK(!store.enqueue(bad, none).ok());
   FLEET_CHECK_EQ(store.jobs_json().size(), 3u); // a run that was never describable stays out
+}
+
+FLEET_CASE(imgsvc, the_run_body_the_page_sends_is_read_by_the_door_under_the_contract_name) {
+  // The page's ask (web/app.js payload()) names the words a run leaves out
+  // under `negative` — the engine contract's own name (engine_api.h:156,
+  // iea_generate takes `negative`; imagesvc.hpp:74 names the run body's
+  // fields) — and this is that wire, pinned from both ends. The body below is
+  // the page's actual body shape: model, prompt, the negative under the
+  // contract name, the size, the seed, the count. The door reads it: the run
+  // stands under its own negative. The page's old name is not the door's
+  // name: a body carrying `negative_prompt` alone queues without it — the
+  // silent divergence this unit closed. An id no run stands under answers
+  // empty, and a cancelled run takes its params with it.
+  Engine engine;
+  std::string why;
+  open_absent(engine, why);
+  Scratch s;
+  s.put(s.weights / "model.gguf");
+  Store store = make_store(s, engine);
+
+  Json page_body = Json::make_object(
+      std::vector<Json::Pair>{{"model", Json::make_string("model.gguf")},
+                              {"prompt", Json::make_string("a prompt")},
+                              {"negative", Json::make_string("blurry, extra fingers")},
+                              {"width", Json::make_int(512)},
+                              {"height", Json::make_int(512)},
+                              {"seed", Json::make_int(-1)},
+                              {"count", Json::make_int(4)}});
+  std::string job_id;
+  FLEET_CHECK(store.enqueue(page_body, job_id).ok());
+  FLEET_CHECK_EQ(store.queued_negative(job_id), std::string("blurry, extra fingers"));
+
+  Json old_body =
+      Json::make_object(std::vector<Json::Pair>{{"model", Json::make_string("model.gguf")},
+                                                {"prompt", Json::make_string("a prompt")},
+                                                {"negative_prompt", Json::make_string("blurry")}});
+  std::string old_job;
+  FLEET_CHECK(store.enqueue(old_body, old_job).ok());
+  FLEET_CHECK_EQ(store.queued_negative(old_job), std::string());
+
+  FLEET_CHECK_EQ(store.queued_negative("j-nosuch"), std::string());
+  FLEET_CHECK(store.cancel(job_id).ok());
+  FLEET_CHECK_EQ(store.queued_negative(job_id), std::string());
 }
 
 FLEET_CASE(imgsvc, a_failed_listing_is_never_an_empty_listing_and_a_nonfile_is_never_a_file) {
