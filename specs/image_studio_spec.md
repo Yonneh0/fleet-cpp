@@ -684,7 +684,7 @@ names a file shares.
 
 **One listing law, two envelopes.** Rows come from `Store::gallery_rows`
 (`imagesvc.cpp:1080-1113`): a scan of the outputs directory (`imagesvc.cpp:1083`, the
-scan law itself at `imagesvc.cpp:223-270`), sorted newest-write-first by the write time
+scan law itself at `imagesvc.cpp:260-307`), sorted newest-write-first by the write time
 each row carries (`imagesvc.cpp:1085-1087`), one row per regular file — `id` and
 `file`, both the file's own name (`imagesvc.cpp:1102-1103`), `bytes` when the OS stated
 one and `created` from the write time when it stated one (`imagesvc.cpp:1104-1107`),
@@ -695,7 +695,7 @@ row carries a `url`: the address a picture is fetched from is built page-side (�
 
 - `GET /api/gallery?limit=&offset=` — the page's door (`imagesvc.cpp:2214-2224`):
   `limit` is the count, `offset` the skip; the answer is `Store::gallery_doc`
-  (`imagesvc.cpp:1793-1807`), `{items: [...], total: N}`. The window is named by the
+  (`imagesvc.cpp:1841-1855`), `{items: [...], total: N}`. The window is named by the
   ask and not stated back — the answer carries no offset field, and § 16 records the
   divergence from the predecessor's answer.
 - `GET /api/image/gallery?before=&page=` — the studio's own door
@@ -713,7 +713,7 @@ seen everything.
 
 **What one answer costs.** Every answer enumerates the whole outputs directory and
 stats every regular file in it (`imagesvc.cpp:1083`, through the scan law at
-`imagesvc.cpp:223-270`), then sorts the whole listing (`imagesvc.cpp:1085-1087`); the
+`imagesvc.cpp:260-307`), then sorts the whole listing (`imagesvc.cpp:1085-1087`); the
 offset skip (`imagesvc.cpp:1095-1098`) and the page count (`imagesvc.cpp:1099-1100`)
 choose only how many rows get built. The work grows with the room, not the window, and
 no file's content is read at any depth: a row carries stat facts and nothing else. (The
@@ -1000,7 +1000,7 @@ as conformance — an honest X beats a fake P — and each stays open until it c
   reads as measured rather than as success.
 - **Gallery states no offset window.** The predecessor's answer "states the window it served
   and how many records the machine holds"; fleet's `gallery_doc` answers `{items,total}`
-  without the window (imagesvc.cpp:1793-1807).
+  without the window (imagesvc.cpp:1841-1855).
 - **prefs lacks blur_adult/offload and adds cpu.** The predecessor's page prefs carried
   blur_adult, offload, tiling, sage_attn, model (~/recovered/ols-source/imagegen-readme.md:220-221); fleet keeps
   model, tiling, sage_attn, cpu (imagesvc.cpp:1600, :1868-1883).

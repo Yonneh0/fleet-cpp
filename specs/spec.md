@@ -66,7 +66,7 @@ diff) — stdlib-only, specced through the forge docs and the matrix's git rows.
   it. Any document claiming `ok:true` for a tree this session has run is wrong.
 - Door counts (measured against the door tables): project studio **55 rows / 49 paths
   (22 GET / 33 POST)** (`src/servers/projectsvc.cpp:9817-9929`); image **29 rows** — 16
-  `/api/image/*` doors + 13 page-name aliases (`src/servers/imagesvc.cpp:815-847`);
+  `/api/image/*` doors + 13 page-name aliases (`src/servers/imagesvc.cpp:852-884`);
   voice **11 exact doors + 3 segment prefixes** (`src/servers/voicesvc.cpp:916-926`);
   configsvc **5 rows / 3 paths** (`src/servers/configsvc.cpp:231-237`).
 - **Deployed state (measured-at 2026-12-12 01:54:29Z — audit capture, cross-checked against the
