@@ -1370,10 +1370,12 @@ FLEET_CASE(webhygiene, the_shared_sheet_carries_a_global_hidden_rule) {
   if (css.empty()) {
     bad.push_back("web/style.css: unreadable or empty from the repo root");
   } else {
-    // A bare [hidden] selector — the line starts with the selector, so the
-    // class-scoped forms like .row[hidden] do not match — whose block
-    // forces display: none !important.
-    const std::regex rule(R"re((?m)^[ \t]*\[hidden\][ \t]*\{([^}]*)\})re");
+    // A bare [hidden] selector whose block forces
+    // display: none !important. Bare means the character before the
+    // selector, past whitespace, is the close of the rule above it or of a
+    // comment, so the class-scoped forms like .row[hidden] do not match —
+    // they would satisfy the pin without the global rule ever landing.
+    const std::regex rule(R"re(([};]|\*\/)[ \t\r\n]*\[hidden\][ \t]*\{([^}]*)\})re");
     bool found = false;
     for (auto it = std::sregex_iterator(css.begin(), css.end(), rule); it != std::sregex_iterator();
          ++it) {
