@@ -72,15 +72,7 @@ JSON exactly. The +2 over the 1051 record is suite `webhygiene` 2 cases
 (`src/tests/test_webhygiene.cpp`), no platform guard. Cold build rc 0; 7/7 batch
 files sha-matched X1↔NUC; witnessed filters webhygiene 2/2, citelint 2/2, builds 13/13,
 buildhygiene 2/2. Witness-phrasing note, going forward: a gate row claims "tree sha-matched on all batch files; executed total matches the census arithmetic exactly" — the stronger "byte-identical" claim is not asserted, since the repo's history of ahead-of-HEAD binaries makes it unwitnessable.
-B8 note (no new gate number claimed): the two cases batch B8 adds — `httpsrv/stop_joins_an_inflight_handler_before_returning` (`src/tests/test_http_server.cpp`, the shutdown canary) and `webhygiene/the_client_body_cap_matches_the_server_transport_cap` (`src/tests/test_webhygiene.cpp`, the body-cap pin) — are in the tree but no recorded full-suite gate covers them yet; the record above is the gate of the tree it ran on, and it moves with the next recorded Tier-2. Census measured at this tree 2026-12-11: 1062 line-start `FLEET_CASE` definitions (raw `-o` 1066 — the same 4 comment mentions), 7 `win_*` behind `#ifdef _WIN32`, so 1055 execute on Linux (1062 − 7).
-B11 note (supersedes the B8 note above): the two cases B8 named — the `httpsrv` shutdown canary
-and the `webhygiene` body-cap pin — and B11's own case
-(`webhygiene/every_door_path_the_pages_call_resolves_against_the_server_route_tables`) are all
-inside the gated 1056 total recorded at the top of this section (lead-run Tier-2 of batch B11,
-exit 0, `cases 1056, pass 1056, fail 0`); the B8 note's "no recorded full-suite gate covers them
-yet" no longer stands. Census at the B11 tree: 1063 line-start `FLEET_CASE` definitions (raw `-o`
-1067 — the same 4 comment mentions), 7 `win_*` behind `#ifdef _WIN32`, so 1056 execute on Linux
-(1063 − 7).
+Gate note for the B8 and B11 cases, one row stating what is true now: the `httpsrv` shutdown canary (`src/tests/test_http_server.cpp`), the `webhygiene` body-cap pin (`src/tests/test_webhygiene.cpp`), and B11's own case (`webhygiene/every_door_path_the_pages_call_resolves_against_the_server_route_tables`) are all inside the gated total recorded at the head of this section — batch B11's lead-run Tier-2, exit 0, `cases 1056, pass 1056, fail 0`. Census at the B11 tree: 1063 line-start `FLEET_CASE` definitions (raw `-o` 1067 — the same 4 comment mentions), 7 `win_*` behind `#ifdef _WIN32`, so 1056 execute on Linux (1063 − 7).
 F0 note (2026-12-11): at the F0 tree the census measured **1065** line-start `FLEET_CASE` definitions
 (`grep -rho '^FLEET_CASE' src/tests/*.cpp | wc -l`), of which 7 sat behind `#ifdef _WIN32` —
 `FLEET_CASE(probe, win_…)` measured 7 hits at `src/tests/test_probe.cpp:498, 522, 533, 543, 560,

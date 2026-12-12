@@ -141,8 +141,7 @@ timing claim cites the command and its measured output.
 Capture a gate's exit code on the line after the gated command — in the same statement or
 the one directly following. A gate not captured is a gate not run, whatever the shell
 prints afterwards: a `$LASTEXITCODE` read after intervening commands names the last
-command, not the gate. Measured failure: a `git diff --numstat` between a Tier 0 check
-and its read carried the diff's zero, and two failing checks slipped through to commit.
+command, not the gate.
 
 `make all` builds `fleet-test`, not the daemon; the daemon needs `make control`. On a
 live box the correct staleness check is the binary's mtime against the commits it must
@@ -150,10 +149,7 @@ contain — the check that caught a stale daemon twice on 2026-12-12.
 
 R6 — Read before you edit. Always read the target file (and its test) immediately before
 editing it. Never edit from memory of an earlier read. And read the file back after the
-edit: tool results are claims, the file is truth. One batch on 2026-12-12 carried an edit
-reported not-found that had landed and an edit reported successful that had not; both were
-caught by content verification before commit, and neither would have been caught by the
-tool's reply.
+edit: tool results are claims, the file is truth.
 
 R7 — Forward-only history. No revert, reset, rebase, amend, force-push, or reference delete,
 ever. Commit messages carry no parentheses and no quotes. Run clang-format
@@ -171,8 +167,7 @@ it and the prediction-vs-measurement result stays visible rather than quietly re
 R9 — Be honest about uncertainty. If you did not run it, say "not run". If you are guessing,
 say "guess". Never present unverified code, output, or behavior as verified. A clean-signal
 claim is state-dependent: name the state it was observed in. Measured 2026-12-12: memoryd
-honored SIGTERM within ~2.5 s on a cleanly stopped store, superseding an earlier
-"SIGKILL required" report that described a different state — both were true of their state.
+honored SIGTERM within ~2.5 s on a cleanly stopped store.
 A negative claim names the request form that produced it; a claim that an endpoint or
 interface requires X cites the document that says so.
 
