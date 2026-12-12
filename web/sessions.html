@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Session Forensics — Browse · Extract · Stitch</title>
     <!--
-  SF-3 session-forensics page (specs/sessions_spec.md). Self-contained: it borrows only the
-  fleet board's design tokens from style.css and talks to the sessionweb doors
+  SF-3 session-forensics page (specs/sessions_spec.md). Styled by the shared
+  fleet stylesheet — the end-of-era sheet every fleet page carries, linked
+  below — on the baseline page vocabulary, and talks to the sessionweb doors
   (/api/sessions*). Doors: GET /api/sessions (the FULL list, cached server-side),
   GET /api/sessions/detail?file=… (one session's parsed conversation surface),
   GET /api/sessions/inventory (payload metadata), POST /api/sessions/extract
@@ -23,461 +24,52 @@
   stitch that reports gaps or conflicts is REFUSED, never patched. The detail
   door serves conversation text on 127.0.0.1 only; it is not a quarantine road.
 -->
-    <style>
-      :root {
-        --bg: #0a0c0f;
-        --top: #101318;
-        --panel: #14171c;
-        --line: #23272e;
-        --line2: #1b1f24;
-        --tx: #e8eaed;
-        --tx2: #c8ccd2;
-        --dim: #8b9199;
-        --dim2: #5b626b;
-        --cyan: #2dd4d6;
-        --green: #41d184;
-        --amber: #e8b33c;
-        --red: #e46060;
-        --gray: #7d838c;
-        --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--tx);
-        font:
-          14px/1.35 -apple-system,
-          "Segoe UI",
-          Roboto,
-          "Helvetica Neue",
-          Arial,
-          sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      #top {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        height: 46px;
-        padding: 0 16px;
-        background: var(--top);
-        border-bottom: 1px solid var(--line);
-        position: sticky;
-        top: 0;
-        z-index: 10;
-      }
-      #top .spacer {
-        flex: 1;
-      }
-      #top a {
-        color: var(--dim);
-        text-decoration: none;
-        font-size: 12.5px;
-      }
-      #top a:hover {
-        color: var(--tx);
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-      }
-      .mark {
-        width: 11px;
-        height: 11px;
-        border-radius: 2px;
-        background: var(--cyan);
-      }
-      .ttl {
-        font-size: 15px;
-        font-weight: 700;
-        letter-spacing: 0.02em;
-      }
-      .sub {
-        color: var(--dim);
-        font-size: 12px;
-      }
-      main {
-        max-width: 1280px;
-        margin: 0 auto;
-        padding: 20px 16px 60px;
-      }
-      section {
-        margin-bottom: 34px;
-      }
-      h2 {
-        font-size: 13px;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--dim);
-        margin: 0 0 10px;
-        font-weight: 600;
-      }
-      h3 {
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        color: var(--dim);
-        margin: 18px 0 8px;
-        font-weight: 600;
-      }
-      .toolbar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 10px;
-      }
-      button,
-      select,
-      input[type="number"],
-      input[type="text"] {
-        background: var(--panel);
-        color: var(--tx);
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        padding: 6px 11px;
-        font: inherit;
-      }
-      button {
-        cursor: pointer;
-      }
-      button:hover {
-        border-color: var(--dim2);
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      button.armed {
-        border-color: var(--amber);
-        color: var(--amber);
-        background: rgba(232, 179, 60, 0.08);
-      }
-      input[type="number"] {
-        width: 84px;
-      }
-      input[type="text"] {
-        flex: 1;
-        min-width: 280px;
-        font-family: var(--mono);
-        font-size: 12px;
-      }
-      label {
-        color: var(--dim);
-        font-size: 12px;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .tablewrap {
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        overflow: auto;
-        max-height: 420px;
-      }
-      .tablewrap.tall {
-        max-height: 560px;
-      }
-      table {
-        border-collapse: collapse;
-        width: 100%;
-        font-size: 12.5px;
-      }
-      th,
-      td {
-        text-align: left;
-        padding: 7px 10px;
-        border-bottom: 1px solid var(--line2);
-        white-space: nowrap;
-      }
-      th {
-        position: sticky;
-        top: 0;
-        background: var(--panel);
-        color: var(--dim);
-        font-weight: 600;
-        text-transform: uppercase;
-        font-size: 10.5px;
-        letter-spacing: 0.06em;
-        z-index: 1;
-      }
-      tbody tr {
-        cursor: pointer;
-      }
-      tbody tr:hover {
-        background: var(--line2);
-      }
-      tbody tr.sel {
-        background: rgba(45, 212, 214, 0.1);
-      }
-      td.mono,
-      .mono {
-        font-family: var(--mono);
-        font-size: 12px;
-      }
-      td.wrap {
-        white-space: pre-wrap;
-        word-break: break-word;
-        min-width: 420px;
-        max-width: 760px;
-      }
-      td.clip {
-        max-width: 420px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .dim {
-        color: var(--dim);
-      }
-      .tag {
-        display: inline-block;
-        padding: 1px 7px;
-        border-radius: 10px;
-        font-size: 10.5px;
-        border: 1px solid var(--line);
-        color: var(--tx2);
-      }
-      .tag.read-result {
-        color: var(--cyan);
-        border-color: rgba(45, 212, 214, 0.4);
-      }
-      .tag.write-payload {
-        color: var(--amber);
-        border-color: rgba(232, 179, 60, 0.4);
-      }
-      .tag.numbered-block {
-        color: var(--green);
-        border-color: rgba(65, 209, 132, 0.4);
-      }
-      .tag.image-b64 {
-        color: var(--red);
-        border-color: rgba(228, 96, 96, 0.4);
-      }
-      .num {
-        text-align: right;
-        font-family: var(--mono);
-      }
-      .export-btn {
-        padding: 3px 9px;
-        font-size: 11.5px;
-      }
-      .stats {
-        color: var(--dim);
-        font-size: 12px;
-        margin: 8px 0;
-        font-family: var(--mono);
-      }
-      #log {
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: var(--top);
-        border-top: 1px solid var(--line);
-        color: var(--tx2);
-        font-family: var(--mono);
-        font-size: 12px;
-        padding: 8px 16px;
-        min-height: 20px;
-        max-height: 120px;
-        overflow: auto;
-      }
-      #log .err {
-        color: var(--red);
-      }
-      #log .ok {
-        color: var(--green);
-      }
-      .report {
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 12px 14px;
-        margin-top: 10px;
-        font-family: var(--mono);
-        font-size: 12.5px;
-        background: var(--panel);
-      }
-      .report .row {
-        display: flex;
-        gap: 10px;
-        padding: 2px 0;
-      }
-      .report .k {
-        color: var(--dim);
-        min-width: 150px;
-      }
-      .badge {
-        display: inline-block;
-        padding: 2px 10px;
-        border-radius: 10px;
-        font-weight: 700;
-        font-size: 11px;
-      }
-      .badge.ok {
-        background: rgba(65, 209, 132, 0.15);
-        color: var(--green);
-      }
-      .badge.gaps,
-      .badge.conflicts {
-        background: rgba(228, 96, 96, 0.15);
-        color: var(--red);
-      }
-      .badge.empty {
-        background: rgba(125, 131, 140, 0.15);
-        color: var(--gray);
-      }
-      .hint {
-        color: var(--dim2);
-        font-size: 11.5px;
-        margin-top: 6px;
-      }
-      .empty-note {
-        color: var(--dim);
-        padding: 14px;
-      }
-      /* chat view */
-      .chat {
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: var(--panel);
-        max-height: 520px;
-        overflow: auto;
-        padding: 10px 12px;
-      }
-      .msg {
-        margin: 0 0 12px;
-      }
-      .msg .who {
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        display: flex;
-        gap: 8px;
-        align-items: baseline;
-        margin-bottom: 3px;
-      }
-      .msg.user .who {
-        color: var(--cyan);
-      }
-      .msg.assistant .who {
-        color: var(--amber);
-      }
-      .msg .when {
-        color: var(--dim2);
-        font-weight: 400;
-        text-transform: none;
-        font-family: var(--mono);
-        font-size: 10.5px;
-      }
-      .msg .body {
-        white-space: pre-wrap;
-        word-break: break-word;
-        color: var(--tx2);
-        font-size: 13px;
-        border-left: 2px solid var(--line);
-        padding-left: 10px;
-      }
-      .msg.user .body {
-        border-left-color: rgba(45, 212, 214, 0.45);
-      }
-      .msg.assistant .body {
-        border-left-color: rgba(232, 179, 60, 0.35);
-      }
-      .cut {
-        color: var(--dim2);
-        font-size: 11px;
-        font-style: italic;
-      }
-      /* file tree */
-      .tree {
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: var(--panel);
-        padding: 10px 12px;
-        font-family: var(--mono);
-        font-size: 12px;
-        min-width: 300px;
-        max-width: 560px;
-        max-height: 420px;
-        overflow: auto;
-        flex: 0 1 auto;
-      }
-      .tree details {
-        margin: 0;
-      }
-      .tree summary {
-        cursor: pointer;
-        color: var(--cyan);
-        list-style: none;
-      }
-      .tree summary::before {
-        content: "▸ ";
-        color: var(--dim2);
-      }
-      .tree details[open] > summary::before {
-        content: "▾ ";
-      }
-      .tree .leaf {
-        padding-left: 18px;
-        color: var(--tx2);
-        word-break: break-all;
-      }
-      .tree .dirkids {
-        padding-left: 14px;
-        border-left: 1px solid var(--line2);
-        margin-left: 4px;
-      }
-    </style>
+    <link rel="stylesheet" href="style.css" />
   </head>
+
   <body>
-    <div id="top">
-      <div class="brand">
-        <span class="mark"></span><span class="ttl">Session Forensics</span>
-      </div>
-      <div class="sub">
-        browse · recover instructions · extract · stitch · SF-3
-      </div>
-      <div class="spacer"></div>
-      <span
-        title="This page belongs to the session forensics tool, not to the board host: the board and the studio live on a different host, reachable from that host, not from here."
-        >board · studio</span
-      >
-    </div>
-    <main>
-      <section id="sec-sessions">
-        <h2>Sessions <span id="sessions-count" class="dim"></span></h2>
-        <div class="toolbar">
+    <main class="monitor">
+      <section class="panel">
+        <div class="panel-title">this page</div>
+        <div class="meta">
+          session forensics · browse · recover instructions · extract · stitch · SF-3
+        </div>
+        <div
+          class="meta"
+          title="This page belongs to the session forensics tool, not to the board host: the board and the studio live on a different host, reachable from that host, not from here."
+        >
+          board · studio
+        </div>
+      </section>
+
+      <section class="panel" id="sec-sessions">
+        <div class="panel-title">sessions</div>
+        <div class="meta"><span id="sessions-count"></span></div>
+        <div class="pill-row">
           <button id="reload-sessions">Reload</button>
           <input
             id="sessions-search"
             type="text"
             placeholder="filter: id, project, preview…"
           />
-          <span id="sessions-status" class="dim"></span>
+          <span id="sessions-status" class="meta"></span>
         </div>
-        <div class="tablewrap tall">
-          <table id="sessions-table">
-            <thead>
-              <tr>
-                <th>project</th>
-                <th>session</th>
-                <th>created</th>
-                <th class="num">size</th>
-                <th class="num">events</th>
-                <th class="num">user msgs</th>
-                <th class="num">tool calls</th>
-                <th>preview</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="hint">
+        <table id="sessions-table">
+          <thead>
+            <tr>
+              <th>project</th>
+              <th>session</th>
+              <th>created</th>
+              <th class="num">size</th>
+              <th class="num">events</th>
+              <th class="num">user msgs</th>
+              <th class="num">tool calls</th>
+              <th>preview</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="panel-foot">
           Every session in the corpus, newest first. Click a row to open its
           detail: chat, user messages, tool calls, files, file tree. The first
           load decodes the whole corpus once (server cache); later loads answer
@@ -485,75 +77,57 @@
         </div>
       </section>
 
-      <section id="sec-detail" hidden>
-        <h2>Session detail</h2>
+      <section class="panel" id="sec-detail" hidden>
+        <div class="panel-title">session detail</div>
         <div id="detail-head" class="report"></div>
-        <div id="detail-trunc" class="hint"></div>
+        <div id="detail-trunc" class="meta"></div>
 
-        <h3>Chat</h3>
+        <div class="panel-title">chat</div>
         <div id="chat" class="chat">
           <div class="empty-note">no conversation</div>
         </div>
 
-        <h3>User messages <span id="um-count" class="dim"></span></h3>
-        <div class="tablewrap">
-          <table id="um-table">
-            <thead>
-              <tr>
-                <th>time</th>
-                <th class="num">line</th>
-                <th>message</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
+        <div class="panel-title">user messages <span id="um-count"></span></div>
+        <table id="um-table">
+          <thead>
+            <tr>
+              <th>time</th>
+              <th class="num">line</th>
+              <th>message</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
 
-        <h3>Tool calls <span id="tc-count" class="dim"></span></h3>
-        <div class="tablewrap">
-          <table id="tc-table">
-            <thead>
-              <tr>
-                <th>time</th>
-                <th>tool</th>
-                <th>file</th>
-                <th>arguments</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
+        <div class="panel-title">tool calls <span id="tc-count"></span></div>
+        <table id="tc-table">
+          <thead>
+            <tr>
+              <th>time</th>
+              <th>tool</th>
+              <th>file</th>
+              <th>arguments</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
 
-        <h3>Files</h3>
-        <div
-          style="
-            display: flex;
-            gap: 14px;
-            align-items: flex-start;
-            flex-wrap: wrap;
-          "
-        >
-          <div
-            class="tablewrap"
-            style="flex: 1; min-width: 340px; max-height: 420px"
-          >
-            <table id="files-table">
-              <thead>
-                <tr>
-                  <th>path</th>
-                  <th class="num">tool calls</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-          <div id="file-tree" class="tree"></div>
-        </div>
+        <div class="panel-title">files</div>
+        <table id="files-table">
+          <thead>
+            <tr>
+              <th>path</th>
+              <th class="num">tool calls</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div id="file-tree" class="tree"></div>
       </section>
 
-      <section id="sec-payloads">
-        <h2>Payloads</h2>
-        <div class="toolbar">
+      <section class="panel" id="sec-payloads">
+        <div class="panel-title">payloads</div>
+        <div class="pill-row">
           <select id="session-filter">
             <option value="">all sessions</option>
           </select>
@@ -569,32 +143,30 @@
           /></label>
           <button id="load-inventory">Load inventory</button>
         </div>
-        <div id="inv-stats" class="stats"></div>
-        <div class="tablewrap">
-          <table id="inv-table">
-            <thead>
-              <tr>
-                <th>tag</th>
-                <th class="num">len</th>
-                <th>sha256</th>
-                <th class="num">line</th>
-                <th>session</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="hint">
+        <div id="inv-stats" class="meta"></div>
+        <table id="inv-table">
+          <thead>
+            <tr>
+              <th>tag</th>
+              <th class="num">len</th>
+              <th>sha256</th>
+              <th class="num">line</th>
+              <th>session</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="panel-foot">
           Export is ARM → CONFIRM. The payload is written verbatim to the
           server's quarantine dir with a provenance sidecar — never into the
           indexed tree.
         </div>
       </section>
 
-      <section id="sec-stitch">
-        <h2>Stitch a file</h2>
-        <div class="toolbar">
+      <section class="panel" id="sec-stitch">
+        <div class="panel-title">stitch a file</div>
+        <div class="pill-row">
           <input
             id="stitch-path"
             type="text"
@@ -603,14 +175,18 @@
           <button id="stitch-btn">Stitch</button>
         </div>
         <div id="stitch-report"></div>
-        <div class="hint">
+        <div class="panel-foot">
           Rebuilds a file from the line-numbered read payloads whose path
           carries the substring. Gaps or disagreeing duplicate reads are
           reported and the write is refused — no winner is ever picked.
         </div>
       </section>
+
+      <section class="panel">
+        <div class="panel-title">the log</div>
+        <div class="log-panel" id="log"></div>
+      </section>
     </main>
-    <div id="log"></div>
 
     <script>
       // The page declares its probe before auth.js loads (auth.js:2-3). The
@@ -649,7 +225,7 @@
       function log(msg, cls) {
         const el = $("#log");
         const line = document.createElement("div");
-        if (cls) line.className = cls;
+        line.className = cls ? "log-line " + cls : "log-line";
         line.textContent = msg;
         el.appendChild(line);
         while (el.childElementCount > 6) el.removeChild(el.firstChild);
@@ -982,7 +558,7 @@
           const tr = document.createElement("tr");
           tr.style.cursor = "default";
           tr.innerHTML =
-            '<td class="mono" style="white-space:normal;word-break:break-all">' +
+            '<td class="mono">' +
             esc(p) +
             "</td>" +
             '<td class="num">' +

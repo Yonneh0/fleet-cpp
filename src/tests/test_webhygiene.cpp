@@ -899,7 +899,16 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
   // sessions.html:446-447 became a non-link element — leaving this one.)
   // The second entry is the link the gated page gains with its auth.js tag:
   // the same mismatch at link granularity, retiring with the same decision.
-  constexpr std::size_t kPageLinkExceptionCount = 2;
+  // The last three are what the design-law unit (dev-x1-web-1, 2026-12-12)
+  // gained the page with: the style.css link — dead on the tool host because
+  // the tool's served set is exactly two files (sessionweb_policy.hpp:43),
+  // and on the board host by the same door mismatch the auth.js entry
+  // records; and the sheet's own favicon watermark, which rides into the
+  // tool's reachable set on the page's link and is absent from the tool's
+  // allowlist like the sheet is. The auth.js cite's line moves with the
+  // page's new shape (621 -> 197): the inline style block it used to sit
+  // behind is gone.
+  constexpr std::size_t kPageLinkExceptionCount = 5;
   static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
       {"served-page", "web/sessions.html", 0, "", "fleet-control",
        "the board host serves sessions.html but registers none of its five /api/sessions "
@@ -909,7 +918,7 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "operator's decision, not ours",
        "retires when the operator's decision lands: the board refuses the page it cannot "
        "serve, or the board carries the five doors (matrix §D)"},
-      {"link", "web/sessions.html", 621, "/auth.js", "fleet-control",
+      {"link", "web/sessions.html", 197, "/auth.js", "fleet-control",
        "the board serves the gated page but registers none of its five /api/sessions "
        "doors — the same mismatch the served-page entry above records, at link "
        "granularity. The link's target is answerable on the tool host, whose allowlist "
@@ -917,6 +926,33 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "per-host check by construction",
        "retires with the served-page entry: the board refuses the page it cannot serve, "
        "or the board carries the five doors (operator's decision, matrix §D)"},
+      {"link", "web/sessions.html", 27, "/style.css", "sessionweb",
+       "the design-law unit (dev-x1-web-1, 2026-12-12) gave the page its "
+       "stylesheet link; the tool host's served set is exactly "
+       "{/sessions.html, /auth.js} (sessionweb_policy.hpp:43, read this "
+       "unit), so the sheet the page now links is absent there — dead on "
+       "the tool host by the served-set definition, and the served set is "
+       "the tool lane's ruling",
+       "retires when the tool's allowlist carries /style.css, or "
+       "sessions.html stops being served by the tool"},
+      {"link", "web/sessions.html", 27, "/style.css", "fleet-control",
+       "the board serves the page's bytes, but the page's own five "
+       "/api/sessions* door references fail the board's route table by "
+       "construction — the doors live on memoryd and the tool; the same "
+       "mismatch the auth.js entry and the served-page entry record, at "
+       "the granularity of the stylesheet link the design-law unit added",
+       "retires with the served-page entry: the board refuses the page it "
+       "cannot serve, or the board carries the five doors (operator's "
+       "decision, matrix §D)"},
+      {"link", "web/style.css", 172, "/favicon.ico", "sessionweb",
+       "style.css enters the tool's reachable set only through the "
+       "sessions page's stylesheet link; the sheet's own brand watermark "
+       "(style.css:172, url(/favicon.ico)) is then a reference the tool "
+       "host cannot answer — /favicon.ico is not on its two-entry "
+       "allowlist (sessionweb_policy.hpp:43). The board answers it: the "
+       "board serves all of web/",
+       "retires when the tool's allowlist carries /favicon.ico, or "
+       "sessions.html stops linking the sheet"},
   };
   for (const auto& e : kPageLinkExceptions) {
     FLEET_CHECK(e.kind != nullptr && e.from != nullptr && e.to != nullptr && e.host != nullptr &&
