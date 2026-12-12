@@ -368,39 +368,39 @@ What opens a model in this tree is one door: `POST /api/image/model/load`
 road that makes a model resident. The law the door keeps, each claim with its witness:
 
 - **The card must be named, and the file must stand.** An id no card carries is refused
-  in words (`imagesvc.cpp:1175-1185`); the file's presence is a server-side fact checked
+  in words (`imagesvc.cpp:1223-1233`); the file's presence is a server-side fact checked
   before the engine is asked anything, and a missing file moves the card and says so
-  (`imagesvc.cpp:1187-1198`).
+  (`imagesvc.cpp:1235-1246`).
 - **The container is refused before anything is resident.** `can_open` goes first, and a
   non-GGUF path — a `.safetensors`, say — is turned away by name: the engine refuses it
   with "safetensors-era containers are not carried; the engine reads GGUF only"
-  (`imagesvc.cpp:1213-1223`; the refusal at `engine.cpp:210-233`, its sentence at
+  (`imagesvc.cpp:1261-1271`; the refusal at `engine.cpp:210-233`, its sentence at
   `engine.cpp:216-219`, the GGUF magic check at `engine.cpp:226-231`). With no engine
   standing the same call answers the not-standing sentence, never a crash
-  (`imagesvc.hpp:203-205`).
+  (`imagesvc.hpp:207-209`).
 - **The rung list is the engine's, rebuilt per file.** The card's dropdown is rebuilt
   from the standing file through `iea_quant_count`/`iea_quant_at`, keeping only the rungs
-  the engine says it can run right now (`imagesvc.cpp:1225-1237`); the engine's table
+  the engine says it can run right now (`imagesvc.cpp:1273-1285`); the engine's table
   offers two rungs, native and q2 (`engine.cpp:262-277`, native-or-q2 at `engine.cpp:276`,
   the supported flag at `engine.cpp:312`). A quant the engine did not just offer is
-  refused in words naming what it can (`imagesvc.cpp:1239-1259`); absent, or "as shipped",
-  is native — and NULL, never the word, crosses the seam (`imagesvc.cpp:1241, 1296`; the
+  refused in words naming what it can (`imagesvc.cpp:1287-1307`); absent, or "as shipped",
+  is native — and NULL, never the word, crosses the seam (`imagesvc.cpp:1289, 1344`; the
   law at `engine_api.h:113-127`).
 - **One model stands at a time.** The engine states no window, so this server holds one
-  (`imagesvc.cpp:997-1006, 1261-1264`); a full window releases the least-recently-used
+  (`imagesvc.cpp:1034-1043, 1309-1312`); a full window releases the least-recently-used
   IDLE model — never the in-use card, never one a job is drawing on
-  (`imagesvc.cpp:1265-1291`, release at `imagesvc.cpp:519-538`) — and when nothing idle
+  (`imagesvc.cpp:1313-1339`, release at `imagesvc.cpp:556-575`) — and when nothing idle
   can leave, the refusal names the window instead of dropping a model the page is using
-  (`imagesvc.cpp:1282-1289`). There is no heap-fraction eviction law in this tree.
+  (`imagesvc.cpp:1330-1337`). There is no heap-fraction eviction law in this tree.
 - **What stands is read back from the engine.** vram and the quant in use come from
   `iea_loaded_info`, `holds` is recomputed from residency plus the file check, and the
-  moment is stamped (`imagesvc.cpp:1302-1313`); the load's own cost goes to the timings
-  ledger (`imagesvc.cpp:1314-1321`, § 11).
+  moment is stamped (`imagesvc.cpp:1350-1361`); the load's own cost goes to the timings
+  ledger (`imagesvc.cpp:1362-1369`, § 11).
 - **Letting go.** `POST /api/image/model/unload` (`imagesvc.cpp:856`, handler
   `imagesvc.cpp:2368-2373`) returns one card's memory and keeps the files
   (`imagesvc.cpp:1373-1408`); a card a job is drawing on cannot be released under it
-  (`imagesvc.cpp:1350-1357`), and a card with nothing resident answers in words that
-  there is no memory to return (`imagesvc.cpp:1339-1349`). The page-name door
+  (`imagesvc.cpp:1398-1405`), and a card with nothing resident answers in words that
+  there is no memory to return (`imagesvc.cpp:1387-1397`). The page-name door
   `POST /api/unload` (`imagesvc.cpp:878, 2313-2320`) is the same trade.
 
 **Predecessor surface, not in this tree.** This section used to tell an `openContext`
@@ -413,9 +413,9 @@ engine. None of it stands here, measured this session: none of the names the sto
 stands on — `openContext`, `ols::deviceCard()`, `CPU_RNG`, `params_backend` — exists
 under `src/`, and `Store::load` read whole (`imagesvc.cpp:1220-1371`) carries no device
 choice, no budget and no retry recipe. A card is one GGUF file from the
-weights-directory scan (`imagesvc.cpp:859-889`); the engine enumerates devices and
+weights-directory scan (`imagesvc.cpp:896-926`); the engine enumerates devices and
 reports them, and nothing else (`engine.cpp:235-260`); residency is this server's own
-per-Store table (`imagesvc.cpp:435-486`). The old story is design of record for a later
+per-Store table (`imagesvc.cpp:472-523`). The old story is design of record for a later
 engine unit — it is not a description of this product, and nothing here promises it.
 
 ---
@@ -884,7 +884,7 @@ does, hand by hand, each with its witness:
   predecessor has no page-side counterpart either.
 - **Follows a run.** `streamJob` polls the job's record door every two seconds,
   bounded to three hundred reads (`web/app.js:2621-2677`), following the events door's
-  403 prescription (`imagesvc.cpp:2371-2378`); each ending — done, failed, cancelled —
+  403 prescription (`imagesvc.cpp:2500-2507`); each ending — done, failed, cancelled —
   is fed into the page's own event handling in the machine's words
   (`web/app.js:2640-2675`). A stop is `POST /api/jobs/<id>/cancel`
   (`web/app.js:1740-1743`).
