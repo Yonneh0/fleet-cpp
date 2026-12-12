@@ -143,7 +143,14 @@ and the body may now set seven of the eight fields within the door's ranges: `te
 (0 = greedy, the header's own words), `top_p` (0,1], `top_k` >= 0 (0 disables), `n_threads` >= 1,
 `max_audio_tokens` >= 1, `repetition_penalty` > 0 (the door's law; the header is silent), and
 `language_id` any integer the C type holds. The eighth, `ref_code_path`, is refused through the
-door — the engine's escape hatch, not a page's — answered in words like every refusal here. A body
+door — the engine's escape hatch, not a page's — answered in words like every refusal here. The
+refusal is a shape ruling, not a permanent no: the vendor's own words name the field "pre-computed
+codec tokens file (ICL only; bypasses the codec encoder)" (`qwen3tts_c_api.h:23-24`), and a door
+taking it would hand the engine an arbitrary filesystem path the page chose. ICL lands as a
+voice-library reference the server resolves — the page names a voice, `voicesvc` resolves it to the
+engine's path — and that unit's witness is a pair: the resolved path reaches the seam, and a body
+carrying a raw path is still refused. The pin at `test_voicesvc.cpp:363` is the pair's second half
+and does not block the feature. A body
 carrying none of the fields yields the frozen set byte-for-byte; the pin runs both directions
 (`test_voicesvc.cpp`, suite `voicesvc`).
 
@@ -152,7 +159,11 @@ preserves accent and prosody, not just timbre, and needs the reference transcrip
 `extract_embedding_file` + `synthesize_with_embedding` (extract once, reuse, skipping the encoder —
 the cost win that makes saved voices cheap) resolve in the seam (d7068b7), and the generation params
 the doors freeze are exposed (c2191b5, above). Doors reaching the three are the next ranks of the
-same ladder — the seam stands resolved-optional, and no door asks them yet. **Named, not owed:**
+same ladder — the seam stands resolved-optional, and no door asks them yet. The owed order
+(`AGENTS.md` §2: ICL cloning, then embedding extract/cache, then the frozen params) saw its third
+rank land first through the door because it was the cheap one; the `yes` rows above record the
+seam's resolution, not a working feature — no reader should finish this section believing ICL
+works. **Named, not owed:**
 `synthesize_streaming` and `synthesize_in_context_streaming` (they change the transport contract, and the
 surface is file-over-byte-door today) and `synthesize_with_voice_samples` (no page flow uploads raw PCM).
 Anything beyond one engine is not owed at all: see the law above.
