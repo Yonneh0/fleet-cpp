@@ -24,7 +24,7 @@ Three load-bearing product laws, because they define what "correct" means here:
 - **honest refusal** — a door that cannot do a thing says so with a message and a hint, in its own
   words, rather than approximating success. A refusal is a correct answer. **[read]** `specs/spec.md:37`
 - **facts are the currency** — nothing claimed that was not measured this session; a filter matching
-  zero cases is a failure, never a silent pass. **[read]** `orchestrator_mk3.md:13-16`
+  zero cases is a failure, never a silent pass. **[read]** `AGENTS.md` §3 R5
 
 The board is a **viewer**: host control belongs to the operator's control-mcp server, and the
 fleet's MCP door belongs to `memoryd`. A board that could drive hosts is out of scope by ruling.
@@ -43,7 +43,7 @@ fleet's MCP door belongs to `memoryd`. A board that could drive hosts is out of 
 | tests | own harness `src/core/test.hpp` — `FLEET_CASE(suite, name)`, `FLEET_CHECK`, `FLEET_CHECK_EQ`; JSON on stdout; `argv[1]` is a substring filter over `suite.name`; **zero matched cases is a failure** | `AGENTS.md` §1; `src/core/test.cpp` |
 | harness vocabulary | `{"cases":N,"pass":n,"fail":m,"skip":s}` with per-case `"status": "skip"` and a named `"reason"`; **`ok` is false if any case failed or skipped** | **[measured]** landed `3741f0b`, `src/core/test.cpp` catch ladder |
 | transport | SSH to the NUC (`yonneh@10.255.0.9`, key `~/.ssh/id_ai`); long scripts travel as base64 here-strings | `AGENTS.md` §1 |
-| vendored | `third_party/llama.cpp/ggml` (fleet pin `ff5a2337`), `third_party/zstd`, `third_party/libssh2`; `third_party/stable-diffusion.cpp` present **unbuilt** (leejet fork pin `1f843098`) | **[read]** tree, `Makefile:481,579`; engine route open below |
+| vendored | `third_party/llama.cpp/ggml` at fleet pin `ff5a2337` (`Makefile:343-345`, `third_party/VENDORED.md:12`, `third_party/llama.cpp/.pin`); `third_party/zstd`; `third_party/libssh2`; `third_party/stable-diffusion.cpp` stands in the tree **present but unbuilt** — the Makefile carries no target for it and never names it (measured 2026-12-12: zero `stable-diffusion` matches in the Makefile); the leejet fork pin `1f843098` is recorded in-tree at `third_party/VENDORED.md:41-42` and `third_party/stable-diffusion.cpp/.pin` | **[measured]** tree listing 2026-12-12; **[read]** `third_party/VENDORED.md`, pin files; engine route open below |
 | secrets | files and headers only, mode `0600`; **zero-getenv** under `src/servers/` and `src/core/` — every knob arrives via argv plus one strict TOML that refuses unknown keys | `specs/spec.md:33-34` |
 | wire time | ISO-8601 UTC seconds | `specs/spec.md:39` |
 | git origin | `github.com/Yonneh0/fleet-cpp.git`; the NUC checkout follows by `git pull --ff-only` only | `AGENTS.md` §1 |
@@ -191,7 +191,7 @@ Door table **[read]** `src/servers/imagesvc.cpp:852-884`: **29 rows — 16 `/api
 
 ### audio studio — `voicesvc` `/voice/api/*`
 
-Door table `src/servers/voicesvc.cpp:916-926`. Census **[read]** `specs/spec.md:70`:
+Door table `src/servers/voicesvc.cpp:947-957`. Census **[read]** `specs/spec.md:70`:
 **11 exact doors + 3 segment prefixes**; a literal grep of the same table this session returns 12
 path strings, the difference being how segment-prefix doors are counted — the matrix's number is
 the one of record and names its method.
@@ -212,6 +212,14 @@ live round trip 2026-12-12 (created → listed → deleted).
 
 `save` now **refuses a name that could never resolve**: a plain name without `.wav` is rejected,
 because a voice that lists but cannot speak is a door lying. **[measured]** `cc07be8`
+
+The page follows the door: every name the voice scripts post carries the `.wav` ending, formed by
+`wavVoiceName` (`web/voice.js:1661-1667`), which keeps `safeVoiceName`'s plain-name law and appends
+the ending on top — the keep hand (`web/voice.js:1670`), the take hand (`web/voice.js:1950`), the
+create-keep hand (`web/voice.js:2949`) and the rename target (`web/voice.js:1509`) all convert
+through it. Pinned at both ends: the save-door pin
+(`src/tests/test_webhygiene.cpp:1480`, addendum 19) and the rename-wire pin
+(`src/tests/test_webhygiene.cpp:1582`, addendum 20). **[read]**
 
 ### session forensics — `sessionweb` :9333
 
@@ -275,7 +283,7 @@ renders, read from the DOM** — not against a reading of the markup. No externa
 evidence: only a capture taken in the verifying session counts, and **no row, plan, or report may
 claim validation against a reference it never captured**. A locked page is honest unauthenticated
 state — **neither pass nor defect** — and the typed-credential step belongs to the operator, reported
-as theirs, never as passed. **[read]** `AGENTS.md` R2; `orchestrator_mk3.md:153-155`
+as theirs, never as passed. **[read]** `AGENTS.md` R2
 
 ---
 
@@ -353,11 +361,12 @@ false red. Detached runs therefore wrap the suite in `sudo -u yonneh` **inside**
 **A gate not captured is a gate not run**, whatever the shell prints afterwards. `make all` builds
 `fleet-test`, not the daemon. Never claim a gate that did not run: **"not run" is a complete sentence.**
 
-**Current gate record:** Tier 2 as `yonneh` at `7f09ab5` —
-`{"cases": 1081, "pass": 1081, "fail": 0, "skip": 0}`, `"ok": true`, `GATE_FULL_EXIT=0`; suite grew
-to **1082** with the voice-save pin at `cc07be8`. The ledger of runs is the **Gates section of
-`specs/conformance_matrix.md`**, whose newest entry names its commit, its method, its uid, and its
-verbatim totals. **[measured]**
+**Current gate record:** the authority is the **Gates section of `specs/conformance_matrix.md`** —
+every full-suite run lands there with its commit, its method, its uid, and its verbatim totals, and
+a count restated here only goes stale again. The register's head as of 2026-12-12 is the run at
+`23cbf13`: `{"cases": 1083, "pass": 1083, "fail": 0, "skip": 0}`, `"ok": true`, `GATE_FULL_EXIT=0`;
+the section keeps the `7f09ab5` / 1081 record and the earlier runs below it as the audit trail, and
+names `b13dd90` as the commit where 1082 was measured. **[read]** `specs/conformance_matrix.md:13-18`
 
 ---
 
@@ -444,6 +453,19 @@ funded — funding is the lead's ranking, and several of these are the operator'
 - The live session side (`~/memory/sessions`) holds **zero** `.zstd` files; the forensics index is
   built entirely from the recovered corpus (492 rows: 485 `.zstd` + 7 `.jsonl`), and those 7
   `msi-extract` artifacts pollute the index. **[measured]**
+- **The session-push wire is plain HTTP, and the pusher carries no encrypted road.** Its built-in
+  endpoint is `http://10.255.0.9:9121/api/ingest` (`src/servers/session_push.cpp:74`), replaceable
+  only by the `--endpoint` argument (`src/servers/session_push.cpp:84`), and the transport is a
+  raw-socket HTTP/1.1 POST that parses `http://` and nothing else
+  (`src/servers/session_push_svc.cpp:484-499`): an `https://` endpoint parses to a non-numeric host
+  and answers transport-down rather than connecting securely (`src/servers/session_push_svc.cpp:500-533`),
+  and the bearer token rides the same plaintext wire in its `Authorization` header
+  (`src/servers/session_push_svc.cpp:551-555`). The register carries this as D-6 — "plain HTTP
+  today; law = encrypted before bulk production use" — closed 2026-12-12 as named-not-owed for the
+  home-LAN deployment, no attacker model present, the encryption law kept standing for any future
+  bulk production use (`specs/conformance_matrix.md:388`). Nothing in the pusher witnesses or
+  enforces that law today. **[read]** `src/servers/session_push.cpp:74-84`;
+  `src/servers/session_push_svc.cpp:484-555`; `specs/conformance_matrix.md:388`
 
 **Image studio product**
 - **No image has ever been produced.** The sampler graph behind `iea_generate` does not stand; the
@@ -456,9 +478,6 @@ funded — funding is the lead's ranking, and several of these are the operator'
   pinned, is live, and is **called by no script**. **[measured]**
 
 **Web surface**
-- The voice page strips the extension before saving (`safeVoiceName`, `web/voice.js:1645-1652`,
-  feeding `keepFile`, the rename hand, and the create-keep hand), so a saved name now draws the
-  door's new refusal. **The door is right; the page must follow.** **[measured]**
 - Five class-scoped `[hidden]` patches are now **subsumed** by the global rule and should be retired.
 - Header nav has **no memory-controls entry** because no such page exists — a link to a page that never
   shipped is a defect, so this stays until the page does.
@@ -481,7 +500,7 @@ funded — funding is the lead's ranking, and several of these are the operator'
 **Audio**
 - Two owed ranks remain after the frozen-params work: **the live ICL witness** (a real reference
   speaking through the engine on a box that holds one) and the **embedding extract/cache rank**, whose
-  doors no page flow asks for yet. **[read]** `specs/audio_studio_spec.md:170-171`
+  doors no page flow asks for yet. **[read]** `specs/audio_studio_spec.md:182-183`
 
 **Housekeeping**
 - `lanes/QUEUE.md` carries **pre-existing invalid UTF-8** (a lone `0x97` near byte 388,856), so a strict
