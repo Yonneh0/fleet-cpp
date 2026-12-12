@@ -1463,7 +1463,7 @@ FLEET_CASE(webhygiene, the_image_page_posts_the_negative_prompt_under_the_name_t
 // name the page scripts post to /voice/api/voices/save carries the .wav ending
 // the save door requires. The door refuses a name that does not end in .wav
 // (src/servers/voicesvc.cpp:460-470, cc07be8): resolve_voice_reference answers
-// <stem>.wav / <stem>.txt under the presets directory (:679-690), so a saved
+// <stem>.wav / <stem>.txt under the presets directory (:695-706), so a saved
 // voice that cannot resolve can never speak. The page used to strip the ending
 // before posting — safeVoiceName (web/voice.js:1645-1652) cuts everything
 // after the last dot — so keeping "grandma.wav" posted "grandma" and met the
@@ -1561,8 +1561,8 @@ FLEET_CASE(webhygiene, every_name_the_pages_post_to_the_save_door_carries_the_wa
 // Addendum 20 (dev-x1-renamewire-1, 2026-12-12) — the rename wire: every
 // rename call site in the web scripts posts the body the rename door reads,
 // and the new name it hands the door carries the .wav ending. The door reads
-// `from` and `to` (src/servers/voicesvc.cpp:995-997) and refuses any other
-// body with "the rename body names no voices" (:999-1000); the page's hand
+// `from` and `to` (src/servers/voicesvc.cpp:1011-1013) and refuses any other
+// body with "the rename body names no voices" (:1015-1016); the page's hand
 // posted {name, new_name} at the fork (web/voice.js:1507-1510) — keys the door
 // does not read — so every rename the page attempted answered that refusal,
 // and no pin saw the wire from either end. This case holds the page to the
@@ -1572,7 +1572,7 @@ FLEET_CASE(webhygiene, every_name_the_pages_post_to_the_save_door_carries_the_wa
 // the save pin above states — the wavVoiceName( call itself, a .wav string
 // literal, or a local this file shows wavVoiceName formed — because the rename
 // door refuses a new name carrying no .wav (Store::voice_rename, the save
-// door's orphan law carried across: resolve_voice_reference, :679-690,
+// door's orphan law carried across: resolve_voice_reference, :695-706,
 // answers <stem>.wav alone, so a renamable-away ending orphans the voice).
 // What this pin witnesses: the key shape the door reads and the new name's
 // origin at the call. What it cannot see: a call that builds the body object

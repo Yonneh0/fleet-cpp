@@ -39,7 +39,7 @@ and the byte door serves exactly those files and nothing else.
 | /voice/api/voices | GET | saved voice presets |
 | /voice/api/library/delete | POST | {name\|id\|file} — one render gone (:746-755) |
 | /voice/api/voices/save | POST | preset body -> voice_save (:756-757); REFUSES a name carrying no .wav IN WORDS: `the voice name "<name>" carries no .wav: saved this way the voice can never speak` — resolve answers <stem>.wav / <stem>.txt only (dev-x1-voicesave-1) |
-| /voice/api/voices/rename | POST | {from,to} — the door reads them at src/servers/voicesvc.cpp:995-997, the page posts them at web/voice.js:1507-1510; REFUSES a new name carrying no .wav IN WORDS: `the new name "<name>" carries no .wav: renamed this way the voice can never speak` — resolve answers <stem>.wav only (dev-x1-renamewire-1) |
+| /voice/api/voices/rename | POST | {from,to} — the door reads them at src/servers/voicesvc.cpp:1011-1013, the page posts them at web/voice.js:1507-1510; REFUSES a new name carrying no .wav IN WORDS: `the new name "<name>" carries no .wav: renamed this way the voice can never speak` — resolve answers <stem>.wav only (dev-x1-renamewire-1) |
 | /voice/api/voices/delete | POST | {name} (:765-770) |
 | /voice/api/speak | POST | text+voice+model -> {job_id, state:"done", wav:"/voice/audio/<name>"} (:771-782) |
 | /voice/api/listen | POST | REFUSES IN WORDS: "this board carries no speaker you can listen through; the render stands in the library" (:783-790) |
@@ -130,7 +130,7 @@ Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c
 
 | vendor C API | header | in seam | reached by a door |
 | --- | --- | --- | --- |
-| `qwen3_tts_default_params` | `:35` | yes `:67` | `speak` via `speak_params_from` (`voicesvc.cpp:561`) |
+| `qwen3_tts_default_params` | `:35` | yes `:67` | `speak` via `speak_params_from` (`voicesvc.cpp:577`) |
 | `qwen3_tts_create` | `:41` | yes `:68` | model open |
 | `qwen3_tts_is_loaded` | `:44` | yes `:69` | status |
 | `qwen3_tts_synthesize` | `:48` | yes `:70` | `POST /voice/api/speak` (`:850`) |
@@ -147,7 +147,7 @@ Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c
 | `qwen3_tts_synthesize_in_context_streaming` | `:117` | **no** | — |
 
 **The params were frozen and nothing was settable — until FOCUS 8's pass-through (2026-12-12).**
-`speak` builds its `Qwen3TtsParams` through `speak_params_from` (`voicesvc.cpp:561`): the frozen set
+`speak` builds its `Qwen3TtsParams` through `speak_params_from` (`voicesvc.cpp:577`): the frozen set
 still comes from the seam's own `defaults()` — `max_audio_tokens` 4096, `temperature` 0.9, `top_p` 1.0,
 `top_k` 50, `n_threads` 4, `repetition_penalty` 1.05, `language_id` 2050, `ref_code_path` null
 (`qwen3tts_c_api.h:15-25`; the vendor's own assignments measured at `third_party/qwen3-tts.cpp/src/qwen3tts_c_api.cpp:93-104`) —

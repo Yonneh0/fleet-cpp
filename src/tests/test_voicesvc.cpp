@@ -263,7 +263,7 @@ FLEET_CASE(voicesvc, the_save_door_refuses_a_name_the_speak_door_could_never_rea
 // dev-x1-renamewire-1: the rename door moved a voice onto a new name carrying
 // no .wav and left it listing but unresolvable — the same orphan the save door
 // refuses just above (cc07be8): resolve_voice_reference answers <stem>.wav
-// under the presets directory (voicesvc.cpp:679-690), so a voice renamed
+// under the presets directory (voicesvc.cpp:695-706), so a voice renamed
 // extension-less lists and reads back yet can never speak. The rename door now
 // refuses a new name the speak door could never reach, in its own words; both
 // directions are pinned here — the .wav rename still lands and the voice
