@@ -900,14 +900,14 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
   // The second entry is the link the gated page gains with its auth.js tag:
   // the same mismatch at link granularity, retiring with the same decision.
   // The last two are what the design-law unit (dev-x1-web-1, 2026-12-12)
-  // gained the page with: the style.css link — one finding carried on both
-  // hosts, dead on the tool host because the tool's served set is exactly
-  // two files (sessionweb_policy.hpp:43) and on the board host by the same
-  // door mismatch the auth.js entry records; and the sheet's own favicon
+  // gained the page with: the style.css link — carried dead on both hosts as
+  // one finding until dev-x1-sess-1 (2026-12-12) put /style.css on the tool's
+  // allowlist, retiring the tool-side half; the board side remains, by the
+  // same door mismatch the auth.js entry records. And the sheet's own favicon
   // watermark, which rides into the tool's reachable set on the page's link
-  // and is absent from the tool's allowlist like the sheet is. The auth.js
-  // cite's line moves with the page's new shape (621 -> 197): the inline
-  // style block it used to sit behind is gone.
+  // and stays off the tool's allowlist — the sheet now joins it, the favicon
+  // has not. The auth.js cite's line moves with the page's new shape
+  // (621 -> 197): the inline style block it used to sit behind is gone.
   constexpr std::size_t kPageLinkExceptionCount = 4;
   static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
       {"served-page", "web/sessions.html", 0, "", "fleet-control",
@@ -926,27 +926,24 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "per-host check by construction",
        "retires with the served-page entry: the board refuses the page it cannot serve, "
        "or the board carries the five doors (operator's decision, matrix §D)"},
-      {"link", "web/sessions.html", 27, "/style.css", "fleet-control+sessionweb",
+      {"link", "web/sessions.html", 27, "/style.css", "fleet-control",
        "the design-law unit (dev-x1-web-1, 2026-12-12) gave the page its "
-       "stylesheet link, and the case carries it dead on both hosts as one "
-       "finding, by two mechanisms: on the tool host the served set is "
-       "exactly {/sessions.html, /auth.js} (sessionweb_policy.hpp:43, read "
-       "this unit), so the sheet is absent there; on the board host the "
-       "sheet is served, but the page's own five /api/sessions* door "
-       "references fail the board's route table by construction — the "
-       "doors live on memoryd and the tool — the same mismatch the auth.js "
-       "entry and the served-page entry record, at the granularity of the "
-       "stylesheet link",
+       "stylesheet link, and the case carried it dead on both hosts as one "
+       "finding; the tool-side mechanism retired with dev-x1-sess-1, which "
+       "put /style.css on the tool's allowlist, so the sheet answers there "
+       "now. What remains is the board side: the sheet is served, but the "
+       "page's own five /api/sessions* door references fail the board's "
+       "route table by construction — the doors live on memoryd and the "
+       "tool — the same mismatch the auth.js entry and the served-page "
+       "entry record, at the granularity of the stylesheet link",
        "retires with the served-page entry on the board side: the board "
        "refuses the page it cannot serve, or the board carries the five "
-       "doors (operator's decision, matrix §D); on the tool side it retires "
-       "when the tool's allowlist carries /style.css, or sessions.html "
-       "stops being served by the tool"},
+       "doors (operator's decision, matrix §D)"},
       {"link", "web/style.css", 172, "/favicon.ico", "sessionweb",
        "style.css enters the tool's reachable set only through the "
        "sessions page's stylesheet link; the sheet's own brand watermark "
        "(style.css:172, url(/favicon.ico)) is then a reference the tool "
-       "host cannot answer — /favicon.ico is not on its two-entry "
+       "host cannot answer — /favicon.ico is not on its three-entry "
        "allowlist (sessionweb_policy.hpp:43). The board answers it: the "
        "board serves all of web/",
        "retires when the tool's allowlist carries /favicon.ico, or "

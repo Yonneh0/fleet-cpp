@@ -23,11 +23,11 @@
 // downstream of routing instead: routes win, so a registered door can never be
 // touched, and there is no door list here to go stale.
 //
-// Exact match only: the forensics page and the auth script its gate loads —
-// nothing else; no prefix, no suffix, no case variant; every traversal form is
-// refused by the guards before the allowlist is ever consulted. "/" is not on
-// the list, so it answers 404 on this host (ruled, F0): the tool advertises
-// /sessions.html, and there is no slash rewrite in front of it.
+// Exact match only: the forensics page, the auth script its gate loads, and
+// the shared stylesheet the page links — nothing else; no prefix, no suffix,
+// no case variant; every traversal form is refused by the guards before the
+// allowlist is ever consulted. "/" is not on the list, so it answers 404 on
+// this host (ruled, F0): the tool advertises /sessions.html, no slash rewrite.
 #include "core/http_server.hpp"
 
 #include <set>
@@ -40,7 +40,7 @@ namespace sessionweb_policy {
 // the installer hands this to the Server, and the Server's allowlist check in
 // serve_static is the only matcher.
 inline std::set<std::string> sessionweb_static_allowlist() {
-  return {"/sessions.html", "/auth.js"};
+  return {"/sessions.html", "/auth.js", "/style.css"};
 }
 
 // True only for a path on the allowlist. Derived from the list above, so there is
