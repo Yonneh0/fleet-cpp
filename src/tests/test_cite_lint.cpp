@@ -4,10 +4,14 @@
 // out-of-range line numbers, pointers to files that died (docs/, refapi/, board.js),
 // content-stale line numbers, and unresolved reference-doc targets. The repairs moved
 // each one; this TU is the stop-the-rot mechanism so the next drift fails a pin instead
-// of rotting silently. Two laws, one case each:
+// of rotting silently. Two laws, one case each, plus a fixture pin on the law-(1)
+// content anchor:
 //
-//  (1) every FILE:LINE cite in the tracked src/, specs/ and web/ text resolves to a
-//      file that exists and a line range that fits inside it. Scope decision: third_party/
+//  (1) every FILE:LINE cite in the tracked text resolves to a
+//      file that exists and a line range that fits inside it — and where the citing
+//      line makes a location claim about a backtick-quoted symbol, the symbol appears
+//      inside the cited range (the B6d content anchor, wired 2026-12-12; see the note
+//      above `anchored_symbols`). Scope decision: third_party/
 //      is NOT scanned (vendored trees are not ours to cite-repair, and their own numbers
 //      mean nothing to us); src/core/compat/ IS scanned (first-party code whose cites are
 //      ours to keep true). Run from the repo root, like test_control_routes.cpp.
@@ -19,23 +23,32 @@
 // needs a one-line reason. Entries are forbidden from containing line-number suffixes so
 // this TU cannot cite its own whitelist into the failure list.
 //
-// Case count: 2. Suite name `citelint` is checked against every existing suite name: no
+// Case count: 3 (the two laws plus the anchor fixture pin). Suite name `citelint` is
+// checked against every existing suite name: no
 // existing suite contains it, and it contains none of theirs ("ols" in olsconf was the
 // earlier lesson — controlsrv answers FILTER=ols, so FILTER=citelint matches only here).
 //
 // The content anchor (B6d) was implemented, measured on the e1b2ceb tree, and left
-// INERT: it is not green-from-birth — it over-anchored two clean-tree lines (the cited
+// INERT because it over-anchored two clean-tree lines (the cited
 // file's own name beside its cite; a multi-clause row naming a symbol that lives at a
-// different line than the cite). See the note above `anchored_symbols`. Its binding rule
-// is deliberately narrow, and its miss classes are known:
-// (1) only the BACKTICK form fires — a symbol quoted as `sym` on a line that also
-//     carries explicit location phrasing (at / implemented / defined / lives / homes /
-//     guard); the adjacency form ("parse_query at http.cpp:192") is NOT wired, because
+// different line than the cite). dev-x1-anchor-1 wired it 2026-12-12 under the
+// tightened binding rule — see the note above `anchored_symbols` and the five
+// conditions in `cite_verdicts`; both measured false classes are now refused by the
+// rule. Its miss classes are known:
+// (1) only the BACKTICK form fires — a symbol quoted as `sym` on a line whose cite is
+//     introduced by explicit location phrasing (at / implemented / defined / lives /
+//     homes / guard) immediately before the cite; the adjacency form ("parse_query at
+//     http.cpp:192") is NOT wired, because
 //     deciding "same clause" without a clause parser over-anchors prose and was measured
 //     to fabricate failures; (2) an identifier whose spelling differs inside the range
 //     beyond the snake<->camel variants fails red rather than passing silently; (3) a
 //     symbol quoted on a DIFFERENT line than its cite is missed — the anchor reads the
-//     cite's own line; (4) matching is substring, case-sensitive, whitespace-stripped. An
+//     cite's own line; (4) matching is substring, case-sensitive, whitespace-stripped —
+//     which also means prose spelling a symbol with spaces satisfies it (measured on
+//     the fixture: "widget loop" satisfies `widget_loop`); (5) single-line cites are
+//     never anchor-checked — a point cite names a place, not a window; (6) a symbol
+//     separated from its cite by a clause boundary (; , . : | - or em-dash) is not
+//     merged across the boundary. An
 //     anchor applies ONLY where these forms exist; absence of an anchor is never a failure.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp" // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
@@ -131,9 +144,19 @@ struct Whitelist {
       return cite.find("path/to/file.c") != std::string::npos;
     return false;
   }
+  // The content-anchor fixture's own cite shapes: this TU's fixture case cites a
+  // temp-tree file (anchor_target.md) by bare name, resolved only through the
+  // fixture's own scan set — a whole-tree scan must not chase it. Same class as
+  // `illustrative`: a string that looks like a cite but points into no tracked
+  // place, here because a pin that tests wrong cites must be able to write them.
+  bool anchor_fixture(const std::string& citing_file, const std::string& cite) const {
+    return citing_file == "src/tests/test_cite_lint.cpp" &&
+           cite.find("anchor_target.md") != std::string::npos;
+  }
   bool whitelisted(const std::string& citing_file, const std::string& cite) const {
     return ols(cite) || external_header(cite) || dead_docs_law(citing_file, cite) ||
-           makefile_evidence(citing_file, cite) || illustrative(citing_file, cite);
+           makefile_evidence(citing_file, cite) || illustrative(citing_file, cite) ||
+           anchor_fixture(citing_file, cite);
   }
 };
 
@@ -164,34 +187,40 @@ std::string resolve(const std::string& cite, const std::vector<std::string>& bas
 // Anchor extraction for the content check (B4b): conservative on purpose — only
 // syntactically nameable identifiers qualify. Each anchor carries its alternative
 // parts; an anchor is satisfied when ANY part appears in the cited range's
-// whitespace-stripped text. `backtick` marks extraction-from-prose-quotes: those get
-// the member-or-miss rule at the call site (a symbol absent from the WHOLE target
-// file is not a claim about that file — test-case names cited as evidence are the
-// common shape). Miss classes: this file's header. `cite_stem`/`cite_base` let the
-// backtick form skip a quoted mention of the cited file's own name.
+// whitespace-stripped text. `backtick` marks extraction-from-prose-quotes, the
+// binding rule's only source form. Miss classes: this file's header. `pos` is where
+// the backticked symbol starts on the citing line — the binding compares it against
+// the cite's position, so only a symbol BEFORE a cite can be that cite's subject.
 struct Anchor {
   std::string symbol; // the identifier as written, for the failure message
   std::vector<std::string> parts;
   bool backtick = false;
+  std::size_t pos = 0;
 };
 
-// B6d content-anchor binding rule (the backtick form) — IMPLEMENTED, MEASURED, LEFT
-// INERT. An identifier is anchored to a cite only when it is backtick-quoted in the
-// citing sentence AND that sentence carries explicit location phrasing (at /
-// implemented / defined / lives / homes / guard). Wired into case 1 and run on the
-// e1b2ceb tree, it is NOT green-from-birth: it over-anchored two clean-tree lines —
-// (a) AGENTS.md:15, where the bare `Makefile` file-name sits next to its own cite
-// `Makefile:7-43` (the cited file's own name is not a symbol claim), and (b)
-// conformance_matrix.md:362, a multi-clause row that names `iea_quant_count` (which
-// lives at imagesvc.cpp:328) while citing the rung PRODUCTION site imagesvc.cpp:1225-
-// 1310 — the cite is correct, the anchor wrongly merges two clauses. Both are over-
-// capture, not stale cites; the honest fixes (skip the cite's own filename; require the
-// location word to sit immediately before the cite) reinterpret the binding rule, so
-// per the unit's acceptance the anchor stays out of the gate. The extractor below is
-// kept, wired to nothing, for that next tightening. The adjacency form ("parse_query at
-// http.cpp:192") was never wired: deciding "same clause" without a clause parser
-// over-anchors prose. An anchor is satisfied when ANY of the symbol's spellings — the
-// token plus its snake<->camel variants, whitespace-stripped — appears in the range.
+// B6d content-anchor binding rule (the backtick form) — implemented, measured,
+// left INERT on the e1b2ceb tree, and WIRED 2026-12-12 (dev-x1-anchor-1) under
+// the tightened rule below. The original rule — an identifier anchors when it is
+// backtick-quoted on a citing line that carries location phrasing ANYWHERE — was
+// run into case 1 and is NOT green-from-birth: it over-anchored two clean-tree
+// lines — (a) AGENTS.md:15, where the bare `Makefile` file-name sits next to its
+// own cite `Makefile:7-43` (the cited file's own name is not a symbol claim),
+// and (b) conformance_matrix.md:362 — now :389 — a multi-clause row naming
+// `iea_quant_count` (which lives at imagesvc.cpp:328) while citing the rung
+// PRODUCTION site imagesvc.cpp:1225-1310; the cite is correct, the anchor wrongly
+// merged two clauses. Both are over-capture, not stale cites. The wired rule
+// refuses both classes by construction: the location word must INTRODUCE the cite
+// immediately (not sit anywhere on the line), the symbol must precede the cite
+// with no clause boundary between them, the cite must be a RANGE, and the cited
+// file's own name never anchors. Wiring measurement on this tree (instrumented
+// run, 2026-12-12): 1338 cites scanned, 86 location-introduced, 32 of them
+// ranges, 19 symbol-cite pairs reached the binding — all 19 declined as
+// multi-clause pairings; zero fabricated failures, and fixture case (3) proves
+// the check fires on a broken cite. The adjacency form ("parse_query at
+// http.cpp:192") remains unwired: deciding "same clause" without a clause parser
+// over-anchors prose. An anchor is satisfied when ANY of the symbol's spellings —
+// the token plus its snake<->camel variants, whitespace-stripped — appears in the
+// range.
 
 // The token plus its snake<->camel spellings, for any-part satisfaction.
 std::vector<std::string> spelling_variants(const std::string& tok) {
@@ -218,9 +247,10 @@ std::vector<std::string> spelling_variants(const std::string& tok) {
   return out;
 }
 
-// The symbols this citing line anchors to its cite (binding rule above). Staged, not
-// wired: case 1 does not call it (see the B6d note above the block).
-[[maybe_unused]] std::vector<Anchor> anchored_symbols(const std::string& line) {
+// The symbols this citing line anchors to its cite (binding rule above). Wired
+// into cite_verdicts, which case 1 runs over the tracked tree (see the B6d note
+// above the block for what the rule does and does not capture).
+std::vector<Anchor> anchored_symbols(const std::string& line) {
   std::vector<Anchor> out;
   const std::regex location(
       R"re(\b(at|implements?|implemented|defines?|defined|lives?|live|homes?|home|guards?|guarded?)\b)re");
@@ -233,7 +263,156 @@ std::vector<std::string> spelling_variants(const std::string& tok) {
     const bool symbol_shaped = tok.find('_') != std::string::npos ||
                                tok.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos;
     if (symbol_shaped)
-      out.push_back(Anchor{tok, spelling_variants(tok), true});
+      out.push_back(
+          Anchor{tok, spelling_variants(tok), true, static_cast<std::size_t>((*it).position())});
+  }
+  return out;
+}
+
+// The cite shape, built once for the process: Makefile joins the extensionless
+// targets — 29 live Makefile:NN cites were permanently invisible to an
+// extension-only pattern (B4c).
+const std::regex& cite_pattern() {
+  static const std::regex re(
+      R"(((?:[A-Za-z0-9_][A-Za-z0-9_./+-]*\.(?:cpp|hpp|h|cc|hh|c|js|html|md|toml)|Makefile)):(\d+)(?:-(\d+))?)");
+  return re;
+}
+
+// The cited window's text with every whitespace character removed: lines
+// [start, stop], 1-based, inclusive. Stripping is what makes the anchor's
+// substring check format-insensitive inside the window (the B6d satisfaction
+// rule: case-sensitive substring of the whitespace-stripped range).
+std::string stripped_window(const std::string& text, long start, long stop) {
+  std::string out;
+  std::size_t pos = 0;
+  long number = 0;
+  while (number < stop) {
+    const std::size_t nl = text.find('\n', pos);
+    const std::string line =
+        (nl == std::string::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
+    ++number;
+    if (number >= start)
+      for (const char c : line)
+        if (!std::isspace(static_cast<unsigned char>(c)))
+          out.push_back(c);
+    if (nl == std::string::npos)
+      break;
+    pos = nl + 1;
+  }
+  return out;
+}
+
+// True when a location word sits immediately before the cite starting at
+// `cite_pos`, across nothing but whitespace, backticks, quotes, and parens —
+// the shape "the handler at <path>:<line>", "implemented at `<path>:<line>`".
+// This is the measured binding — the location phrasing must introduce THIS
+// cite; a location word anywhere else on a dense multi-clause line (the matrix
+// rows name a symbol for one fact while citing another fact's site) does not
+// anchor anything.
+bool introduced_by_location(const std::string& line, std::size_t cite_pos) {
+  static const std::regex location_word(
+      R"re(^at$|^implements?$|^implemented$|^defines?$|^defined$|^lives?$|^live$|^homes?$|^home$|^guards?$|^guarded$)re");
+  std::size_t i = cite_pos;
+  while (i > 0 &&
+         (line[i - 1] == ' ' || line[i - 1] == '\t' || line[i - 1] == '(' || line[i - 1] == '`' ||
+          line[i - 1] == '\'' || line[i - 1] == '"' || line[i - 1] == '['))
+    --i;
+  std::size_t word_end = i;
+  while (word_end > 0 && (std::isalnum(static_cast<unsigned char>(line[word_end - 1])) != 0 ||
+                          line[word_end - 1] == '_'))
+    --word_end;
+  if (word_end == i)
+    return false;
+  return std::regex_match(line.substr(word_end, i - word_end), location_word);
+}
+
+// One citing line's verdicts, extracted from case 1 verbatim so the fixture
+// case can drive the identical path: every cite on the line — whitelisted-or-
+// not, resolved-or-not, in-range-or-not — as failure strings exactly as case 1
+// has always reported them (the "cite-lint: " prefix is added at the print
+// site). Empty means the line is clean. `files` is the scan set resolve()
+// falls back to; the fixture case passes its own small set.
+std::vector<std::string> cite_verdicts(const std::string& citing_file, const std::string& line,
+                                       const std::vector<std::string>& files) {
+  std::vector<std::string> out;
+  const Whitelist wl;
+  for (auto it = std::sregex_iterator(line.begin(), line.end(), cite_pattern()),
+            end = std::sregex_iterator();
+       it != end; ++it) {
+    const std::smatch m = *it;
+    const std::string cite = m[1].str();
+    const long start = std::stol(m[2].str());
+    const long stop = m[3].matched ? std::stol(m[3].str()) : start;
+    if (wl.whitelisted(citing_file, cite))
+      continue;
+    const std::string target = resolve(cite, files);
+    if (target.empty()) {
+      out.push_back(citing_file + ": cite " + cite + " resolves to no tracked file");
+      continue;
+    }
+    if (start > stop) {
+      out.push_back(citing_file + ": cite " + cite + " has an inverted range (" +
+                    std::to_string(start) + "-" + std::to_string(stop) + ")");
+      continue;
+    }
+    const std::string target_text = read_all(target);
+    const std::size_t lines = line_count(target_text);
+    if (stop > static_cast<long>(lines) || start < 1) {
+      out.push_back(citing_file + ": cite " + cite + " lies outside " + target + " (" +
+                    std::to_string(lines) + " lines)");
+      continue;
+    }
+    // B6d content anchor (wired, dev-x1-anchor-1). The binding is measured, not
+    // assumed: a backtick symbol anchors a cite only when ALL of these hold —
+    // (1) the cite is a RANGE (stop > start): a range names a window of content,
+    //     which is what the wrong-content class mis-points; a single-line cite
+    //     names a point ("the check at :510, inside serve_static") and demanding
+    //     the symbol stand on that one line is a granularity error, measured;
+    // (2) the cite is introduced by location phrasing immediately before it
+    //     (introduced_by_location), so a dense multi-clause line naming a symbol
+    //     for one fact cannot anchor it to another fact's cite;
+    // (3) the symbol PRECEDES the cite — the claim reads "S at C", not "C ... S";
+    // (4) no clause boundary (semicolon, comma, period, colon, pipe, hyphen,
+    //     em-dash) sits between symbol and cite — with a boundary between them
+    //     the sentence makes two claims, and merging them is the over-capture
+    //     class measured on the matrix rows;
+    // (5) the symbol is not the cited file's own name — a file's name beside its
+    //     cite is a pointer, not a content claim (the measured AGENTS.md class).
+    // For an anchored pair, the symbol must appear — in any of its spellings —
+    // inside the cited window, or the cite is in range but points at wrong
+    // content. Wiring measurement on this tree (instrumented run, 2026-12-12):
+    // 1338 cites scanned, 86 location-introduced, 32 of them ranges, 19
+    // symbol-cite pairs reached the binding — all 19 declined as multi-clause
+    // pairings; fixture case (3) proves the check fires on a broken cite.
+    const std::size_t cite_pos = m.position();
+    if (stop > start && introduced_by_location(line, cite_pos)) {
+      const std::string window = stripped_window(target_text, start, stop);
+      for (const Anchor& anchor : anchored_symbols(line)) {
+        if (anchor.pos >= cite_pos)
+          continue; // the symbol must precede the cite it claims
+        const std::size_t sym_end = anchor.pos + anchor.symbol.size() + 2;
+        if (sym_end >= cite_pos)
+          continue; // defensive: never slice past the cite
+        const std::string between = line.substr(sym_end, cite_pos - sym_end);
+        if (between.find_first_of(";,.:|") != std::string::npos ||
+            between.find('-') != std::string::npos || between.find("—") != std::string::npos)
+          continue; // a clause boundary between symbol and cite: two claims
+        if (anchor.symbol == std::filesystem::path(cite).filename().string() ||
+            anchor.symbol == std::filesystem::path(cite).stem().string())
+          continue; // the cited file's own name is a pointer, not a content claim
+        bool satisfied = false;
+        for (const std::string& part : anchor.parts)
+          if (window.find(part) != std::string::npos) {
+            satisfied = true;
+            break;
+          }
+        if (!satisfied)
+          out.push_back(citing_file + ": cite " + cite + ":" + std::to_string(start) + "-" +
+                        std::to_string(stop) +
+                        " is in range but wrong content: the anchored symbol `" + anchor.symbol +
+                        "` does not appear inside the cited window");
+      }
+    }
   }
   return out;
 }
@@ -298,11 +477,6 @@ FLEET_CASE(citelint, every_file_cite_in_the_tracked_tree_resolves_and_lies_insid
   }
   std::sort(files.begin(), files.end());
   std::vector<std::string> failures;
-  const Whitelist wl;
-  // Makefile joins the extensionless targets: 29 live Makefile:NN cites were permanently
-  // invisible to an extension-only pattern (B4c).
-  const std::regex cite_re(
-      R"(((?:[A-Za-z0-9_][A-Za-z0-9_./+-]*\.(?:cpp|hpp|h|cc|hh|c|js|html|md|toml)|Makefile)):(\d+)(?:-(\d+))?)");
   for (const std::string& file : files) {
     const std::string text = read_all(file);
     // B6d: iterate line by line so the citing line's own text is available to the
@@ -311,42 +485,8 @@ FLEET_CASE(citelint, every_file_cite_in_the_tracked_tree_resolves_and_lies_insid
       const std::size_t nl = text.find('\n', pos);
       const std::string line =
           (nl == std::string::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
-      for (auto it = std::sregex_iterator(line.begin(), line.end(), cite_re),
-                end = std::sregex_iterator();
-           it != end; ++it) {
-        const std::smatch m = *it;
-        const std::string cite = m[1].str();
-        const long start = std::stol(m[2].str());
-        const long stop = m[3].matched ? std::stol(m[3].str()) : start;
-        if (wl.whitelisted(file, cite))
-          continue;
-        const std::string target = resolve(cite, files);
-        if (target.empty()) {
-          failures.push_back(file + ": cite " + cite + " resolves to no tracked file");
-          continue;
-        }
-        if (start > stop) {
-          failures.push_back(file + ": cite " + cite + " has an inverted range (" +
-                             std::to_string(start) + "-" + std::to_string(stop) + ")");
-          continue;
-        }
-        const std::string target_text = read_all(target);
-        const std::size_t lines = line_count(target_text);
-        if (stop > static_cast<long>(lines) || start < 1) {
-          failures.push_back(file + ": cite " + cite + " lies outside " + target + " (" +
-                             std::to_string(lines) + " lines)");
-          continue;
-        }
-        // Content anchor (B6d): implemented, then measured and left INERT. The
-        // backtick+location-phrasing binding rule was wired into this loop and run on
-        // the e1b2ceb tree; it is NOT green-from-birth — it over-anchored two clean-tree
-        // lines (a bare `Makefile` file-name sitting next to its own cite, and a
-        // multi-clause matrix row naming a symbol that lives at a different line than the
-        // production-site cite it carries). Both are over-capture, not stale cites, and
-        // the honest fixes reinterpret the binding rule, so per the unit's acceptance it
-        // stays out of the gate. The extractor (anchored_symbols below) and the measured
-        // false-classes are kept, wired to nothing, for the next tightening.
-      }
+      for (const std::string& failure : cite_verdicts(file, line, files))
+        failures.push_back(failure);
       if (nl == std::string::npos)
         break;
       pos = nl + 1;
@@ -406,4 +546,90 @@ FLEET_CASE(citelint, every_web_js_file_is_referenced_by_a_page_or_is_whitelisted
   for (const std::string& f : failures)
     std::fprintf(stderr, "orphan-guard: %s\n", f.c_str());
   FLEET_CHECK_EQ(failures.size(), 0u);
+}
+
+// (3) The content anchor's own pin (B6d): the fixture drives the SAME verdict
+// path case 1 runs — cite_verdicts — against deliberately broken shapes,
+// distinct from the real tree. The failing shape is an in-range RANGE cite
+// whose window lacks the symbol its citing line anchors: before the anchor is
+// wired into cite_verdicts this case is RED (the wrong cite goes unreported),
+// which is the red-first evidence; after the wiring it is GREEN. The passing
+// shapes pin the rest of the semantics: any snake<->camel spelling satisfies,
+// no location phrasing means no anchor, the cite's own name beside its cite is
+// a pointer not a claim, a single-line cite is a point and never windows a
+// symbol, and a clause boundary between symbol and cite means two claims, not
+// one. Absence of an anchor is never a failure — the same law the header
+// states.
+FLEET_CASE(citelint, the_content_anchor_reports_an_in_range_cite_whose_window_lacks_its_symbol) {
+  const std::string dir = fleet::tmp_dir() + "/fleet_citelint_anchor_fixture";
+  std::filesystem::create_directories(dir);
+  const std::string target = dir + "/anchor_target.md";
+  {
+    std::ofstream out(target, std::ios::binary);
+    out << "# anchor target\n"
+        << "the gadget loop is described here\n"
+        << "and continued on the next line\n"
+        << "with widgetLoop spelled camel-case\n";
+  }
+  const std::vector<std::string> files = {target};
+  // 1. The failing shape: in range, but the window (lines 2-3) lacks the symbol.
+  {
+    const std::vector<std::string> v =
+        cite_verdicts("anchor_citer.md",
+                      "the handler `widget_loop` is implemented at anchor_target.md:2-3", files);
+    FLEET_CHECK_EQ(v.size(), 1u);
+    FLEET_CHECK(v[0].find("widget_loop") != std::string::npos);
+    FLEET_CHECK(v[0].find("anchor_target.md") != std::string::npos);
+  }
+  // 2. The passing shape: the window (lines 2-4) carries the symbol.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the handler `widget_loop` is implemented at anchor_target.md:2-4",
+                               files)
+                     .size(),
+                 0u);
+  // 3. Snake<->camel satisfaction: the anchor is `widgetLoop`, the window
+  //    carries the camel spelling of the same identifier.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the handler `widgetLoop` is defined at anchor_target.md:2-4", files)
+                     .size(),
+                 0u);
+  // 4. No location phrasing on the line -> no anchor -> absence is not a
+  //    failure, however wrong the window looks.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the `widget_loop` test is named in anchor_target.md:2-3", files)
+                     .size(),
+                 0u);
+  // 5. The cited file's own name beside its cite is a pointer, not a content
+  //    claim (the measured AGENTS.md `Makefile`-beside-`Makefile:7-43` class);
+  //    the range keeps this pinning the own-name guard rather than the
+  //    point-cite exclusion below.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the `anchor_target` document lives at anchor_target.md:1-2", files)
+                     .size(),
+                 0u);
+  // 6. The measured multi-clause class: the line names a symbol for one fact
+  //    and cites another fact's site. The cite is NOT introduced by location
+  //    phrasing immediately before it ("at open time (" separates the word
+  //    from the cite), so nothing anchors and the wrong-looking pairing is
+  //    not reported — the over-capture the binding rule exists to refuse.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the `widget_loop` counter is rebuilt from the standing file, rung "
+                               "produced at open time (anchor_target.md:2-3)",
+                               files)
+                     .size(),
+                 0u);
+  // 7. A single-line cite names a point, not a window: even with the symbol
+  //    absent from that line, a point cite is never anchor-checked.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the handler `widget_loop` is implemented at anchor_target.md:2",
+                               files)
+                     .size(),
+                 0u);
+  // 8. A clause boundary between symbol and cite means two claims: the symbol
+  //    belongs to the first clause, the cite to the second, and the pairing is
+  //    not reported.
+  FLEET_CHECK_EQ(cite_verdicts("anchor_citer.md",
+                               "the `widget_loop` handler; the door at anchor_target.md:2-3", files)
+                     .size(),
+                 0u);
 }
