@@ -35,6 +35,9 @@
 #include <cstdint>
 #include <cstdio>  // std::fopen - the open handle that forces the rename refusal
 #include <cstdlib>
+#ifndef _WIN32
+#include <unistd.h> // geteuid - the refusal case below skips when it runs as uid 0
+#endif
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -105,19 +108,27 @@ std::string field_s(const Json& out, const std::string& key) {
   return f->as_string();
 }
 
-// Restores a directory's write permission on EVERY exit path. The checks in this suite
-// THROW (src/core/test.hpp:59-65), so a plain "chmod back" line written after the
+// Restores a directory's mode on EVERY exit path, to the mode it had BEFORE the force
+// armed this guard — captured at construction, never hard-coded. The checks in this
+// suite THROW (src/core/test.hpp:59-65), so a plain "chmod back" line written after the
 // assertions does not run when one of them fails — and a scratch dir left at 0500 cannot
 // be walked or removed, so the NEXT run's cleanup fails and the case dies at its first
 // ingest for a reason unrelated to what it tests. Measured the hard way on the NUC
 // 2026-12-04: a build chain killed mid-case left t_memdd_rename_refused/state at
-// dr-x------ and the case began failing at svc.ingest. The destructor runs during
-// unwinding, so the tree is walkable again either way; its error_code is ignored on
-// purpose — a failed restore is strictly worse news than whatever is already unwinding.
+// dr-x------ and the case began failing at svc.ingest. Measured a second time
+// 2026-12-12: the 07:33 root gate-full run aborted the case mid-flight and left the
+// queue dir behind for the next non-root run to die on. The destructor runs during
+// unwinding — every exit path from the force to the end of the case passes through it —
+// so the tree is walkable again either way; its error_code is ignored on purpose — a
+// failed restore is strictly worse news than whatever is already unwinding. The case
+// body additionally re-stats the dir after the last assertion and pins the mode back to
+// the captured one, so a force that left it elsewhere fails loudly here instead of
+// leaking into the next run.
 struct DirWriteRestore {
   std::string dir;
+  fsx::perms before; // the mode captured before the force; restored on every exit path
   std::error_code ec;
-  ~DirWriteRestore() { fsx::permissions(dir, fsx::perms::owner_all, ec); }
+  ~DirWriteRestore() { fsx::permissions(dir, before, ec); }
 };
 
 // The claim id a successful memory_write returned: §4 L105 "success RETURNS claim_id" —
@@ -405,6 +416,22 @@ FLEET_CASE(memd, drain_native_rule_head_is_not_applied) {
 // ---- TASK D: memory and the file agree under every rewrite failure ---------
 
 FLEET_CASE(memd, a_refused_rewrite_leaves_the_queue_whole_on_both_sides) {
+#ifndef _WIN32
+  // The POSIX force below binds an UNPRIVILEGED uid only: root carries CAP_DAC_OVERRIDE
+  // and every refusal the force exists to produce is waved through. Measured 2026-12-12:
+  // a root gate-full answered depth_after 0 where the law says 2 — a false red for a
+  // defect that did not exist. Under uid 0 the premise cannot be bound, so the case
+  // SKIPS, loudly, on stderr (stdout is the suite's JSON and must stay parseable). A
+  // skip is NOT a pass, and the harness has no skip state — the JSON records this case
+  // either way — so the reason is named here, on stderr, and in the lane report, and
+  // the case is never softened into a weaker assertion to keep a green count.
+  if (geteuid() == 0) {
+    std::fprintf(stderr, "SKIP memd.a_refused_rewrite_leaves_the_queue_whole_on_both_sides: "
+                         "uid 0 carries CAP_DAC_OVERRIDE - the chmod-0500 force cannot bind "
+                         "root, the refusal premise is unbindable here; a skip is not a pass\n");
+    return;
+  }
+#endif
   // The defect: drain_and_rewrite (memoryd_svc.cpp, the erase above the temp+rename)
   // mutated entries_ BEFORE the rewrite, so a refused rename answered "the original
   // file is untouched" while memory had already dropped those entries - depth() and
@@ -460,9 +487,16 @@ FLEET_CASE(memd, a_refused_rewrite_leaves_the_queue_whole_on_both_sides) {
   FILE* seed = std::fopen((qpath + ".tmp").c_str(), "wb");
   FLEET_CHECK(seed != nullptr);
   std::fclose(seed);
+  // The mode the dir has BEFORE the force, captured while it is still the mode the
+  // service made: the guard below and the pin at the end of this case restore what
+  // WAS, not a hard-coded guess.
+  const fsx::file_status qdir_before = fsx::status(qdir, fec);
+  FLEET_CHECK(!static_cast<bool>(fec));
   fsx::permissions(qdir, fsx::perms::owner_read | fsx::perms::owner_exec, fec);
   FLEET_CHECK(!static_cast<bool>(fec));
-  DirWriteRestore restore{qdir, {}};  // armed only now: before this the dir was always writable
+  // Armed only now: before this the dir was always writable, and from here every exit
+  // path — assertion throw included — unwinds through this guard back to qdir_before.
+  DirWriteRestore restore{qdir, qdir_before.permissions()};
 #endif
   Json out;
   FLEET_CHECK(svc.drain_pending(16, out).ok());  // the drain still answers its measurement
@@ -507,8 +541,16 @@ FLEET_CASE(memd, a_refused_rewrite_leaves_the_queue_whole_on_both_sides) {
 #ifdef _WIN32
   std::fclose(hold);  // release the forcing; the next drain commits
 #else
-  fsx::permissions(qdir, fsx::perms::owner_all, fec);  // restore before cleanup walks the tree
+  // Restore before cleanup walks the tree — and PIN that the mode is back to what it
+  // was, so a force that left the dir elsewhere fails HERE, loudly, instead of leaking
+  // into the next run's cleanup (the 2026-12-12 07:33 root run did exactly that). The
+  // guard above already restored on every throw path; this is the normal-path proof.
+  fsx::permissions(qdir, qdir_before.permissions(), fec); // restore before cleanup walks the tree
   FLEET_CHECK(!static_cast<bool>(fec));
+  const fsx::file_status qdir_now = fsx::status(qdir, fec);
+  FLEET_CHECK(!static_cast<bool>(fec));
+  FLEET_CHECK_EQ(static_cast<unsigned>(qdir_now.permissions()),
+                 static_cast<unsigned>(qdir_before.permissions()));
 #endif
   cleanup_drain(root);
 }

@@ -690,15 +690,21 @@ tts: $(BUILD)/libfleet-tts.so
 # passing silently. FILTER is given on the command line: make -j8 gate
 # FILTER=sessioncat. `gate-full` is Tier 2: the full suite, once per unit at
 # handoff. Both targets fail with the test binary's own exit status — the
-# suite JSON on stdout is the authority, never the echoed status.
+# suite JSON on stdout is the authority, never the echoed status. Both targets
+# also OPEN with one header line naming the user and uid that ran them, and
+# flagging uid 0, where DAC-based refusal forces cannot bind: the 2026-12-12
+# 07:33 root gate-full printed a false red and nothing in the output said who
+# ran it, so the attribution cost ownership forensics plus an A/B re-run.
 .PHONY: gate gate-full
 
 FILTER ?=
 
 gate:
+	@u=`id -u`; echo "gate: ran-as `id -un` (uid $$u)"; [ "$$u" = 0 ] && echo "gate: root — DAC-refusal cases cannot bind" || true
 	@$(MAKE) -j8 all
 	./$(BUILD)/fleet-test $(FILTER)
 
 gate-full:
+	@u=`id -u`; echo "gate-full: ran-as `id -un` (uid $$u)"; [ "$$u" = 0 ] && echo "gate-full: root — DAC-refusal cases cannot bind" || true
 	@$(MAKE) -j8 all
 	./$(BUILD)/fleet-test
