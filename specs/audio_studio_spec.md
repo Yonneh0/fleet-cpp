@@ -118,7 +118,7 @@ Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c
 
 | vendor C API | header | in seam | reached by a door |
 | --- | --- | --- | --- |
-| `qwen3_tts_default_params` | `:35` | yes `:67` | `speak` via `speak_params_from` (`voicesvc.cpp:546`) |
+| `qwen3_tts_default_params` | `:35` | yes `:67` | `speak` via `speak_params_from` (`voicesvc.cpp:561`) |
 | `qwen3_tts_create` | `:41` | yes `:68` | model open |
 | `qwen3_tts_is_loaded` | `:44` | yes `:69` | status |
 | `qwen3_tts_synthesize` | `:48` | yes `:70` | `POST /voice/api/speak` (`:850`) |
@@ -135,7 +135,7 @@ Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c
 | `qwen3_tts_synthesize_in_context_streaming` | `:117` | **no** | — |
 
 **The params were frozen and nothing was settable — until FOCUS 8's pass-through (2026-12-12).**
-`speak` builds its `Qwen3TtsParams` through `speak_params_from` (`voicesvc.cpp:546`): the frozen set
+`speak` builds its `Qwen3TtsParams` through `speak_params_from` (`voicesvc.cpp:561`): the frozen set
 still comes from the seam's own `defaults()` — `max_audio_tokens` 4096, `temperature` 0.9, `top_p` 1.0,
 `top_k` 50, `n_threads` 4, `repetition_penalty` 1.05, `language_id` 2050, `ref_code_path` null
 (`qwen3tts_c_api.h:15-25`; the vendor's own assignments measured at `third_party/qwen3-tts.cpp/src/qwen3tts_c_api.cpp:93-104`) —
