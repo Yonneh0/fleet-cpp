@@ -44,6 +44,12 @@
 //       Tree-internal evidence only; the four protections that must not weaken
 //       (B14 precedence, the Bearer carry, WALK_MARK walk-tracking, the 429 retry)
 //       are the builder's browser-QC witness on the real deployment, not this case.
+//   Addendum 14 adds the boot-gate law: no page may carry an
+//       `if (window.fleetAuth)` guard with an else branch — on that guard the
+//       else is the unauthenticated boot path: guard the boot, run the same boot
+//       in the else, and a page whose auth.js never defined window.fleetAuth
+//       boots unauthenticated instead of waiting. The conforming pages call
+//       fleetAuth.ready() with no guard at all.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
 //   (3) inline `style=` — DIRTY today (sessions.html x3, studio.html x6); pinning
@@ -58,12 +64,13 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 8.
+// Case count: 9.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -1058,6 +1065,108 @@ FLEET_CASE(webhygiene, the_studio_pages_gate_their_main_scripts_behind_fleet_aut
       bad.push_back(std::string(page[0]) + ": declares its probe after auth.js loads");
     if (text.find("fleetAuth.ready(") == std::string::npos)
       bad.push_back(std::string(page[0]) + ": never gates on fleetAuth.ready()");
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+FLEET_CASE(webhygiene, no_fleet_auth_guard_carries_an_unauthenticated_else_branch) {
+  // Addendum 14 — the boot-gate law. Every gated page boots only inside
+  // fleetAuth.ready(): the module fires the callback only on a held AND
+  // validated token (web/auth.js:8-9), and a locked page issues zero API calls
+  // (web/auth.js:4-5). The escape-hatch shape this case exists to fail on
+  // guards the boot with `if (window.fleetAuth)` and runs the SAME boot in the
+  // else branch, so a page whose auth.js failed to load or never defined
+  // window.fleetAuth boots UNAUTHENTICATED instead of waiting; the conforming
+  // pages call fleetAuth.ready() with no guard at all (web/index.html:162,
+  // web/imagegen.html:551, web/voice.html:429, web/sessions.html:1235). The
+  // pin: no web/*.html may carry an `if (window.fleetAuth)` guard with an else
+  // branch — on that guard an else is code that runs precisely when auth is
+  // NOT established, which is the escape.
+  //
+  // Detection: each guard match is walked to the end of its own then-statement
+  // — a block via its matching close brace, a simple statement via its first
+  // unquoted `;` — and an `else` word found there is the guard's own. The
+  // conforming compound guards (studio.html's 401 relock arms, whose condition
+  // leads with something else) do not match the guard regex and are untouched.
+  // Disclosed gaps: the walker does not parse comments inside the then-statement
+  // (a `;` inside a comment there would end the walk early), and an `if` nested
+  // as the whole then-statement binds its own else to the inner if, which this
+  // walker would flag as the guard's — both shapes measured absent on this tree
+  // at landing.
+  const std::regex guard(R"re(if\s*\(\s*window\.fleetAuth\s*\))re");
+  std::vector<std::string> bad;
+  for (const std::string& name : web_files(".html")) {
+    const std::string text = read_all("web/" + name);
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), guard);
+         it != std::sregex_iterator(); ++it) {
+      const std::size_t n = text.size();
+      std::size_t i = static_cast<std::size_t>(it->position(0)) + it->length();
+      while (i < n && std::isspace(static_cast<unsigned char>(text[i])))
+        ++i;
+      if (i < n && text[i] == '{') {
+        // Block form: run to the matching close brace.
+        int depth = 0;
+        while (i < n) {
+          if (text[i] == '{')
+            ++depth;
+          else if (text[i] == '}' && --depth == 0) {
+            ++i;
+            break;
+          }
+          ++i;
+        }
+      } else {
+        // Simple-statement form: run to the first unquoted `;`; strings are
+        // skipped so a `;` inside a literal does not end the statement.
+        char quote = 0;
+        while (i < n) {
+          const char c = text[i];
+          if (quote != 0) {
+            if (c == quote)
+              quote = 0;
+          } else if (c == '\'' || c == '"') {
+            quote = c;
+          } else if (c == ';') {
+            ++i;
+            break;
+          }
+          ++i;
+        }
+      }
+      // Past the then-statement: skip whitespace and comments, then look for
+      // the guard's own `else` word.
+      for (;;) {
+        while (i < n && std::isspace(static_cast<unsigned char>(text[i])))
+          ++i;
+        if (i + 1 < n && text[i] == '/' && text[i + 1] == '/') {
+          while (i < n && text[i] != '\n')
+            ++i;
+          continue;
+        }
+        if (i + 1 < n && text[i] == '/' && text[i + 1] == '*') {
+          i += 2;
+          while (i + 1 < n && !(text[i] == '*' && text[i + 1] == '/'))
+            ++i;
+          i = i + 1 < n ? i + 2 : n;
+          continue;
+        }
+        break;
+      }
+      const bool is_else = i + 4 <= n && text.compare(i, 4, "else") == 0 &&
+                           (i + 4 == n || !(std::isalnum(static_cast<unsigned char>(text[i + 4])) ||
+                                            text[i + 4] == '_' || text[i + 4] == '$'));
+      if (is_else) {
+        const std::size_t line =
+            static_cast<std::size_t>(std::count(
+                text.begin(), text.begin() + static_cast<std::size_t>(it->position(0)), '\n')) +
+            1;
+        bad.push_back(name + ":" + std::to_string(line) +
+                      " guards the boot with an if (window.fleetAuth) and carries an "
+                      "else branch - the unauthenticated boot path");
+      }
+    }
   }
   for (const std::string& b : bad)
     std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
