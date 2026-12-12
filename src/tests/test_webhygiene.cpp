@@ -50,11 +50,23 @@
 //       in the else, and a page whose auth.js never defined window.fleetAuth
 //       boots unauthenticated instead of waiting. The conforming pages call
 //       fleetAuth.ready() with no guard at all.
+//   Addendum 15 adds the shared-stylesheet pin for the sessions page
+//       (dev-x1-web-1, 2026-12-12): web/sessions.html must carry
+//       <link rel="stylesheet" href="style.css"> and no inline <style>
+//       block. The measured defect at landing: the page was a self-contained
+//       38,676 B sheet with one inline <style> block (9,350 B measured,
+//       lines 26-435) and no stylesheet link, where the three conforming
+//       pages — index.html, voice.html, imagegen.html — each link style.css
+//       once with zero inline styles. studio.html is the tree's other
+//       non-conforming page and belongs to another lane, so the pin is
+//       scoped to sessions.html.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
-//   (3) inline `style=` — DIRTY today (sessions.html x3, studio.html x6); pinning
-//       it red-first is forbidden, and moving the sites into classes is a UI
-//       refactor, not a trivial fix. Deferred with the count.
+//   (3) inline `style=` — DIRTY (studio.html x6; sessions.html carried x3 at
+//       the B7e measurement and was taken to zero by the addendum 15 unit,
+//       measured 2026-12-12). Pinning it red-first tree-wide is forbidden
+//       while the count is non-zero, and moving the sites into classes is a
+//       UI refactor, not a trivial fix. Deferred with the count.
 //   (4) "every class used is defined in the css" — the static census is unreliable
 //       on this tree (page-specific classes, script-built markup), so a green pin
 //       cannot be asserted honestly yet. Deferred; needs a per-page harness.
@@ -64,7 +76,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 9.
+// Case count: 10.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -1039,9 +1051,8 @@ FLEET_CASE(webhygiene, the_studio_pages_gate_their_main_scripts_behind_fleet_aut
   // sessions.html joined the same contract 2026-12-12: its main script is the
   // page's own inline block, so there is no external tag to ban (the empty
   // name skips that check) and the four gate properties bind it whole.
-  const char* pages[][2] = {{"web/imagegen.html", "app.js"},
-                            {"web/voice.html", "voice.js"},
-                            {"web/sessions.html", ""}};
+  const char* pages[][2] = {
+      {"web/imagegen.html", "app.js"}, {"web/voice.html", "voice.js"}, {"web/sessions.html", ""}};
   std::vector<std::string> bad;
   for (const auto& page : pages) {
     const std::string text = read_all(page[0]);
@@ -1050,8 +1061,7 @@ FLEET_CASE(webhygiene, the_studio_pages_gate_their_main_scripts_behind_fleet_aut
       continue;
     }
     if (page[1][0] != '\0') {
-      const std::string static_main =
-          "<script src=\"" + std::string(page[1]) + "\"></script>";
+      const std::string static_main = "<script src=\"" + std::string(page[1]) + "\"></script>";
       if (text.find(static_main) != std::string::npos)
         bad.push_back(std::string(page[0]) + ": still carries the static " + page[1] + " tag");
     }
@@ -1167,6 +1177,52 @@ FLEET_CASE(webhygiene, no_fleet_auth_guard_carries_an_unauthenticated_else_branc
                       "else branch - the unauthenticated boot path");
       }
     }
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+// Addendum 15 (dev-x1-web-1, 2026-12-12) — the shared-stylesheet pin for the
+// sessions page. The measured defect it fails on: web/sessions.html was a
+// self-contained page carrying one inline <style> block (9,350 B measured,
+// lines 26-435 at landing) and no link to style.css, while the web design law
+// (AGENTS.md §2, operator ruling 2026-12-12) puts the page on the shared
+// end-of-era sheet: the three conforming pages — index.html, voice.html,
+// imagegen.html — each carry <link rel="stylesheet" href="style.css"> once
+// with zero inline styles (measured 2026-12-12). Scoped to sessions.html on
+// purpose: studio.html is the tree's other non-conforming page (1 <style>
+// block, 6 style= attributes, no stylesheet link, measured 2026-12-12) and
+// belongs to another lane — a tree-wide scan would pin a red this unit cannot
+// make green. The law stated: the page links the shared stylesheet through a
+// <link> tag carrying both rel="stylesheet" and href="style.css" — attribute
+// order inside the tag is not pinned — and carries no inline <style> block.
+FLEET_CASE(webhygiene,
+           the_sessions_page_links_the_shared_stylesheet_and_carries_no_inline_style_block) {
+  const std::string text = read_all("web/sessions.html");
+  std::vector<std::string> bad;
+  if (text.empty()) {
+    bad.push_back("web/sessions.html: unreadable or empty from the repo root");
+  } else {
+    const std::regex link_tag(R"re(<link\b[^>]*>)re");
+    bool linked = false;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), link_tag);
+         it != std::sregex_iterator(); ++it) {
+      const std::string tag = it->str();
+      if (tag.find("rel=\"stylesheet\"") != std::string::npos &&
+          tag.find("href=\"style.css\"") != std::string::npos)
+        linked = true;
+    }
+    if (!linked)
+      bad.push_back("web/sessions.html: no link tag carries rel=stylesheet for style.css");
+    const std::regex style_block(R"re(<style\b)re", std::regex::icase);
+    std::size_t blocks = 0;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), style_block);
+         it != std::sregex_iterator(); ++it)
+      ++blocks;
+    if (blocks != 0)
+      bad.push_back("web/sessions.html carries " + std::to_string(blocks) +
+                    " inline style block(s)");
   }
   for (const std::string& b : bad)
     std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
