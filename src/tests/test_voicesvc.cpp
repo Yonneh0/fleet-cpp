@@ -268,3 +268,104 @@ FLEET_CASE(voicesvc, the_speak_door_names_the_absence_it_cannot_fill) {
   FLEET_CHECK(hint->is_string());
   srv.stop();
 }
+
+// FOCUS 8's door half: the speak body's parameters reach the engine, or this
+// case says so. speak() builds its Qwen3TtsParams through speak_params_from
+// and forwards the struct untouched, so what that function returns is what
+// the seam receives — a field parsed and then dropped on the floor fails
+// here. The seam arrives as a PARAMETER, not an injection hook into Store
+// (the hook declined at the case above re-wired the Store itself; this
+// function is production code the door runs, so the pin tests the door's
+// own parse). The fake defaults below carry the documented frozen set;
+// their truth against the vendor is pinned separately in test_tts.cpp
+// (frozen_params_hold_the_whole_documented_set), so together the two files
+// say: the seam's defaults are the frozen set, and the door forwards them
+// unless the body overrides.
+static int g_fake_default_calls = 0;
+static void fake_seam_defaults(Qwen3TtsParams* p) {
+  ++g_fake_default_calls;
+  *p = Qwen3TtsParams{4096, 0.9f, 1.0f, 50, 4, 1.05f, 2050, nullptr};
+}
+
+FLEET_CASE(voicesvc, speak_params_carry_every_set_field_and_freeze_the_rest) {
+  fleet::tts::Seam fake;
+  fake.defaults = fake_seam_defaults;
+
+  // Everything set: the struct carries every field the body set, and the
+  // seam was actually consulted for the defaults underneath.
+  g_fake_default_calls = 0;
+  std::string why = "unset";
+  Json all = parse_body(R"json({"text":"hi","max_audio_tokens":1024,"temperature":0.3,
+    "top_p":0.8,"top_k":20,"n_threads":2,"repetition_penalty":1.2,"language_id":2058}json)");
+  const Qwen3TtsParams p = fleet::voicesvc::speak_params_from(fake, all, why);
+  FLEET_CHECK(why.empty());
+  FLEET_CHECK_EQ(g_fake_default_calls, 1);
+  FLEET_CHECK_EQ(p.max_audio_tokens, 1024);
+  FLEET_CHECK_EQ(p.temperature, 0.3f);
+  FLEET_CHECK_EQ(p.top_p, 0.8f);
+  FLEET_CHECK_EQ(p.top_k, 20);
+  FLEET_CHECK_EQ(p.n_threads, 2);
+  FLEET_CHECK_EQ(p.repetition_penalty, 1.2f);
+  FLEET_CHECK_EQ(p.language_id, 2058);
+  FLEET_CHECK(p.ref_code_path == nullptr);
+
+  // Nothing set: the frozen defaults, byte-for-byte — "omitted means
+  // default" measured, not assumed, and today's behaviour provably
+  // unchanged for every body the page sends now.
+  g_fake_default_calls = 0;
+  std::string why2 = "unset";
+  Json none = parse_body(R"json({"text":"hi"})json)";
+  const Qwen3TtsParams q = fleet::voicesvc::speak_params_from(fake, none, why2);
+  FLEET_CHECK(why2.empty());
+  FLEET_CHECK_EQ(g_fake_default_calls, 1);
+  FLEET_CHECK_EQ(q.max_audio_tokens, 4096);
+  FLEET_CHECK_EQ(q.temperature, 0.9f);
+  FLEET_CHECK_EQ(q.top_p, 1.0f);
+  FLEET_CHECK_EQ(q.top_k, 50);
+  FLEET_CHECK_EQ(q.n_threads, 4);
+  FLEET_CHECK_EQ(q.repetition_penalty, 1.05f);
+  FLEET_CHECK_EQ(q.language_id, 2050);
+  FLEET_CHECK(q.ref_code_path == nullptr);
+
+  // One set, the rest frozen: no hard-coded overwrite hiding between.
+  std::string why3 = "unset";
+  Json one = parse_body(R"json({"text":"hi","temperature":0.0}json)");
+  const Qwen3TtsParams o = fleet::voicesvc::speak_params_from(fake, one, why3);
+  FLEET_CHECK(why3.empty());
+  FLEET_CHECK_EQ(o.temperature, 0.0f); // 0 = greedy, the header's own words
+  FLEET_CHECK_EQ(o.max_audio_tokens, 4096);
+  FLEET_CHECK_EQ(o.language_id, 2050);
+
+  // Legal edges: top_k 0 (disabled) and top_p 1.0 stand.
+  std::string why4 = "unset";
+  Json edges = parse_body(R"json({"text":"hi","top_k":0,"top_p":1.0}json)");
+  const Qwen3TtsParams e = fleet::voicesvc::speak_params_from(fake, edges, why4);
+  FLEET_CHECK(why4.empty());
+  FLEET_CHECK_EQ(e.top_k, 0);
+  FLEET_CHECK_EQ(e.top_p, 1.0f);
+
+  // The refusals answer in words — the door's law, not the engine's:
+  // temperature outside [0,1]; top_p outside (0,1]; n_threads below 1;
+  // max_audio_tokens below 1; repetition_penalty at or below 0; a field of
+  // the wrong JSON kind; and the eighth field, ref_code_path, which is the
+  // engine's escape hatch and never the door's.
+  const char* bad[] = {
+      R"json({"text":"hi","temperature":2.0}json)",
+      R"json({"text":"hi","temperature":-0.5}json)",
+      R"json({"text":"hi","top_p":0}json)",
+      R"json({"text":"hi","top_p":1.5}json)",
+      R"json({"text":"hi","n_threads":0}json)",
+      R"json({"text":"hi","max_audio_tokens":0}json)",
+      R"json({"text":"hi","repetition_penalty":0}json)",
+      R"json({"text":"hi","max_audio_tokens":"many"}json)",
+      R"json({"text":"hi","ref_code_path":"/tmp/codecs.bin"}json)",
+  };
+  for (const char* raw : bad) {
+    std::string w;
+    fleet::voicesvc::speak_params_from(fake, parse_body(raw), w);
+    if (w.empty()) {
+      std::fprintf(stderr, "voicesvc: a bad ask went unrefused: %s\n", raw);
+      FLEET_CHECK(!w.empty());
+    }
+  }
+}
