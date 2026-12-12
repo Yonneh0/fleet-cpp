@@ -73,9 +73,7 @@ Machine-specific paths stay out of tracked sources.
   are planned work items: ports of the predecessor's services, each coming up behind the same
   door law. OCR recovery is out of scope for the finished product: no unit is packaged for
   it, and the stashed GGUF weights (DeepSeek-OCR, chandra-ocr-2 — sizes in PLAN.md) have
-  never been loaded by anything in the tree. (Retyped 2026-12-12: the prior "No OCR code
-  exists" was an unmeasured negative the lead ruled out of the law file; a sweep against
-  the earlier wording's "never loaded" claim found zero OCR-adjacent code in `src/`.)
+  never been loaded by anything in the tree.
 - **Libraries and vendoring** — `src/gitcore` (ground-up git: wire, objects, packfile,
   receive, serve), `src/core` (http, json, store, auth, test harness), the ggml subtree and
   vendored zstd under `third_party/`. `src/servers/webd.cpp` is the dev-only alternate host;
