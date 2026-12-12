@@ -243,8 +243,6 @@ Json Store::status_doc() {
   return Json::make_object(std::move(m));
 }
 
-// Recorded divergence (lead ruling 2026-12-11): this door answers a flat card
-// list; the paginated alternative is a known divergence, kept as-is, no change.
 // Recorded divergence (lead ruling 2026-12-11): this door answers a flat card list;
 // the paginated alternative is a known divergence, kept as-is, no code change owed.
 Json Store::model_cards_json() {
