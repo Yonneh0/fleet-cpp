@@ -532,8 +532,35 @@
 
     <script src="key-shim.js"></script>
     <script src="status-cache.js"></script>
-    <script src="common.js"></script>
-    <script src="config.js"></script>
-    <script src="app.js"></script>
+    <script>
+      // The studio declares its probe before auth.js loads (auth.js:2-3). The
+      // probe answers one law — credential held and valid — and
+      // /api/image/models is the page's own first door: same /api/ token gate.
+      window.FLEET_AUTH_PROBE = "/api/image/models";
+    </script>
+    <script src="auth.js"></script>
+    <script>
+      // The page boots only once a credential is validated (auth.js ready()
+      // contract): while locked it loads no scripts and issues no API calls,
+      // so nothing floods the log with 401s. On validation the held token is
+      // bridged into key-shim's ols-key (D1 ruling) so the app's wrapped
+      // fetches carry it. Scripts added by script default to async —
+      // unordered — so pin async=false: ordered dynamic scripts run in
+      // insertion order, exactly the old static-tag order (the law written at
+      // web/index.html:168-181).
+      fleetAuth.ready(function () {
+        try {
+          if (window.olsKey) window.olsKey.set(fleetAuth.token());
+        } catch (bridgeErr) {
+          /* bridging is best-effort; the page still boots */
+        }
+        ["common.js", "config.js", "app.js"].forEach(function (src) {
+          var s = document.createElement("script");
+          s.src = src;
+          s.async = false;
+          document.body.appendChild(s);
+        });
+      });
+    </script>
   </body>
 </html>
