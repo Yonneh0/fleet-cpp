@@ -1,6 +1,6 @@
 // board-graphs.js — the fleet activity trackers for the status page (fleet-cpp).
 //
-// The design law (AGENTS.md §2) puts the inference and memory graphs and activity
+// The design law (RULES.md R-4) puts the inference and memory graphs and activity
 // monitors on this page and nothing else on them: no content, no detail, no
 // controls. This module draws exactly that from the ONE document the daemon
 // already answers — GET /api/board — and invents no door. Each host's serves[]

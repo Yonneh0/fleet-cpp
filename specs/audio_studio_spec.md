@@ -169,7 +169,7 @@ preserves accent and prosody, not just timbre, and needs the reference transcrip
 `extract_embedding_file` + `synthesize_with_embedding` (extract once, reuse, skipping the encoder —
 the cost win that makes saved voices cheap) resolve in the seam (d7068b7), and the generation params
 the doors freeze are exposed (c2191b5, above). The owed order
-(`AGENTS.md` §2: ICL cloning, then embedding extract/cache, then the frozen params) saw its third
+(`RULES.md` R-12: ICL cloning, then embedding extract/cache, then the frozen params) saw its third
 rank land first through the door because it was the cheap one. **The first rank has since landed
 through the door (item 8, 2026-12-12):** `speak` resolves a voice reference — audio standing at
 `<stem>.wav` in the presets directory, a transcript beside it at `<stem>.txt` — and dispatches

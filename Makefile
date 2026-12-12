@@ -682,7 +682,7 @@ tts: $(BUILD)/libfleet-tts.so
 # ============================================================================
 # APPEND-ONLY (the law above — every line above this block is byte-identical;
 # new blocks land at file end) — GATE v2 (operator ruling 2026-12-11: the
-# full-suite-per-change gate takes too long to run on every edit; AGENTS.md R5
+# full-suite-per-change gate takes too long to run on every edit; RULES.md R5
 # is now tiered). `gate` is Tier 1: build the tree in parallel, then run the
 # suite RESTRICTED by FILTER — argv[1] of build/fleet-test, matched as a
 # SUBSTRING of "suite.name" (src/core/test.cpp:69-71); zero matched cases is
