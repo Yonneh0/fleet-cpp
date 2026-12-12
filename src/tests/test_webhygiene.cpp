@@ -58,7 +58,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 7.
+// Case count: 8.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -1019,6 +1019,41 @@ FLEET_CASE(webhygiene, key_shim_names_none_of_the_three_dead_credential_shapes) 
                     shape.name + " (" + shape.literal + ")");
       at = text.find(shape.literal, at + std::string(shape.literal).size());
     }
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+FLEET_CASE(webhygiene, the_studio_pages_gate_their_main_scripts_behind_fleet_auth) {
+  // R-2's contract on the two studio pages (lead ruling 2026-12-11, unit ordered
+  // 2026-12-12): a locked page issues ZERO API calls (auth.js:4-5), so
+  // imagegen.html and voice.html declare their probe before auth.js loads and
+  // inject their main script only inside fleetAuth.ready() — the board's own
+  // pattern (web/index.html:145-183). Before the fix both pages carried static
+  // <script src="app.js"> / <script src="voice.js"></script> tags and no probe,
+  // and the injected main polled every ~2 s with no backoff while locked.
+  const char* pages[][2] = {{"web/imagegen.html", "app.js"}, {"web/voice.html", "voice.js"}};
+  std::vector<std::string> bad;
+  for (const auto& page : pages) {
+    const std::string text = read_all(page[0]);
+    if (text.empty()) {
+      bad.push_back(std::string(page[0]) + ": unreadable or empty from the repo root");
+      continue;
+    }
+    const std::string static_main = "<script src=\"" + std::string(page[1]) + "\"></script>";
+    if (text.find(static_main) != std::string::npos)
+      bad.push_back(std::string(page[0]) + ": still carries the static " + page[1] + " tag");
+    const auto probe = text.find("window.FLEET_AUTH_PROBE");
+    const auto auth = text.find("src=\"auth.js\"");
+    if (probe == std::string::npos)
+      bad.push_back(std::string(page[0]) + ": declares no FLEET_AUTH_PROBE");
+    else if (auth == std::string::npos)
+      bad.push_back(std::string(page[0]) + ": loads no auth.js");
+    else if (probe > auth)
+      bad.push_back(std::string(page[0]) + ": declares its probe after auth.js loads");
+    if (text.find("fleetAuth.ready(") == std::string::npos)
+      bad.push_back(std::string(page[0]) + ": never gates on fleetAuth.ready()");
   }
   for (const std::string& b : bad)
     std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
