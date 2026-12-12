@@ -929,6 +929,9 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
   // and stays off the tool's allowlist — the sheet now joins it, the favicon
   // has not. The auth.js cite's line moves with the page's new shape
   // (621 -> 197): the inline style block it used to sit behind is gone.
+  // The favicon cite's line moves with the global hidden rule of
+  // dev-x1-hidden-1 (172 -> 181): that rule landed at the head of the
+  // sheet and shifted the watermark down nine lines.
   constexpr std::size_t kPageLinkExceptionCount = 4;
   static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
       {"served-page", "web/sessions.html", 0, "", "fleet-control",
@@ -960,10 +963,10 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "retires with the served-page entry on the board side: the board "
        "refuses the page it cannot serve, or the board carries the five "
        "doors (operator's decision, matrix §D)"},
-      {"link", "web/style.css", 172, "/favicon.ico", "sessionweb",
+      {"link", "web/style.css", 181, "/favicon.ico", "sessionweb",
        "style.css enters the tool's reachable set only through the "
        "sessions page's stylesheet link; the sheet's own brand watermark "
-       "(style.css:172, url(/favicon.ico)) is then a reference the tool "
+       "(style.css:181, url(/favicon.ico)) is then a reference the tool "
        "host cannot answer — /favicon.ico is not on its three-entry "
        "allowlist (sessionweb_policy.hpp:43). The board answers it: the "
        "board serves all of web/",
