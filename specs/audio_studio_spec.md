@@ -38,7 +38,7 @@ and the byte door serves exactly those files and nothing else.
 | /voice/api/library | GET | renders the board has spoken |
 | /voice/api/voices | GET | saved voice presets |
 | /voice/api/library/delete | POST | {name\|id\|file} — one render gone (:746-755) |
-| /voice/api/voices/save | POST | preset body -> voice_save (:756-757) |
+| /voice/api/voices/save | POST | preset body -> voice_save (:756-757); REFUSES a name carrying no .wav IN WORDS: `the voice name "<name>" carries no .wav: saved this way the voice can never speak` — resolve answers <stem>.wav / <stem>.txt only (dev-x1-voicesave-1) |
 | /voice/api/voices/rename | POST | {from,to} (:758-764) |
 | /voice/api/voices/delete | POST | {name} (:765-770) |
 | /voice/api/speak | POST | text+voice+model -> {job_id, state:"done", wav:"/voice/audio/<name>"} (:771-782) |

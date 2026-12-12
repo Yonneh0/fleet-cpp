@@ -210,6 +210,56 @@ FLEET_CASE(voicesvc, the_library_and_presets_answer_in_the_shapes_the_page_reads
   srv.stop();
 }
 
+// dev-x1-voicesave-1: the save door wrote any plain name, so a voice saved as
+// "grandma" listed in GET /voice/api/voices and read back by name, yet could
+// never speak: resolve_voice_reference answers <stem>.wav and <stem>.txt under
+// the presets directory, so every speak naming it replied "no voice is named".
+// The save door now refuses a name the resolve cannot reach, in its own words;
+// both directions are pinned here — the .wav save still succeeds, the
+// extension-less save is refused with a message saying why.
+FLEET_CASE(voicesvc, the_save_door_refuses_a_name_the_speak_door_could_never_reach) {
+  Scratch s;
+  fleet::voicesvc::Store::Paths p{s.models, s.library, s.presets};
+  fleet::voicesvc::Store store(std::move(p), "no-such-voice-library-here.so");
+  fleet::httpsrv::Server srv;
+  fleet::voicesvc::register_doors(srv, store);
+  FLEET_CHECK(srv.start(0).ok());
+  const int port = srv.chosen_port();
+  const std::vector<unsigned char> tiny = {1u, 2u, 3u, 4u};
+
+  // The .wav direction still saves — the shape the page's keeping hand uses.
+  fleet::httpclient::ClientResponse resp;
+  fleet::Result r = fleet::httpclient::post(
+      "127.0.0.1", port, "/voice/api/voices/save", resp, 3000,
+      "{\"name\": \"kept.wav\", \"data\": \"" + b64(tiny) + "\"}", "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 200);
+
+  // The extension-less direction is refused, and the refusal says why: the name
+  // that was refused and the .wav it must carry, not a bare BAD_ARGS.
+  r = fleet::httpclient::post("127.0.0.1", port, "/voice/api/voices/save", resp, 3000,
+                              "{\"name\": \"grandma\", \"data\": \"" + b64(tiny) + "\"}",
+                              "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 400);
+  const Json refusal = parse_body(resp.body);
+  const Json* message = refusal.find("message");
+  FLEET_CHECK(message != nullptr);
+  FLEET_CHECK(message->is_string());
+  FLEET_CHECK(message->as_string().find("grandma") != std::string::npos);
+  FLEET_CHECK(message->as_string().find(".wav") != std::string::npos);
+
+  // Nothing was written under the refused name: the listing still holds the one
+  // save that can speak.
+  r = fleet::httpclient::get("127.0.0.1", port, "/voice/api/voices", resp, 3000);
+  FLEET_CHECK_EQ(resp.status, 200);
+  {
+    const Json vlist = parse_body(resp.body);
+    FLEET_CHECK_EQ(vlist.find("total")->as_int64(), 1);
+  }
+  srv.stop();
+}
+
 FLEET_CASE(voicesvc, the_job_door_answers_a_refusal_in_words_for_a_job_that_never_stood) {
   Scratch s;
   fleet::voicesvc::Store::Paths p{s.models, s.library, s.presets};

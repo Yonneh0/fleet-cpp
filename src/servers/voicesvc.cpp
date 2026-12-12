@@ -453,6 +453,21 @@ fleet::Result Store::voice_save(const Json& body) {
                                "the voice name \"" + name->as_string() + "\" is " + why,
                                "a voice is one plain file under the presets directory");
   }
+  // The save door writes what the speak door can resolve: resolve_voice_reference
+  // answers <stem>.wav and <stem>.txt under the presets directory, so a name
+  // carrying no .wav saves a voice that lists and reads back yet can never
+  // speak. Refuse it in words rather than write the lie (dev-x1-voicesave-1).
+  const std::string given = name->as_string();
+  const std::string wav_suffix = ".wav";
+  if (given.size() <= wav_suffix.size() ||
+      given.compare(given.size() - wav_suffix.size(), wav_suffix.size(), wav_suffix) != 0) {
+    return fleet::Result::fail(fleet::Code::BadArgs,
+                               "the voice name \"" + given +
+                                   "\" carries no .wav: saved this way the voice can never speak",
+                               "the speak door resolves a voice through <stem>.wav under the "
+                               "presets directory; save the name with its .wav ending, e.g. \"" +
+                                   given + ".wav\"");
+  }
   const Json* data = body.find("data");
   if (data == nullptr)
     data = body.find("audio");
