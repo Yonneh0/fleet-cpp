@@ -37,6 +37,15 @@
   box-sizing: border-box;
 }
 
+/* One law over every page: the browser's own sheet hides [hidden], but an
+   author declaration like a panel's display beats it, so an element that
+   carries the attribute still renders. The sheet states the law itself,
+   globally and unoverridable, so no page-local display rule can re-arm the
+   trap the sessions page's detail pane fell into. */
+[hidden] {
+  display: none !important;
+}
+
 html {
   margin: 0;
   padding: 0;

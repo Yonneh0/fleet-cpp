@@ -68,6 +68,17 @@
 //       unit is that lane. The measured defect at landing: one inline
 //       <style> block (21,016 B measured including the tags, 21,001 B
 //       inner) and six style= attributes, and no stylesheet link.
+//   Addendum 17 adds the global [hidden] cascade pin (dev-x1-hidden-1,
+//       2026-12-12): the shared sheet must carry a bare [hidden] rule
+//       forcing display: none !important, and the sessions detail pane must
+//       still lean on the hidden attribute. The measured defect at landing:
+//       the sheet carried no [hidden] rule of its own while .panel sets
+//       display: flex (style.css:589-603), an author declaration that beats
+//       the UA's [hidden] { display: none }, so sessions.html's
+//       section.panel#sec-detail carried hidden and rendered anyway on
+//       page load; the page's only state change on the pane is
+//       sec.hidden = false (sessions.html:366) and it never sets
+//       style.display, so nothing else hid or showed it.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
 //   (3) inline `style=` — was DIRTY at the B7e measurement with 9 sites
@@ -86,7 +97,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 11.
+// Case count: 12.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -1322,6 +1333,68 @@ FLEET_CASE(webhygiene, the_studio_page_links_the_shared_stylesheet_and_carries_n
           1;
       bad.push_back("web/studio.html:" + std::to_string(line) +
                     " carries an inline style= attribute");
+    }
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+// Addendum 17 (dev-x1-hidden-1, 2026-12-12) — the global [hidden] cascade
+// pin. The measured defect at landing: the sheet carried no [hidden] rule of
+// its own, while .panel sets display: flex (web/style.css:589-603), an author
+// declaration that beats the UA's [hidden] { display: none }; sessions.html's
+// <section class="panel" id="sec-detail" hidden> therefore rendered on page
+// load instead of waiting for a row pick. The page only clears the attribute
+// — sec.hidden = false at web/sessions.html:366 — and never sets
+// style.display, so the pane was visible-by-cascade, empty, until a session
+// was chosen. The fix is the sheet's own global rule; the grep that chose it
+// over a page-local JS toggle: the only [hidden] selectors in the sheet are
+// the five class-scoped ones (.row, .opt-row, .viewer-runs, .viewer-tick,
+// .job-card-fields) and every one forces display: none; auth.js injects
+// #fleet-auth[hidden]{display:none}; the studio ids that carry hidden carry
+// no display rule anywhere in the sheet; index.html and voice.html carry no
+// hidden attribute at all. Nothing intentionally shows a hidden element, so
+// the global rule breaks no intentional display. This pin states both halves
+// of the landed law: the sheet carries a bare [hidden] rule forcing
+// display: none !important, and the sessions detail pane still leans on the
+// attribute. Red by construction before the fix — the bare rule did not
+// exist in the sheet at the tree this unit forked from.
+FLEET_CASE(webhygiene, the_shared_sheet_carries_a_global_hidden_rule) {
+  const std::string css = read_all("web/style.css");
+  const std::string page = read_all("web/sessions.html");
+  std::vector<std::string> bad;
+  if (css.empty()) {
+    bad.push_back("web/style.css: unreadable or empty from the repo root");
+  } else {
+    // A bare [hidden] selector — the line starts with the selector, so the
+    // class-scoped forms like .row[hidden] do not match — whose block
+    // forces display: none !important.
+    const std::regex rule(R"re((?m)^[ \t]*\[hidden\][ \t]*\{([^}]*)\})re");
+    bool found = false;
+    for (auto it = std::sregex_iterator(css.begin(), css.end(), rule); it != std::sregex_iterator();
+         ++it) {
+      const std::string body = it->str(1);
+      if (body.find("display") != std::string::npos && body.find("none") != std::string::npos &&
+          body.find("!important") != std::string::npos)
+        found = true;
+    }
+    if (!found)
+      bad.push_back("web/style.css: no bare [hidden] rule forcing "
+                    "display: none !important");
+  }
+  if (page.empty()) {
+    bad.push_back("web/sessions.html: unreadable or empty from the repo root");
+  } else {
+    // The detail pane still leans on the attribute: the tag carrying
+    // id="sec-detail" carries hidden, so the global rule is what hides it.
+    const std::regex tag(R"re(<[^>]*id="sec-detail"[^>]*>)re");
+    std::smatch m;
+    if (!std::regex_search(page, m, tag)) {
+      bad.push_back("web/sessions.html: no tag carries id=\"sec-detail\"");
+    } else if (m[0].str().find("hidden") == std::string::npos) {
+      bad.push_back("web/sessions.html: the sec-detail tag carries no "
+                    "hidden attribute");
     }
   }
   for (const std::string& b : bad)
