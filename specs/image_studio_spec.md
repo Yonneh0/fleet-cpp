@@ -457,7 +457,7 @@ the card this instant.
 `POST /api/generate` — and its studio-name twin `POST /api/image/generate`
 (`imagesvc.cpp:857` and `imagesvc.cpp:879`; both handled at `imagesvc.cpp:2374-2382`) —
 takes a json body, enqueues one job, and answers 200 with `{"job_id": "j<N>"}`; the id is
-`"j"` plus a per-boot sequence (`imagesvc.cpp:1398-1400`). This is a receipt, not a
+`"j"` plus a per-boot sequence (`imagesvc.cpp:1447-1448`). This is a receipt, not a
 picture: no engine-driven run has ever produced a file on this tree, because the engine's
 generate refuses — `iea_generate` answers "the sampler graph does not stand yet; the
 engine holds weights but cannot run them" and returns -1 (`engine.cpp:461-483`; § 6
@@ -468,23 +468,23 @@ The body's fields — the whole set the door reads (`Store::enqueue`,
 
 | Field | Law | Witness |
 | --- | --- | --- |
-| `prompt` | required, non-empty string; nothing else is defaulted in | `imagesvc.cpp:1369-1373` |
-| `kind` | `"still"` or `"clip"`, default still | `imagesvc.cpp:1374-1380` |
-| `model` | required; must name a card the store holds | `imagesvc.cpp:1381-1397` |
+| `prompt` | required, non-empty string; nothing else is defaulted in | `imagesvc.cpp:1417-1421` |
+| `kind` | `"still"` or `"clip"`, default still | `imagesvc.cpp:1422-1428` |
+| `model` | required; must name a card the store holds | `imagesvc.cpp:1429-1445` |
 | `negative` | optional string | `imagesvc.cpp:1460-1462` |
-| `width` / `height` | optional numbers; the `size` string `"WxH"` is read too, and an unparsable one leaves the defaults | `imagesvc.cpp:1416-1430` |
-| `steps` / `guidance` / `seed` | optional numbers, taken as given | `imagesvc.cpp:1431-1436` |
-| `reference` | one optional plain name, kept underneath the refs directory; a path, an absolute name, or a name not on disk is refused | `imagesvc.cpp:1438-1455`; name law `imagesvc.cpp:123-155` |
+| `width` / `height` | optional numbers; the `size` string `"WxH"` is read too, and an unparsable one leaves the defaults | `imagesvc.cpp:1464-1478` |
+| `steps` / `guidance` / `seed` | optional numbers, taken as given | `imagesvc.cpp:1479-1484` |
+| `reference` | one optional plain name, kept underneath the refs directory; a path, an absolute name, or a name not on disk is refused | `imagesvc.cpp:1486-1503`; name law `imagesvc.cpp:123-155` |
 
 Absent numbers keep the run-params defaults: 512 × 512, 20 steps, guidance 7.0, seed 0
-(`imagesvc.cpp:402-414`). The output name is the job's under the outputs directory —
+(`imagesvc.cpp:443-447`). The output name is the job's under the outputs directory —
 `<job>.png` for a still, `<job>.mp4` for a clip — and the full path is what the engine is
-handed, because the server owns the directory (`imagesvc.cpp:1457-1459`;
+handed, because the server owns the directory (`imagesvc.cpp:1505-1507`;
 `engine_api.h:152-154`).
 
 **No range law stands.** `enqueue` validates no side, no step count, no guidance and no
 batch: the numbers that arrive are the numbers the run params carry
-(`imagesvc.cpp:1416-1436`), and no refusal sentence for an out-of-range ask exists
+(`imagesvc.cpp:1464-1484`), and no refusal sentence for an out-of-range ask exists
 anywhere in the tree. The bounds an earlier revision of this file carried (sides 64..4096,
 steps 1..150, guidance 0..100, batch clamped to 16, frames 5..243, "0 answered as 1.0")
 describe the predecessor, not this door; § 15 records which of those numbers stand
@@ -494,33 +494,33 @@ anywhere today.
 (the plural), `tiling`, `cache`, `sage_attn`, `cpu` and `quant` ride no part of the run:
 `enqueue` reads exactly the fields the table above names and ignores anything else
 (`imagesvc.cpp:1410-1513`). The page's three switches (`tiling`, `sage_attn`, `cpu`) are
-kept by the prefs store (`imagesvc.cpp:1600-1610`) and never reach the engine; the form
+kept by the prefs store (`imagesvc.cpp:1648-1658`) and never reach the engine; the form
 is a load-time law (§ 2, `Store::load`), not a run field.
 
 **The worker.** One worker, `Store::run` (`imagesvc.cpp:1712-1828`): it claims a queued
-job only when that job's model is already resident (`imagesvc.cpp:1683-1690`) — so a
+job only when that job's model is already resident (`imagesvc.cpp:1731-1738`) — so a
 queued job whose model was never loaded waits forever, the worker never loading for a
-job (§ 6). The engine call runs with the store lock released (`imagesvc.cpp:1725-1730`).
+job (§ 6). The engine call runs with the store lock released (`imagesvc.cpp:1773-1778`).
 Success is claimed only when the output file actually stands in the outputs directory
-(`imagesvc.cpp:1742-1749`); a success with no file fails with the server's own named
-sentence (`imagesvc.cpp:1763-1767`); a nonzero return fails with the engine's own
-sentence verbatim (`imagesvc.cpp:1768-1774`), and a job the cancel door had moved to
-"cancelling" ends cancelled, not failed (`imagesvc.cpp:1773`).
+(`imagesvc.cpp:1790-1796`); a success with no file fails with the server's own named
+sentence (`imagesvc.cpp:1811-1815`); a nonzero return fails with the engine's own
+sentence verbatim (`imagesvc.cpp:1817-1820`), and a job the cancel door had moved to
+"cancelling" ends cancelled, not failed (`imagesvc.cpp:1821`).
 
 **Progress.** The seam carries a progress callback (`engine_api.h:145-150`); the server's
 thunk stores percent/stage/seq under the running job's own mutex
-(`imagesvc.cpp:488-504`) and `GET /api/image/jobs` merges it onto the running job's row
-(`imagesvc.cpp:1017-1050`). What the callback would report is the engine's word, relayed
+(`imagesvc.cpp:531-541`) and `GET /api/image/jobs` merges it onto the running job's row
+(`imagesvc.cpp:1054-1087`). What the callback would report is the engine's word, relayed
 verbatim; since `iea_generate` refuses, no progress is produced today. The predecessor's
 progress-ladder story — ladders per phase, a window of steps × pictures — has no code
 here and is not described further.
 
 **Stopping.** `POST /api/image/job/cancel`, or the page's `POST /api/jobs/<id>/cancel`
-(`imagesvc.cpp:2362-2370`): a queued job is cancelled at once, its run params dropped
-(`imagesvc.cpp:1480-1487`); a running job takes the engine's cooperative cancel and moves
+(`imagesvc.cpp:2383-2388`): a queued job is cancelled at once, its run params dropped
+(`imagesvc.cpp:1528-1534`); a running job takes the engine's cooperative cancel and moves
 to "cancelling", the generate's own return deciding the end
-(`imagesvc.cpp:1488-1494`); an already-ended job is refused in words naming its state
-(`imagesvc.cpp:1472-1476`); an unknown id is refused (`imagesvc.cpp:1496-1497`). The
+(`imagesvc.cpp:1536-1542`); an already-ended job is refused in words naming its state
+(`imagesvc.cpp:1520-1524`); an unknown id is refused (`imagesvc.cpp:1544-1545`). The
 batch-position semantics a reader may remember — stops believed from the next picture —
 describe the predecessor; nothing here divides a run into pictures.
 
@@ -683,38 +683,38 @@ doors list it, two take it down, and the name law below is the one rule every do
 names a file shares.
 
 **One listing law, two envelopes.** Rows come from `Store::gallery_rows`
-(`imagesvc.cpp:1080-1113`): a scan of the outputs directory (`imagesvc.cpp:1083`, the
+(`imagesvc.cpp:1128-1161`): a scan of the outputs directory (`imagesvc.cpp:1131`, the
 scan law itself at `imagesvc.cpp:260-307`), sorted newest-write-first by the write time
-each row carries (`imagesvc.cpp:1085-1087`), one row per regular file — `id` and
-`file`, both the file's own name (`imagesvc.cpp:1102-1103`), `bytes` when the OS stated
-one and `created` from the write time when it stated one (`imagesvc.cpp:1104-1107`),
-and `unreadable` standing in where a fact was refused (`imagesvc.cpp:1108-1109`). No
+each row carries (`imagesvc.cpp:1133-1135`), one row per regular file — `id` and
+`file`, both the file's own name (`imagesvc.cpp:1150-1151`), `bytes` when the OS stated
+one and `created` from the write time when it stated one (`imagesvc.cpp:1152-1155`),
+and `unreadable` standing in where a fact was refused (`imagesvc.cpp:1156-1157`). No
 row carries a `url`: the address a picture is fetched from is built page-side (§ 14,
 `web/app.js:3268-3270`), and no `/files/` door stands in this tree — the door table
 (`imagesvc.cpp:852-884`) carries none.
 
-- `GET /api/gallery?limit=&offset=` — the page's door (`imagesvc.cpp:2214-2224`):
+- `GET /api/gallery?limit=&offset=` — the page's door (`imagesvc.cpp:2312-2323`):
   `limit` is the count, `offset` the skip; the answer is `Store::gallery_doc`
   (`imagesvc.cpp:1841-1855`), `{items: [...], total: N}`. The window is named by the
   ask and not stated back — the answer carries no offset field, and § 16 records the
   divergence from the predecessor's answer.
 - `GET /api/image/gallery?before=&page=` — the studio's own door
-  (`imagesvc.cpp:2114-2125`): `before` cuts the listing at a write time (rows at or
-  after it are skipped, `imagesvc.cpp:1093-1094`), `page` is the count, and a count of
-  zero or fewer takes the default 20 (`imagesvc.cpp:1089`); the answer is the bare
-  array (`imagesvc.cpp:1067-1078`).
+  (`imagesvc.cpp:2212-2223`): `before` cuts the listing at a write time (rows at or
+  after it are skipped, `imagesvc.cpp:1141-1142`), `page` is the count, and a count of
+  zero or fewer takes the default 20 (`imagesvc.cpp:1137`); the answer is the bare
+  array (`imagesvc.cpp:1115-1126`).
 - A failed directory read answers `{"error": ...}` with the OS's own sentence at both
-  doors (`imagesvc.cpp:1072-1076` and `imagesvc.cpp:1798-1802`): a listing that could
+  doors (`imagesvc.cpp:1120-1124` and `imagesvc.cpp:1846-1850`): a listing that could
   not be read is never an empty listing.
 
-**`total` is the whole room's count, stated from the listing** (`imagesvc.cpp:1088`): a
+**`total` is the whole room's count, stated from the listing** (`imagesvc.cpp:1136`): a
 reader that took a shorter window can say what it left out rather than look like it had
 seen everything.
 
 **What one answer costs.** Every answer enumerates the whole outputs directory and
-stats every regular file in it (`imagesvc.cpp:1083`, through the scan law at
-`imagesvc.cpp:260-307`), then sorts the whole listing (`imagesvc.cpp:1085-1087`); the
-offset skip (`imagesvc.cpp:1095-1098`) and the page count (`imagesvc.cpp:1099-1100`)
+stats every regular file in it (`imagesvc.cpp:1131`, through the scan law at
+`imagesvc.cpp:260-307`), then sorts the whole listing (`imagesvc.cpp:1133-1135`); the
+offset skip (`imagesvc.cpp:1143-1146`) and the page count (`imagesvc.cpp:1147-1148`)
 choose only how many rows get built. The work grows with the room, not the window, and
 no file's content is read at any depth: a row carries stat facts and nothing else. (The
 claim an earlier revision carried — that a gallery of ten thousand pictures costs the
@@ -722,18 +722,18 @@ same handful of reads per page as one of forty — is not what the code does, an
 gone.)
 
 **By name.** `GET /api/gallery/<name>` scans the outputs directory and takes the row
-whose name equals the asked name exactly (`imagesvc.cpp:1809-1830`; the match at
-`imagesvc.cpp:1817-1819`); a name the directory does not hold is refused in words
-(`imagesvc.cpp:2392-2401`). There is no lookup behind each ending a record can hang
-under: a record's `id` is the file's own name (`imagesvc.cpp:1102`), so one exact name
+whose name equals the asked name exactly (`imagesvc.cpp:1857-1878`; the match at
+`imagesvc.cpp:1866-1867`); a name the directory does not hold is refused in words
+(`imagesvc.cpp:2523-2528`). There is no lookup behind each ending a record can hang
+under: a record's `id` is the file's own name (`imagesvc.cpp:1150`), so one exact name
 is the whole key.
 
-**Down.** `DELETE /api/gallery/<name>` removes one file (`imagesvc.cpp:2403-2410`),
+**Down.** `DELETE /api/gallery/<name>` removes one file (`imagesvc.cpp:2532-2540`),
 and `POST /api/image/gallery/delete {"ids": [...]}` removes as many files as it names
-(`imagesvc.cpp:2291-2302`); both land on `Store::delete_outputs`
+(`imagesvc.cpp:2389-2400`); both land on `Store::delete_outputs`
 (`imagesvc.cpp:1548-1577`): the name law first, then a legal-and-absent name answered
-as its own fact (`imagesvc.cpp:1509-1519`), then the removal reported from the OS
-(`imagesvc.cpp:1521-1526`). What a deletion does not also take — the output's record
+as its own fact (`imagesvc.cpp:1564-1567`), then the removal reported from the OS
+(`imagesvc.cpp:1569-1574`). What a deletion does not also take — the output's record
 file, a clip's parts — stands nowhere to take: § 8 records that no per-output record
 file and no clip part family exist in this tree.
 
@@ -741,7 +741,7 @@ file and no clip part family exist in this tree.
 (`imagesvc.cpp:123-155`): empty, carrying a NUL, absolute (`/`-first), carrying a
 colon (a drive letter), carrying a separator (`/` or `\`), and carrying a parent step
 (`..`) are each refused in their own words, and legal-and-absent is a different fact
-answered elsewhere — the file door's worked form at `imagesvc.cpp:1983-2011`. The
+answered elsewhere — the file door's worked form at `imagesvc.cpp:2102-2109`. The
 symbol an earlier revision named here — `safeItemName` — stands nowhere (measured this
 session: zero hits under `src/` and `web/`), and the "no dot at the start" rule it was
 credited with is not a rule this tree enforces: `name_is_plain` reads no leading dot.
