@@ -17,7 +17,7 @@ third_party/libssh2/
 third_party/*.tar.gz
 # The two engine vendors named by the operator on 2026-12-09 join the recipe list the same
 # way: source on disk at the pins recorded in their .pin files and in third_party/VENDORED.md,
-# never tracked. A clean clone reproduces them with the fetch commands VENDORED.md carries;
+# never tracked. A clean clone reproduces them with the fetch commands VENDORED.md carries.
 # Until the recipe has run, the Makefile's engine targets fail raw and loud,
 # naming the missing vendor path or header (measured 2026-12-12: no engine
 # target carries a guard — the designed refusal, modeled on the $(error)

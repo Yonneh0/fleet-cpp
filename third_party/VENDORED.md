@@ -39,6 +39,7 @@ that can resolve to a ggml installed somewhere else.
 |---|---|
 | Upstream | `https://github.com/leejet/stable-diffusion.cpp` (MIT) |
 | Revision | `1f843098c1f25f432846aa7e4fc11011b53ff51c` — recorded in `third_party/stable-diffusion.cpp/.pin` |
+| How obtained | `git clone https://github.com/leejet/stable-diffusion.cpp` + `git checkout 1f843098c1f25f432846aa7e4fc11011b53ff51c`, then drop `assets/` and every submodule gitlink the tree does not vendor (the ggml below is the one kept). The standing tree carries no `.git` and no `assets/` (measured 2026-12-12); the recipe reproduces that standing form |
 | ggml submodule | `https://github.com/leejet/ggml` at `5db9ef67837ac4595b7d1470ef8070bf6c69b0f3`, recorded in `third_party/stable-diffusion.cpp/ggml/.pin`; vendored flat (no submodule gitlink) |
 | Why vendored | Operator instruction 2026-12-09 names stable-diffusion.cpp vendoring as completed work to be proven by test. This SUPERSEDES the 2026-12-03 "absolutely no stable-diffusion" ruling for the library itself; the parts of that ruling that survive are the CUDA/NVML/safetensors drops and the Vulkan-only backend law below. |
 | Dropped from the tree | `assets/` (116 MB of demo images, not build or runtime inputs) and every submodule gitlink except ggml above (libwebp/libwebm are video-only, cutlass is CUDA-only). |
@@ -47,6 +48,16 @@ that can resolve to a ggml installed somewhere else.
 The engine law stands: Vulkan backend only, GGUF model format only, quant chosen at load
 rather than baked into a pre-converted file (the NUC's 4 GiB ceiling and its
 `shaderFloat16 = false` device are the measured reasons, §"Device targets" above).
+
+## libssh2 — `third_party/libssh2/`
+
+| | |
+|---|---|
+| Upstream | the SSH2 library libssh2, revised BSD; the tree's own README names the site `https://libssh2.org/` |
+| Version | 1.11.1 — measured at `third_party/libssh2/include/libssh2.h:51` (`#define LIBSSH2_VERSION "1.11.1"`) |
+| Standing form | the upstream release tarball `third_party/libssh2-1.11.1.tar.gz` (1,093,012 B, measured) beside the unpacked tree; no `.pin` — the tarball is the version record. The tree carries no `.git` and stands in generated-release-tar form (`configure` and `aclocal.m4` present) |
+| Why vendored | the ssh transport rides it: `src/core/sshx.cpp`/`.hpp` plus `src/servers/collector.hpp` and `src/tools/sessionweb.cpp` (`git grep -il libssh2 -- src`, measured 2026-12-12) |
+| Ignore lines | `.gitignore:16` (the tree) and `:17` (the tarball) — a fresh clone restores neither; the tarball beside the tree is the copy this box holds |
 
 ## qwen3-tts.cpp — `third_party/qwen3-tts.cpp`
 
