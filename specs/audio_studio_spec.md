@@ -121,15 +121,15 @@ Measured against the vendored header at pin `134251fbf573036f4aebb0a2283a4fbfe7c
 | `qwen3_tts_default_params` | `:35` | yes `:67` | `speak` via `speak_params_from` (`voicesvc.cpp:546`) |
 | `qwen3_tts_create` | `:41` | yes `:68` | model open |
 | `qwen3_tts_is_loaded` | `:44` | yes `:69` | status |
-| `qwen3_tts_synthesize` | `:48` | yes `:70` | `POST /voice/api/speak` (`:720`) |
+| `qwen3_tts_synthesize` | `:48` | yes `:70` | `POST /voice/api/speak` (`:850`) |
 | `qwen3_tts_sample_rate` | `:51` | yes `:79` | wav header |
 | `qwen3_tts_free_audio` | `:54` | yes `:80` | cleanup |
 | `qwen3_tts_destroy` | `:57` | yes `:81` | cleanup |
 | `qwen3_tts_get_error` | `:90` | yes `:82` | refusal text |
-| `qwen3_tts_synthesize_with_voice_file` | `:62` | yes `:72` | `speak` with `voice` naming a preset (`:713-718`) |
+| `qwen3_tts_synthesize_with_voice_file` | `:62` | yes `:72` | `speak` with `voice` naming a preset (voice branch, `:828-848`) |
 | `qwen3_tts_extract_embedding_file` | `:78` | yes `:76` | — |
 | `qwen3_tts_synthesize_with_embedding` | `:85` | yes `:78` | — |
-| `qwen3_tts_synthesize_in_context` | `:97` | yes `:74` | — |
+| `qwen3_tts_synthesize_in_context` | `:97` | yes `:74` | `speak` with a reference pair via the in-context dispatch (`:837`) |
 | `qwen3_tts_synthesize_with_voice_samples` | `:69` | **no** | — |
 | `qwen3_tts_synthesize_streaming` | `:113` | **no** | — |
 | `qwen3_tts_synthesize_in_context_streaming` | `:117` | **no** | — |
@@ -156,12 +156,22 @@ and does not block the feature. A body carrying none of the fields yields the fr
 preserves accent and prosody, not just timbre, and needs the reference transcript) and
 `extract_embedding_file` + `synthesize_with_embedding` (extract once, reuse, skipping the encoder —
 the cost win that makes saved voices cheap) resolve in the seam (d7068b7), and the generation params
-the doors freeze are exposed (c2191b5, above). Doors reaching the three are the next ranks of the
-same ladder — the seam stands resolved-optional, and no door asks them yet. The owed order
+the doors freeze are exposed (c2191b5, above). The owed order
 (`AGENTS.md` §2: ICL cloning, then embedding extract/cache, then the frozen params) saw its third
-rank land first through the door because it was the cheap one; the `yes` rows above record the
-seam's resolution, not a working feature — no reader should finish this section believing ICL
-works. **Named, not owed:**
+rank land first through the door because it was the cheap one. **The first rank has since landed
+through the door (item 8, 2026-12-12):** `speak` resolves a voice reference — audio standing at
+`<stem>.wav` in the presets directory, a transcript beside it at `<stem>.txt` — and dispatches
+through `speak_with_reference`, which answers the absence of the symbol in words rather than
+calling through it; the timbre dispatch gained the same guard (`speak_with_voice_file`), because
+the seam resolves both symbols optional and the unchecked-pointer lesson applies to both. Three
+pins walk the law (`the_voice_reference_law_answers_every_shape_in_words`,
+`the_in_context_dispatch_answers_its_absence_and_carries_the_reference`,
+`the_voice_file_dispatch_answers_the_absence_of_its_symbol`), and the raw-path refusal stays
+pinned where it was. What remains owed: the live witness — a real reference speaking through the
+engine on a box that holds one — and the embedding rank, whose doors no page flow asks for yet.
+The `yes` rows above record the seam's resolution and this paragraph records the door; no reader
+should finish this section believing a render has been witnessed on a real engine. **Named, not
+owed:**
 `synthesize_streaming` and `synthesize_in_context_streaming` (they change the transport contract, and the
 surface is file-over-byte-door today) and `synthesize_with_voice_samples` (no page flow uploads raw PCM).
 Anything beyond one engine is not owed at all: see the law above.

@@ -661,6 +661,75 @@ Qwen3TtsParams speak_params_from(const fleet::tts::Seam& seam, const Json& body,
   return p;
 }
 
+VoiceReference resolve_voice_reference(const std::filesystem::path& presets,
+                                       const std::string& voice) {
+  VoiceReference out;
+  // The stem: a name may carry the .wav it stands under, or drop it; both
+  // resolve to the same pair, so a page need not know which it holds.
+  std::string stem = voice;
+  const std::string suffix = ".wav";
+  if (stem.size() > suffix.size() &&
+      stem.compare(stem.size() - suffix.size(), suffix.size(), suffix) == 0)
+    stem.erase(stem.size() - suffix.size());
+  const std::filesystem::path audio = presets / (stem + ".wav");
+  const std::filesystem::path transcript = presets / (stem + ".txt");
+  std::error_code ec;
+  const bool has_audio = std::filesystem::is_regular_file(audio, ec);
+  ec.clear();
+  const bool has_text = std::filesystem::is_regular_file(transcript, ec);
+  if (has_audio && has_text) {
+    std::ifstream in(transcript);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    // Whitespace-only is empty for the law's purposes: in-context cloning
+    // needs words to hear.
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+      out.why = "the voice \"" + voice +
+                "\" stands as an empty transcript: in-context cloning needs words to hear";
+      return out;
+    }
+    out.ok = true;
+    out.in_context = true;
+    out.audio = audio;
+    out.transcript = transcript;
+    out.transcript_text = text;
+    return out;
+  }
+  if (has_audio) {
+    out.ok = true;
+    out.audio = audio;
+    return out;
+  }
+  if (has_text) {
+    out.why = "the voice \"" + voice +
+              "\" stands as a transcript without its audio: a transcript alone clones nothing";
+    return out;
+  }
+  out.why = "no voice is named \"" + voice + "\"";
+  return out;
+}
+
+Qwen3TtsAudio* speak_with_reference(const fleet::tts::Seam& seam, Qwen3Tts* h, const char* text,
+                                    const std::filesystem::path& audio, const std::string& ref_text,
+                                    const Qwen3TtsParams& p, std::string& why) {
+  if (seam.synthesize_in_context == nullptr) {
+    why = "no in-context cloning stands in this library: the engine behind the door never "
+          "opened the symbol";
+    return nullptr;
+  }
+  return seam.synthesize_in_context(h, text, audio.string().c_str(), ref_text.c_str(), &p);
+}
+
+Qwen3TtsAudio* speak_with_voice_file(const fleet::tts::Seam& seam, Qwen3Tts* h, const char* text,
+                                     const std::filesystem::path& audio, const Qwen3TtsParams& p,
+                                     std::string& why) {
+  if (seam.synthesize_with_voice_file == nullptr) {
+    why = "no voice-file synthesis stands in this library: the engine behind the door never "
+          "opened the symbol";
+    return nullptr;
+  }
+  return seam.synthesize_with_voice_file(h, text, audio.string().c_str(), &p);
+}
+
 fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& wav_name) {
   if (!body.is_object()) {
     return fleet::Result::fail(fleet::Code::BadArgs, "the speak body is not an object",
@@ -753,15 +822,30 @@ fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& w
   Qwen3TtsAudio* a = nullptr;
   std::string model_key = model.empty() ? "(models dir)" : model;
   if (!voice.empty()) {
-    const std::filesystem::path ref = paths_.presets / voice;
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(ref, ec)) {
+    // The reference law: every shape of a voice name is answered in words or
+    // by a resolved path, and each dispatch answers the absence of its own
+    // symbol in words rather than calling through a null pointer.
+    const VoiceReference ref = resolve_voice_reference(paths_.presets, voice);
+    if (!ref.ok) {
       if (!resident)
         seam_.destroy(h);
-      return fleet::Result::fail(fleet::Code::BadArgs, "no voice is named \"" + voice + "\"",
+      return fleet::Result::fail(fleet::Code::BadArgs, ref.why,
                                  "read /voice/api/voices for the names this machine keeps");
     }
-    a = seam_.synthesize_with_voice_file(h, text->as_string().c_str(), ref.string().c_str(), &p);
+    std::string dwhy;
+    if (ref.in_context) {
+      a = speak_with_reference(seam_, h, text->as_string().c_str(), ref.audio, ref.transcript_text,
+                               p, dwhy);
+    } else {
+      a = speak_with_voice_file(seam_, h, text->as_string().c_str(), ref.audio, p, dwhy);
+    }
+    if (!dwhy.empty()) {
+      if (!resident)
+        seam_.destroy(h);
+      return fleet::Result::fail(fleet::Code::CapabilityUnavailable, dwhy,
+                                 "name a voice this library can answer, or read the library for "
+                                 "the renders that stand");
+    }
   } else {
     a = seam_.synthesize(h, text->as_string().c_str(), &p);
   }

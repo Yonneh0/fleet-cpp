@@ -113,6 +113,34 @@ const std::vector<DoorSpec>& doors();
 // untouched; the suite calls the same function with a fake seam.
 Qwen3TtsParams speak_params_from(const fleet::tts::Seam& seam, const Json& body, std::string& why);
 
+// The voice-reference law: a voice name resolves against the presets dir —
+// audio stands at <stem>.wav, and a transcript may stand beside it at
+// <stem>.txt. Every shape is answered in words or by a path, never by a
+// guess: the struct carries a resolved reference, or the words for the
+// absence.
+struct VoiceReference {
+  bool ok = false;                  // a usable reference resolved
+  bool in_context = false;          // the transcript stood beside the audio
+  std::filesystem::path audio;      // the reference audio, when ok
+  std::filesystem::path transcript; // the transcript file, when in_context
+  std::string transcript_text;      // the transcript's words, when in_context
+  std::string why;                  // the words, when !ok
+};
+VoiceReference resolve_voice_reference(const std::filesystem::path& presets,
+                                       const std::string& voice);
+
+// The two dispatches, one function each so the pin and the door cannot
+// drift: a seam that did not resolve a symbol is answered in words, never
+// called through; a symbol that stands receives exactly the resolved
+// reference — the audio's path and, for in-context cloning, the
+// transcript's words — and nothing else.
+Qwen3TtsAudio* speak_with_reference(const fleet::tts::Seam& seam, Qwen3Tts* h, const char* text,
+                                    const std::filesystem::path& audio, const std::string& ref_text,
+                                    const Qwen3TtsParams& p, std::string& why);
+Qwen3TtsAudio* speak_with_voice_file(const fleet::tts::Seam& seam, Qwen3Tts* h, const char* text,
+                                     const std::filesystem::path& audio, const Qwen3TtsParams& p,
+                                     std::string& why);
+
 void register_doors(fleet::httpsrv::Server& srv, Store& store);
 
 } // namespace fleet::voicesvc

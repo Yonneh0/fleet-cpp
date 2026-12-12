@@ -400,3 +400,142 @@ FLEET_CASE(voicesvc, a_well_formed_speak_against_a_closed_seam_answers_the_absen
   FLEET_CHECK(r.code == fleet::Code::CapabilityUnavailable);
   FLEET_CHECK(r.message.find("no voice engine stands") != std::string::npos);
 }
+
+// ---- the in-context voice law (item 8) -----------------------------------
+// The seam resolves resolve-optional symbols (seam.hpp:29-34): a library that
+// stands without one is legal, and the door's law is the same in every state
+// — a symbol that does not stand is answered in words, never called through.
+// The pins below walk that law for the two dispatches built on it, and the
+// resolution law under them: every shape of a voice name answered in words or
+// by a path, never by a guess.
+
+static std::string g_icl_audio;
+static std::string g_icl_text;
+static int g_icl_calls = 0;
+
+static Qwen3TtsAudio* fake_in_context(Qwen3Tts*, const char*, const char* ref_audio,
+                                      const char* ref_text, const Qwen3TtsParams*) {
+  ++g_icl_calls;
+  g_icl_audio = ref_audio ? ref_audio : "";
+  g_icl_text = ref_text ? ref_text : "";
+  static const float samples[4] = {0.1f, -0.2f, 0.3f, -0.4f};
+  return new Qwen3TtsAudio{samples, 4, 24000};
+}
+
+static Qwen3TtsAudio* fake_voice_file(Qwen3Tts*, const char*, const char*, const Qwen3TtsParams*) {
+  static const float samples[4] = {0.1f, -0.2f, 0.3f, -0.4f};
+  return new Qwen3TtsAudio{samples, 4, 24000};
+}
+
+FLEET_CASE(voicesvc, the_voice_reference_law_answers_every_shape_in_words) {
+  Scratch s;
+  const std::filesystem::path& p = s.presets;
+  {
+    std::ofstream out(p / "timbre.wav", std::ios::binary);
+    out.write("RIFFx", 5);
+  }
+  {
+    std::ofstream out(p / "clone.wav", std::ios::binary);
+    out.write("RIFFx", 5);
+  }
+  {
+    std::ofstream out(p / "clone.txt");
+    out << "a transcript to clone";
+  }
+  {
+    std::ofstream out(p / "lonely.txt");
+    out << "a transcript without its audio";
+  }
+  {
+    std::ofstream out(p / "empty.wav", std::ios::binary);
+    out.write("RIFFx", 5);
+  }
+  {
+    std::ofstream out(p / "empty.txt");
+  }
+
+  // No such voice: the words the door already answers with.
+  const auto ghost = fleet::voicesvc::resolve_voice_reference(p, "ghost");
+  FLEET_CHECK(!ghost.ok);
+  FLEET_CHECK(ghost.why.find("no voice is named") != std::string::npos);
+
+  // Audio only: the timbre reference, and the stem form resolves to it too.
+  const auto timbre = fleet::voicesvc::resolve_voice_reference(p, "timbre.wav");
+  FLEET_CHECK(timbre.ok);
+  FLEET_CHECK(!timbre.in_context);
+  FLEET_CHECK(timbre.audio.string().find("timbre.wav") != std::string::npos);
+  const auto stem = fleet::voicesvc::resolve_voice_reference(p, "timbre");
+  FLEET_CHECK(stem.ok);
+  FLEET_CHECK(!stem.in_context);
+
+  // Audio plus transcript: the in-context pair, both paths resolved and the
+  // transcript's words in hand.
+  const auto pair = fleet::voicesvc::resolve_voice_reference(p, "clone");
+  FLEET_CHECK(pair.ok);
+  FLEET_CHECK(pair.in_context);
+  FLEET_CHECK(pair.transcript_text == "a transcript to clone");
+
+  // A transcript without its audio: words, naming the absence — never a call
+  // the engine could not honour.
+  const auto half = fleet::voicesvc::resolve_voice_reference(p, "lonely");
+  FLEET_CHECK(!half.ok);
+  FLEET_CHECK(half.why.find("transcript") != std::string::npos);
+  FLEET_CHECK(half.why.find("audio") != std::string::npos);
+
+  // A transcript that stands empty: the same law — in-context cloning needs
+  // words to hear.
+  const auto empty = fleet::voicesvc::resolve_voice_reference(p, "empty");
+  FLEET_CHECK(!empty.ok);
+  FLEET_CHECK(empty.why.find("empty") != std::string::npos);
+}
+
+FLEET_CASE(voicesvc, the_in_context_dispatch_answers_its_absence_and_carries_the_reference) {
+  Qwen3TtsParams p{};
+  std::string why;
+
+  // The seam resolves no in-context symbol: the absence is answered in words,
+  // and the null pointer is never called through.
+  fleet::tts::Seam closed;
+  Qwen3TtsAudio* a =
+      fleet::voicesvc::speak_with_reference(closed, nullptr, "say it", "ref.wav", "words", p, why);
+  FLEET_CHECK(a == nullptr);
+  FLEET_CHECK(why.find("in-context") != std::string::npos);
+  FLEET_CHECK_EQ(g_icl_calls, 0);
+
+  // The seam resolves it: the resolved reference — the audio path and the
+  // transcript's words — is what reaches the engine, and nothing else.
+  fleet::tts::Seam open;
+  open.synthesize_in_context = fake_in_context;
+  g_icl_calls = 0;
+  why.clear();
+  a = fleet::voicesvc::speak_with_reference(open, nullptr, "say it", "ref.wav", "words", p, why);
+  FLEET_CHECK(a != nullptr);
+  FLEET_CHECK(why.empty());
+  FLEET_CHECK_EQ(g_icl_calls, 1);
+  FLEET_CHECK(g_icl_audio.find("ref.wav") != std::string::npos);
+  FLEET_CHECK(g_icl_text == "words");
+  delete a; // the fake's own allocation; the seam's free_audio never saw it
+}
+
+FLEET_CASE(voicesvc, the_voice_file_dispatch_answers_the_absence_of_its_symbol) {
+  // The same law on the adjacent symbol: the timbre dispatch reached the door
+  // before this lesson was learned, and a library resolving without it would
+  // have been called through a null pointer. The guard and its pin land with
+  // the in-context unit; the witness stays.
+  Qwen3TtsParams p{};
+  std::string why;
+
+  fleet::tts::Seam closed;
+  Qwen3TtsAudio* a =
+      fleet::voicesvc::speak_with_voice_file(closed, nullptr, "say it", "ref.wav", p, why);
+  FLEET_CHECK(a == nullptr);
+  FLEET_CHECK(why.find("voice-file") != std::string::npos);
+
+  fleet::tts::Seam open;
+  open.synthesize_with_voice_file = fake_voice_file;
+  why.clear();
+  a = fleet::voicesvc::speak_with_voice_file(open, nullptr, "say it", "ref.wav", p, why);
+  FLEET_CHECK(a != nullptr);
+  FLEET_CHECK(why.empty());
+  delete a;
+}
