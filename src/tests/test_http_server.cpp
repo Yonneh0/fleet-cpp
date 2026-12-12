@@ -882,8 +882,8 @@ FLEET_CASE(httpsrv, stop_joins_an_inflight_handler_before_returning) {
 // policy with install_sessionweb_static_policy — the same one-line call the tool's
 // main makes — and never re-implements the allowlist inside the test: a test that
 // rebuilt the policy would be proving its own copy. What the page fetches is measured,
-// not assumed: sessions.html links no script, no stylesheet, no favicon, and fetches
-// exactly the five doors below.
+// not assumed: sessions.html links its auth script and the shared stylesheet, both on
+// the allowlist, and fetches exactly the five doors below.
 FLEET_CASE(httpsrv, restricted_static_serves_only_the_allowlist) {
   const std::vector<std::string> doors = {
       "/api/sessions",         "/api/sessions/detail", "/api/sessions/inventory",
@@ -920,6 +920,25 @@ FLEET_CASE(httpsrv, restricted_static_serves_only_the_allowlist) {
     FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 200", 0) == 0);
     FLEET_CHECK_EQ(header_value(raw, "content-type"), std::string("text/html"));
     FLEET_CHECK(body_of(raw) == page);
+  }
+
+  // 1b. The shared stylesheet the page links: the same allowlist law, so 200
+  // with the file's own bytes and the sheet's content type — the page's styling
+  // rides the tool's port, so the sheet has to stand on the served set.
+  {
+    std::string sheet;
+    {
+      std::ifstream in("web/style.css", std::ios::binary);
+      FLEET_CHECK(in.is_open());
+      sheet.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      FLEET_CHECK(!sheet.empty());
+    }
+    Client c(port);
+    c.send_all(build_request("GET", "/style.css"));
+    const std::string raw = c.recv_to_close();
+    FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 200", 0) == 0);
+    FLEET_CHECK_EQ(header_value(raw, "content-type"), std::string("text/css"));
+    FLEET_CHECK(body_of(raw) == sheet);
   }
 
   // The four-key 404 shape every refused GET answers with (R-3b, lead ruling
