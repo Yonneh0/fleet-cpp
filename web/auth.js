@@ -433,9 +433,9 @@
   // lock cycle, with a page flag against duplicates within a cycle. Either way
   // the page's boot must be IDEMPOTENT, because (b)'s duplicates all fire
   // together. The pattern is live in web/studio.html: it calls fleetAuth.relock()
-  // on its own 401 (web/studio.html:1538, and again at 1571) and keeps a booted
+  // on its own 401 (web/studio.html:602, and again at 635) and keeps a booted
   // flag, so a callback that fires again after a relock is guarded, not doubled
-  // (web/studio.html:5002).
+  // (web/studio.html:4067).
   window.fleetAuth = {
     ready: function (cb) {
       if (typeof cb !== "function") return;
