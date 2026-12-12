@@ -180,9 +180,14 @@ token_file = "/home/yonneh/.config/fleet/memoryd.token"
 # a library exists; the loader never stats the path, the daemon only dlopens what is named.
 [studio]
 data_root = "/home/yonneh/studio"
-engine_lib = ""
+# engine_lib names the image engine's dlopen target; `make engine` produces this path
+# (Makefile:632-643, libfleet-engine.so from src/engine/engine.cpp). Measured present on
+# this box at fill time, 2026-12-11: 29,102,720 bytes.
+engine_lib = "/home/yonneh/fleet-cpp/build/libfleet-engine.so"
 # voice_lib names the dlopen target for the TTS seam (src/tts/seam.hpp); empty is the
 # reported-absence state. This line has stood live on the NUC since the 2026-12-10 audio
 # witness (engine load→speak→wav at that path) but sat uncommitted on the box until
 # `git restore` during the 2026-12-11 branch move re-exposed it — restored as tracked.
+# Measured 2026-12-11: this path exists (1,983,064 bytes, the Dec 10 audio-witness build);
+# build/libfleet-tts.so (1,951,520 bytes, Dec 11) also exists; this line names the former.
 voice_lib = "/home/yonneh/studio/lib/libfleet-tts.so"
