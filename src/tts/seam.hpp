@@ -26,6 +26,17 @@ struct Seam {
   Qwen3TtsAudio* (*synthesize)(Qwen3Tts*, const char*, const Qwen3TtsParams*) = nullptr;
   Qwen3TtsAudio* (*synthesize_with_voice_file)(Qwen3Tts*, const char*, const char*,
                                                const Qwen3TtsParams*) = nullptr;
+  // The owed order of specs/audio_studio_spec.md §6 lands here first: ICL
+  // cloning, then the embedding pair. Streaming and raw-sample entry points
+  // stay named-not-owed — the seam does not resolve them, and their absence
+  // is the scope law, not a gap. Resolved-optional like the neighbors: a
+  // library without them still opens, and the suite's owed-symbols case is
+  // what names the absence.
+  Qwen3TtsAudio* (*synthesize_in_context)(Qwen3Tts*, const char*, const char*, const char*,
+                                          const Qwen3TtsParams*) = nullptr;
+  int32_t (*extract_embedding_file)(Qwen3Tts*, const char*, float*, int32_t) = nullptr;
+  Qwen3TtsAudio* (*synthesize_with_embedding)(Qwen3Tts*, const char*, const float*, int32_t,
+                                              const Qwen3TtsParams*) = nullptr;
   int32_t (*sample_rate)(const Qwen3Tts*) = nullptr;
   void (*free_audio)(Qwen3TtsAudio*) = nullptr;
   void (*destroy)(Qwen3Tts*) = nullptr;
@@ -59,6 +70,12 @@ struct Seam {
     synthesize = reinterpret_cast<decltype(synthesize)>(get("qwen3_tts_synthesize"));
     synthesize_with_voice_file = reinterpret_cast<decltype(synthesize_with_voice_file)>(
         get("qwen3_tts_synthesize_with_voice_file"));
+    synthesize_in_context =
+        reinterpret_cast<decltype(synthesize_in_context)>(get("qwen3_tts_synthesize_in_context"));
+    extract_embedding_file =
+        reinterpret_cast<decltype(extract_embedding_file)>(get("qwen3_tts_extract_embedding_file"));
+    synthesize_with_embedding = reinterpret_cast<decltype(synthesize_with_embedding)>(
+        get("qwen3_tts_synthesize_with_embedding"));
     sample_rate = reinterpret_cast<decltype(sample_rate)>(get("qwen3_tts_sample_rate"));
     free_audio = reinterpret_cast<decltype(free_audio)>(get("qwen3_tts_free_audio"));
     destroy = reinterpret_cast<decltype(destroy)>(get("qwen3_tts_destroy"));

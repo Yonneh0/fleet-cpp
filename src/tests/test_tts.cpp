@@ -30,9 +30,17 @@ struct tts_lib {
   Qwen3Tts* (*create)(const char*, int32_t) = nullptr;
   int (*is_loaded)(const Qwen3Tts*) = nullptr;
   Qwen3TtsAudio* (*synthesize)(Qwen3Tts*, const char*, const Qwen3TtsParams*) = nullptr;
+  Qwen3TtsAudio* (*synthesize_with_voice_file)(Qwen3Tts*, const char*, const char*,
+                                               const Qwen3TtsParams*) = nullptr;
+  Qwen3TtsAudio* (*synthesize_in_context)(Qwen3Tts*, const char*, const char*, const char*,
+                                          const Qwen3TtsParams*) = nullptr;
+  int32_t (*extract_embedding_file)(Qwen3Tts*, const char*, float*, int32_t) = nullptr;
+  Qwen3TtsAudio* (*synthesize_with_embedding)(Qwen3Tts*, const char*, const float*, int32_t,
+                                              const Qwen3TtsParams*) = nullptr;
   int32_t (*sample_rate)(const Qwen3Tts*) = nullptr;
   void (*free_audio)(Qwen3TtsAudio*) = nullptr;
   void (*destroy)(Qwen3Tts*) = nullptr;
+  const char* (*last_error)(const Qwen3Tts*) = nullptr;
 };
 
 bool open_lib(tts_lib& t, std::string& why, const char* path = "build/libfleet-tts.so") {
@@ -58,9 +66,18 @@ bool open_lib(tts_lib& t, std::string& why, const char* path = "build/libfleet-t
   t.create = reinterpret_cast<decltype(t.create)>(get("qwen3_tts_create"));
   t.is_loaded = reinterpret_cast<decltype(t.is_loaded)>(get("qwen3_tts_is_loaded"));
   t.synthesize = reinterpret_cast<decltype(t.synthesize)>(get("qwen3_tts_synthesize"));
+  t.synthesize_with_voice_file = reinterpret_cast<decltype(t.synthesize_with_voice_file)>(
+      get("qwen3_tts_synthesize_with_voice_file"));
+  t.synthesize_in_context =
+      reinterpret_cast<decltype(t.synthesize_in_context)>(get("qwen3_tts_synthesize_in_context"));
+  t.extract_embedding_file =
+      reinterpret_cast<decltype(t.extract_embedding_file)>(get("qwen3_tts_extract_embedding_file"));
+  t.synthesize_with_embedding = reinterpret_cast<decltype(t.synthesize_with_embedding)>(
+      get("qwen3_tts_synthesize_with_embedding"));
   t.sample_rate = reinterpret_cast<decltype(t.sample_rate)>(get("qwen3_tts_sample_rate"));
   t.free_audio = reinterpret_cast<decltype(t.free_audio)>(get("qwen3_tts_free_audio"));
   t.destroy = reinterpret_cast<decltype(t.destroy)>(get("qwen3_tts_destroy"));
+  t.last_error = reinterpret_cast<decltype(t.last_error)>(get("qwen3_tts_get_error"));
   if (t.defaults == nullptr || t.create == nullptr || t.is_loaded == nullptr ||
       t.synthesize == nullptr || t.sample_rate == nullptr || t.free_audio == nullptr ||
       t.destroy == nullptr) {
@@ -153,6 +170,42 @@ FLEET_CASE(tts, absent_seam_library_fails_open_with_words) {
   std::string why;
   FLEET_CHECK(!open_lib(t, why, "build/libfleet-tts-NO-SUCH-LIB.so"));
   FLEET_CHECK(!why.empty());
+}
+
+// The mirror law (src/tts/seam.hpp:3-5) makes these two cases' partners in
+// the seam land with them, not after: the owed order's resolutions and the
+// frozen set it must preserve.
+FLEET_CASE(tts, owed_seam_symbols_resolve_when_the_library_stands) {
+  tts_lib t;
+  std::string why;
+  FLEET_CHECK(open_lib(t, why));
+  if (t.h == nullptr)
+    return; // the open failure above is the recorded fact; never call through null
+  FLEET_CHECK(t.synthesize_in_context != nullptr);
+  FLEET_CHECK(t.extract_embedding_file != nullptr);
+  FLEET_CHECK(t.synthesize_with_embedding != nullptr);
+}
+
+FLEET_CASE(tts, frozen_params_hold_the_whole_documented_set) {
+  tts_lib t;
+  std::string why;
+  FLEET_CHECK(open_lib(t, why));
+  if (t.h == nullptr)
+    return;
+  Qwen3TtsParams p{};
+  t.defaults(&p);
+  // The eight fields the doors freeze (audio_studio_spec.md §6), held whole:
+  // header docs at qwen3tts_c_api.h:15-25, implementation measured at
+  // qwen3tts_c_api.cpp:93-104. Exact equality is sound here — the defaults
+  // are literal assignments, not computed values.
+  FLEET_CHECK_EQ(p.max_audio_tokens, 4096);
+  FLEET_CHECK_EQ(p.temperature, 0.9f);
+  FLEET_CHECK_EQ(p.top_p, 1.0f);
+  FLEET_CHECK_EQ(p.top_k, 50);
+  FLEET_CHECK_EQ(p.n_threads, 4);
+  FLEET_CHECK_EQ(p.repetition_penalty, 1.05f);
+  FLEET_CHECK_EQ(p.language_id, 2050);
+  FLEET_CHECK(p.ref_code_path == nullptr);
 }
 
 FLEET_CASE(tts, synthesis_answers_wav_bytes_when_models_are_named) {
