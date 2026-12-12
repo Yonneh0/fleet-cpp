@@ -29,7 +29,7 @@ absence is a REPORTED state, and every door that needs it answers in words when 
 stands. Renders are files under the studio's data root, named by the job that made them,
 and the byte door serves exactly those files and nothing else.
 
-### 1.1 The door table (voicesvc.cpp:678-688)
+### 1.1 The door table (voicesvc.cpp:695-705)
 | Door | Verb | Answers |
 | --- | --- | --- |
 | /voice/api/status | GET | status_doc — engine standing + why not (hpp:70-71) |

@@ -243,6 +243,10 @@ Json Store::status_doc() {
   return Json::make_object(std::move(m));
 }
 
+// Recorded divergence (lead ruling 2026-12-11): this door answers a flat card
+// list; the paginated alternative is a known divergence, kept as-is, no change.
+// Recorded divergence (lead ruling 2026-12-11): this door answers a flat card list;
+// the paginated alternative is a known divergence, kept as-is, no code change owed.
 Json Store::model_cards_json() {
   std::lock_guard<std::mutex> lk(mu_);
   const std::vector<std::string> ids = model_ids();
@@ -568,8 +572,11 @@ fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& w
       if (id == model)
         known = true;
     }
+    // The absence law: a named model that does not stand is the machine's
+    // absence, not a malformed ask - answer the 403 class, naming the model.
     if (!known) {
-      return fleet::Result::fail(fleet::Code::BadArgs, "no model is named \"" + model + "\"",
+      return fleet::Result::fail(fleet::Code::CapabilityUnavailable,
+                                 "no model is named \"" + model + "\"",
                                  "read /voice/api/model-cards for the directories that stand");
     }
     dir = paths_.models / model;
@@ -592,6 +599,14 @@ fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& w
   } else {
     h = seam_.create(dir.string().c_str(), 4);
     if (h == nullptr) {
+      // Nothing stood to open: an absence to name, not an engine refusal; a
+      // directory that does stand and is refused stays the engine's answer.
+      if (ids.empty()) {
+        return fleet::Result::fail(
+            fleet::Code::CapabilityUnavailable,
+            "no model stands beside this server: the models tree holds nothing to open",
+            "install a model directory, or read /voice/api/model-cards for what stands");
+      }
       return fleet::Result::fail(fleet::Code::Internal,
                                  "the engine refused to open \"" + dir.string() + "\"",
                                  "the directory must hold the GGUF files the engine names");
@@ -641,6 +656,10 @@ fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& w
                                "the sentence spoke but nothing was kept");
   }
   out.write(reinterpret_cast<const char*>(wav.data()), static_cast<std::streamsize>(wav.size()));
+  // Recorded divergence (lead ruling 2026-12-11): speak answers synchronously -
+  // 200 with state "done" - where the ols-era api-server was asynchronous, 202
+  // {job_id}. The shape went unrecorded; the ruling keeps it: consumers depend
+  // on the synchronous state, conversion is out of scope. Decided, not unnoticed.
   Job j;
   j.id = id;
   j.state = "done";

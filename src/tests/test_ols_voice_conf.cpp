@@ -11,7 +11,7 @@
 //       `/voice/files/*`, and the page script ~/recovered/ols-source/voice.js calls the
 //       same `/voice/api/*` names (voice.js:89,268,301,1807,…).
 // fleet-cpp answered (b): its doors are the `/voice/api/*` table at
-// src/servers/voicesvc.cpp:678-688 plus the page-name prefixes at :789-891. So the
+// src/servers/voicesvc.cpp:695-705 plus the page-name prefixes at :806-908. So the
 // conformance this pack pins is fleet's `/voice/*` surface against the predecessor's
 // WIRED `/voice/*` surface, with the readme `/tts/*` census carried as the documented
 // ancestor of each door. Where the readme names a door neither codebase wires (the
@@ -189,7 +189,7 @@ fleet::Result post_json(int port, const std::string& path, const std::string& bo
 // predecessor LINKED the engine, so its status reports what is LOADED, not whether a seam
 // stands. fleet answers the same door at /voice/api/status with a document that NAMES the
 // absence: engine_standing false, a `why` sentence, and the resident counts
-// (src/servers/voicesvc.cpp:229-244, door :695-697) — fleet's dlopen-seam shape, the
+// (src/servers/voicesvc.cpp:229-244, door :712-714) — fleet's dlopen-seam shape, the
 // handler's linked-engine shape being the divergence. The door existing and reporting
 // engine+model state is the conformance; the counts are honest on an empty machine.
 FLEET_CASE(olsvoice, the_status_door_reports_engine_state_as_a_named_absence) {
@@ -219,7 +219,7 @@ FLEET_CASE(olsvoice, the_status_door_reports_engine_state_as_a_named_absence) {
 // of {id, wav:"/voice/files/render/<id>", bytes, model, voice, made_at, word_times,
 // said_words, audio_s} rows, newest-first by made_at (:3075-3082), capped at kShownRenders
 // (:3085-3086) — NOT an {items,total} object. fleet answers /voice/api/library with the
-// {items,total} envelope the page reads (src/servers/voicesvc.cpp:294-314, door :707-709):
+// {items,total} envelope the page reads (src/servers/voicesvc.cpp:296-316, door :724-726):
 // a deliberate envelope divergence, recorded here, the handler's bare array being the
 // predecessor's truth. On a fresh machine fleet's total is honestly zero (the
 // test_voicesvc.cpp:110-111 precedent).
@@ -274,7 +274,7 @@ FLEET_CASE(olsvoice, the_voices_door_answers_the_items_total_envelope) {
 // NO seam-absent state to refuse — its speak refusals are unknown-model / nothing-to-say
 // (~/recovered/ols-source/apiserver.cpp:3807-3809). So this pin's class is FLEET'S OWN: fleet dlopens the seam and
 // answers the absence with a WORDDED 403 — a message naming the absence and a hint saying
-// what to build (src/servers/voicesvc.cpp:554-560, door :754-765; status map ops.cpp:15-16).
+// what to build (src/servers/voicesvc.cpp:556-562, door :771-782; status map ops.cpp:15-16).
 // The handler witnesses the speak DOOR; the seam-absent refusal is fleet's law, never a
 // silent 200, never a bare 404.
 FLEET_CASE(olsvoice, speak_without_a_seam_is_a_worded_refusal_not_a_silent_success) {
@@ -302,7 +302,7 @@ FLEET_CASE(olsvoice, speak_without_a_seam_is_a_worded_refusal_not_a_silent_succe
 // the plain string "no such job" for an unknown id, which the apiserver layer then shapes
 // into the 404 "Unknown job: <id>" — the handler CONFIRMS the class (unknown job → a
 // worded refusal that identifies the job), the wording differing by layer. fleet refuses an
-// unknown job in words that NAME the id (src/servers/voicesvc.cpp:863-868, door :851-871):
+// unknown job in words that NAME the id (src/servers/voicesvc.cpp:880-885, door :868-888):
 // the class is the conformance, the exact sentence is fleet's own.
 FLEET_CASE(olsvoice, the_job_door_refuses_an_unknown_job_in_words_that_name_it) {
   Scratch s;
@@ -327,7 +327,7 @@ FLEET_CASE(olsvoice, the_job_door_refuses_an_unknown_job_in_words_that_name_it) 
 // "/voice/files/voice/<name>" (:1250); the predecessor also PARSES the wav (chunkNamedAt
 // :53, littleEndianAt :65, wavSeconds :627) to report duration. fleet narrows this to one
 // door, /voice/audio/<name>, serving the stored bytes with its RIFF header intact
-// (src/servers/voicesvc.cpp:872-890); the planted wav is built by the same tts::wav_bytes
+// (src/servers/voicesvc.cpp:889-907); the planted wav is built by the same tts::wav_bytes
 // the page's own renders use (test_voicesvc.cpp:133-134,161-165 precedent). The URL-law
 // divergence (two prefixed kinds vs one flat door) is recorded; the RIFF byte contract is
 // the conformance both sides keep.
@@ -356,9 +356,9 @@ FLEET_CASE(olsvoice, the_wav_byte_door_serves_a_planted_render_with_its_riff_hea
 // member :3228-3230), so the predecessor's "<id>" is a MODEL id answering the whole
 // {model,library,presets} document — NOT one saved voice by name. fleet's
 // /voice/api/voices/<name> is the refinement: one saved voice by name
-// (src/servers/voicesvc.cpp:334-348, door :828-850); the save is the same voices/save door
+// (src/servers/voicesvc.cpp:336-350, door :845-867); the save is the same voices/save door
 // the predecessor wired (~/recovered/ols-source/apiserver.cpp:3749-3760 → storeVoice
-// ~/recovered/ols-source/voiceservice.cpp:3233-3236, fleet src/servers/voicesvc.cpp:739-740). The single-voice
+// ~/recovered/ols-source/voiceservice.cpp:3233-3236, fleet src/servers/voicesvc.cpp:756-757). The single-voice
 // answer is fleet's own sharpening of the predecessor's model-scoped door; recorded.
 FLEET_CASE(olsvoice, the_named_voice_door_answers_one_saved_voice) {
   Scratch s;

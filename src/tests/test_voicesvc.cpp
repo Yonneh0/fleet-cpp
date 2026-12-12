@@ -228,3 +228,43 @@ FLEET_CASE(voicesvc, the_job_door_answers_a_refusal_in_words_for_a_job_that_neve
   FLEET_CHECK(refusal.find("message") != nullptr);
   srv.stop();
 }
+
+FLEET_CASE(voicesvc, the_speak_door_names_the_absence_it_cannot_fill) {
+  // R-1, 2026-12-11: the speak door's absence law, pinned across the states
+  // this suite can construct. With no TTS seam standing, speak names the
+  // absence: 403 capability_unavailable (ops.cpp:15-16), the honesty shape
+  // {code,message,detail,hint}, a message naming what is missing, and a hint.
+  // The other half of the law — a named model that does not stand answering
+  // capability_unavailable naming that model, and a genuine engine refusal of
+  // a directory that does stand remaining Internal — needs a standing seam,
+  // which this suite does not build (a test-only injection hook was declined:
+  // a pin built to pass proves nothing, R4). That half is witnessed live on
+  // the real deployment 10.255.0.9:9120, captured in the verifying session,
+  // per the lead's ruling.
+  Scratch s;
+  fleet::voicesvc::Store::Paths p{s.models, s.library, s.presets};
+  fleet::voicesvc::Store store(std::move(p), "no-such-voice-library-here.so");
+  FLEET_CHECK(!store.engine_standing());
+  fleet::httpsrv::Server srv;
+  fleet::voicesvc::register_doors(srv, store);
+  FLEET_CHECK(srv.start(0).ok());
+  const int port = srv.chosen_port();
+  FLEET_CHECK(port > 0);
+
+  fleet::httpclient::ClientResponse resp;
+  fleet::Result r =
+      fleet::httpclient::post("127.0.0.1", port, "/voice/api/speak", resp, 3000,
+                              "{\"text\": \"one quiet sentence\"}", "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 403); // CapabilityUnavailable (ops.cpp:15-16)
+  const Json refusal = parse_body(resp.body);
+  FLEET_CHECK_EQ(refusal.find("code")->as_string(), "CAPABILITY_UNAVAILABLE");
+  const Json* message = refusal.find("message");
+  FLEET_CHECK(message != nullptr);
+  FLEET_CHECK(message->is_string());
+  FLEET_CHECK(message->as_string().find("no voice engine stands") != std::string::npos);
+  const Json* hint = refusal.find("hint");
+  FLEET_CHECK(hint != nullptr);
+  FLEET_CHECK(hint->is_string());
+  srv.stop();
+}
