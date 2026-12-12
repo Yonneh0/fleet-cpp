@@ -60,7 +60,7 @@ page. The page belongs to the sessionweb tool's origin: run the tool with a corp
 it serves `web/sessions.html` itself on the fleet box's loopback at port 9333
 (`sessionweb.cpp:26-29`). The board host registers none of the five sessions doors — the
 webhygiene pin reads them from `sessionweb.cpp`, not from fleet-control
-(`test_webhygiene.cpp:231-237`) — so a same-origin link from the board's pages could only
+(`test_webhygiene.cpp:238-244`) — so a same-origin link from the board's pages could only
 land on a page that throws the transport's 404 in its own words (`sessions.html:659-662`).
 The file stays in `web/` because sessionweb serves that same static directory; its exposure
 on the board host fails honestly. Matrix §D records the same.
