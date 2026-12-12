@@ -74,11 +74,15 @@ bool has_header(const fleet::http::Response& r, const std::string& name) {
   return false;
 }
 
-// Assert a Rejection is exactly the wave-4a 401: fixed shape, no WWW-Authenticate.
+// Assert a Rejection is exactly the 401: the R-3a four-key shape (lead ruling
+// 2026-12-11, superseding the wave-4a fixed body), no WWW-Authenticate, no echo.
 void check_rejection(const std::optional<fleet::http::Response>& out) {
   FLEET_CHECK(out.has_value());
   FLEET_CHECK_EQ(out->status, 401);
-  FLEET_CHECK_EQ(out->body, std::string("{\"error\":\"unauthorized\"}"));
+  FLEET_CHECK_EQ(out->body,
+                 std::string("{\"code\":\"AUTH_FAILED\",\"message\":\"this door answers only "
+                             "with a fleet credential\",\"detail\":\"\",\"hint\":\"the board's "
+                             "key card mints one; pages read it through fleet-auth\"}"));
   FLEET_CHECK(!has_header(*out, "WWW-Authenticate"));
 }
 
@@ -286,7 +290,12 @@ FLEET_CASE(auth, secret_equal_all_paths) {
 FLEET_CASE(auth, unauthorized_response_shape) {
   const fleet::http::Response r = fleet::auth::unauthorized_response();
   FLEET_CHECK_EQ(r.status, 401);
-  FLEET_CHECK_EQ(r.body, std::string("{\"error\":\"unauthorized\"}"));
+  // R-3a: the four-key honesty law replaced the wave-4a fixed body — the wire
+  // truth changed by ruling, so the expectation moves with it (R3, said here).
+  FLEET_CHECK_EQ(r.body,
+                 std::string("{\"code\":\"AUTH_FAILED\",\"message\":\"this door answers only "
+                             "with a fleet credential\",\"detail\":\"\",\"hint\":\"the board's "
+                             "key card mints one; pages read it through fleet-auth\"}"));
   FLEET_CHECK_EQ(r.headers.size(), std::size_t{2});
   FLEET_CHECK_EQ(r.headers[0].first, "Content-Type");
   FLEET_CHECK_EQ(r.headers[0].second, "application/json");

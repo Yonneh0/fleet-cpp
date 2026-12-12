@@ -922,38 +922,43 @@ FLEET_CASE(httpsrv, restricted_static_serves_only_the_allowlist) {
     FLEET_CHECK(body_of(raw) == page);
   }
 
-  // The bare 404 shape every refused GET answers with — the board host's own shape,
-  // byte for byte, no named message.
-  const std::string bare404 = "404 Not Found\n";
+  // The four-key 404 shape every refused GET answers with (R-3b, lead ruling
+  // 2026-12-11 — it supersedes the bare "404 Not Found\n" body; the wire truth
+  // changed by ruling, so the expectation moves with it, R3).
+  const std::string not_found_body =
+      std::string("{\"code\":\"NOT_FOUND\",\"message\":\"no door stands at this path\","
+                  "\"detail\":\"\",\"hint\":\"the page's own door table names the paths that "
+                  "answer\"}");
 
-  // 2. Every other page in the tree: the bare 404, and none of its bytes.
+  // 2. Every other page in the tree: the four-key 404, and none of its bytes.
   for (const char* path : {"/studio.html", "/index.html", "/voice.html", "/imagegen.html"}) {
     Client c(port);
     c.send_all(build_request("GET", path));
     const std::string raw = c.recv_to_close();
     FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 404", 0) == 0);
-    FLEET_CHECK_EQ(header_value(raw, "content-type"), std::string("text/plain; charset=utf-8"));
-    FLEET_CHECK(body_of(raw) == bare404);
+    FLEET_CHECK_EQ(header_value(raw, "content-type"), std::string("application/json"));
+    FLEET_CHECK(body_of(raw) == not_found_body);
   }
 
-  // 3. The traversal forms: refused before the static handler, bare 404, no leak.
+  // 3. The traversal forms: refused before the static handler, four-key 404, no leak.
   for (const char* path : {"/../web/studio.html", "/sessions.html/../studio.html",
                            "/%2e%2e/web/studio.html", "/..%2fstudio.html"}) {
     Client c(port);
     c.send_all(build_request("GET", path));
     const std::string raw = c.recv_to_close();
     FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 404", 0) == 0);
-    FLEET_CHECK(body_of(raw) == bare404); // the body proves no file bytes rode along
+    FLEET_CHECK(body_of(raw) == not_found_body); // the body proves no file bytes rode along
   }
 
-  // The F0 ruling, pinned: "/" is not on the allowlist, so it answers the bare 404
-  // on this host — the tool advertises /sessions.html, and there is no slash rewrite.
+  // The F0 ruling, pinned: "/" is not on the allowlist, so it answers the
+  // four-key 404 on this host — the tool advertises /sessions.html, and there
+  // is no slash rewrite.
   {
     Client c(port);
     c.send_all(build_request("GET", "/"));
     const std::string raw = c.recv_to_close();
     FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 404", 0) == 0);
-    FLEET_CHECK(body_of(raw) == bare404);
+    FLEET_CHECK(body_of(raw) == not_found_body);
   }
 
   // 4. The five doors: something other than 404 — routes are consulted before the
@@ -965,5 +970,46 @@ FLEET_CASE(httpsrv, restricted_static_serves_only_the_allowlist) {
     const std::string raw = c.recv_to_close();
     FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 404", 0) != 0);
     FLEET_CHECK(body_of(raw) == "door\n");
+  }
+}
+
+// ---- R-3 refusal shapes (lead ruling 2026-12-11): the four-key honesty law ----
+
+FLEET_CASE(httpsrv, unrouted_post_and_head_answer_the_four_key_law) {
+  // R-3a/R-3b pins: an unrouted POST and an unsupported HEAD carry
+  // {code,message,detail,hint} instead of a bare body (spec.md:37,
+  // audio_studio_spec.md:49). Before the fix these were "404 Not Found\n"
+  // and "405 Method Not Allowed\n", both text/plain.
+  fleet::httpsrv::Server srv;
+  srv.route("/dummy",
+            [](const fleet::http::Request&, fleet::http::Response& res) { res.body = "dummy\n"; });
+  const fleet::Result sr = srv.start(0);
+  FLEET_CHECK(sr.ok());
+  const int port = srv.chosen_port();
+
+  {
+    Client c(port);
+    c.send_all(build_request("POST", "/nowhere-at-all"));
+    const std::string raw = c.recv_to_close();
+    FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 404", 0) == 0);
+    FLEET_CHECK_EQ(header_value(raw, "content-type"), std::string("application/json"));
+    FLEET_CHECK_EQ(body_of(raw),
+                   std::string("{\"code\":\"NOT_FOUND\",\"message\":\"no door stands at this "
+                               "path\",\"detail\":\"\",\"hint\":\"the page's own door table "
+                               "names the paths that answer\"}"));
+  }
+  {
+    Client c(port);
+    c.send_all(build_request("HEAD", "/nowhere-at-all"));
+    const std::string raw = c.recv_to_close();
+    FLEET_CHECK(status_line(raw).rfind("HTTP/1.1 405", 0) == 0);
+    FLEET_CHECK(header_value(raw, "allow") != "");
+    FLEET_CHECK_EQ(header_value(raw, "content-type"), std::string("application/json"));
+    FLEET_CHECK_EQ(
+        body_of(raw),
+        std::string(
+            "{\"code\":\"METHOD_NOT_ALLOWED\",\"message\":\"this path does not answer that "
+            "method\",\"detail\":\"\",\"hint\":\"the Allow header names the methods it does "
+            "answer\"}"));
   }
 }
