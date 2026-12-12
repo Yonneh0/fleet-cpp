@@ -52,6 +52,15 @@ the config refusal law, configsvc (2 cases) (measured 2026-12-11 via line-start 
 ## Status and gaps
 Done: board JSON, collector parity rows (percentiles, history), token card
 (`web/auth.js`, probe-gated; live-witnessed on NUC with the bearer), settings doors.
+Landed 2026-12-12 (dev-x1-board-1): the serving box is no longer called down by its own
+board. A `transport=none` host with no serve that IS the memoryd endpoint is stamped
+ready + fresh from its memoryd slot being ok (`memoryd_slot_observed_up`), because that
+probe is its one observation channel and by ruling never calls set_state itself. Measured
+before the fix: `GET /api/board` answered `hosts[nuc] state=down stale=true age_s=null`
+while the same host's `memory.ok=true code=OK`. Pinned red-first by
+`collector.serveless_transport_none_host_fresh_from_its_memoryd_slot`. The D-4 reading
+above is unchanged for every other row: a genuinely unreachable transport=none host with
+no serve and no ok memory slot still reads down with a null age.
 The lifecycle UI card is no longer claimed: its only host was `web/board.js`, an
 orphan no page ever loaded (deleted 2026-12-11, batch B1); the lifecycle doors
 remain server-side (memoryd `/api/lifecycle`, pinned).
