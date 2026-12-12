@@ -276,7 +276,7 @@ void sort_by_name(std::vector<DirEntry>& rows) {
             [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; });
 }
 
-// THE one place `holds` is written (imagesvc.hpp:112-114: "the only three words").
+// THE one place `holds` is written (imagesvc.hpp:124-126: "the only three words").
 // resident wins over everything (a file that went missing under a resident model is
 // still held); otherwise presence on disk decides "on disk" vs "not fetched".
 void recompute_holds(ModelCard& card, bool resident, bool file_present) {
@@ -937,7 +937,7 @@ Store::~Store() {
 
 namespace {
 
-// `since` (a full ISO-8601 stamp, imagesvc.hpp:118) is OMITTED when the OS never
+// `since` (a full ISO-8601 stamp, imagesvc.hpp:130) is OMITTED when the OS never
 // gave a mtime — an empty string here would be a G17-break dressed as a timestamp.
 // `unreadable`, when set, carries the OS's own sentence for the fact it refused, so
 // the card shows the entry with its unread fact unobserved rather than as a clean stat.
