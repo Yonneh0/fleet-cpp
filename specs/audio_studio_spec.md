@@ -70,9 +70,16 @@ ids (:93); a done render lands in the library under its job name and the speak d
 with its byte-door path immediately (synchronous speak today).
 
 ## 2. The page surface
-`web/voice.html` + `web/voice.js` (121,211 B measured 2026-12-10) — the restored voice page;
-28 `/voice/api/…` call sites measured. The doors table was built as the names THIS page
-actually asks (hpp:1-2).
+`web/voice.html` + `web/voice.js` (121,948 B measured 2026-12-12 by file size on the edit
+box, after the keep-door name law landed) — the restored voice page; 28 `/voice/api/…` call
+sites measured. The doors table was built as the names THIS page actually asks (hpp:1-2).
+Every name the page posts to the keep door carries the .wav ending that door requires:
+`wavVoiceName` (web/voice.js:1661-1667) keeps `safeVoiceName`'s plain-name law — no path,
+no traversal, the page's characters, the page's 64-name cap — and appends the ending the
+resolver needs; the three save hands route through it (the file keep hand converts at
+:1670 and posts at :1687; the recording hand posts at :1950; the create-keep hand converts
+at :2949 and posts at :2969), pinned by the webhygiene addendum-19 case. The rename hand
+(:1494) posts to a door with no .wav law and is untouched.
 
 ## 3. Suites
 - test_voicesvc.cpp: 4 cases (doors on a Store without engine; honest absence states)

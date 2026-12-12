@@ -87,6 +87,16 @@
 //       The measured defect at landing: the page posted negative_prompt and
 //       the door reads negative (imagesvc.cpp:1460-1462), so every negative
 //       prompt the page asked for was dropped at the door.
+//   Addendum 19 adds the keep-door name law (dev-x1-voicepage-1, 2026-12-12):
+//       every name the page scripts post to /voice/api/voices/save carries
+//       the .wav ending that door requires (voicesvc.cpp:460-470 refuses a
+//       name without it: resolve_voice_reference answers <stem>.wav /
+//       <stem>.txt alone under the presets directory, so a saved voice that
+//       cannot resolve can never speak). The page stripped the ending before
+//       posting — safeVoiceName cut everything after the last dot — so
+//       keeping grandma.wav posted grandma and met the refusal; wavVoiceName
+//       keeps safeVoiceName's plain-name law and appends the ending, and this
+//       pin holds every save call site to it.
 //
 // DEFERRED (measured, not pinned — see specs/conformance_matrix.md §F rows):
 //   (3) inline `style=` — was DIRTY at the B7e measurement with 9 sites
@@ -105,7 +115,7 @@
 // matches only here. Runs from the repo root like citelint, reading web/ over the
 // filesystem.
 //
-// Case count: 13.
+// Case count: 14.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp"               // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 #include "tools/sessionweb_policy.hpp" // the tool's served set, read not copied (F1)
@@ -1444,6 +1454,105 @@ FLEET_CASE(webhygiene, the_image_page_posts_the_negative_prompt_under_the_name_t
     if (text.find("negative:") == std::string::npos)
       bad.push_back("web/app.js: carries no negative: key, the field the generate door reads");
   }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
+
+// Addendum 19 (dev-x1-voicepage-1, 2026-12-12) — the keep-door name law: every
+// name the page scripts post to /voice/api/voices/save carries the .wav ending
+// the save door requires. The door refuses a name that does not end in .wav
+// (src/servers/voicesvc.cpp:460-470, cc07be8): resolve_voice_reference answers
+// <stem>.wav / <stem>.txt under the presets directory (:679-690), so a saved
+// voice that cannot resolve can never speak. The page used to strip the ending
+// before posting — safeVoiceName (web/voice.js:1645-1652) cuts everything
+// after the last dot — so keeping "grandma.wav" posted "grandma" and met the
+// refusal. The fix keeps safeVoiceName's plain-name law and appends the
+// ending through wavVoiceName; this pin holds every save call site to it: each
+// save-door literal in a page script must carry a name: field whose value is
+// the helper itself, a string literal ending in .wav, or a local this file
+// shows wavVoiceName formed — the hands convert once and post the converted
+// name, so the pin witnesses the value's origin, not its spelling at the
+// call — and the script that carries the sites must define wavVoiceName with
+// the .wav literal in its body. A save site posting a bare, stripped, or
+// otherwise-formed name turns this red. What the pin does not witness is a
+// local reassigned to a non-wav value between its formation and the post.
+FLEET_CASE(webhygiene, every_name_the_pages_post_to_the_save_door_carries_the_wav_ending) {
+  std::vector<std::string> bad;
+  std::size_t save_sites = 0;
+  for (const auto& name : web_files(".js")) {
+    const std::string file = "web/" + name;
+    const std::string text = read_all(file);
+    if (text.empty()) {
+      bad.push_back(file + ": unreadable or empty from the repo root");
+      continue;
+    }
+    const std::regex save_lit(R"re((["'`])/voice/api/voices/save\1)re");
+    std::size_t sites_here = 0;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), save_lit);
+         it != std::sregex_iterator(); ++it) {
+      ++sites_here;
+      const std::size_t at = static_cast<std::size_t>(it->position(0)) + it->length(0);
+      const std::size_t end = std::min(at + 600, text.size());
+      const std::string after = text.substr(at, end - at);
+      const std::size_t line =
+          static_cast<std::size_t>(std::count(text.begin(), text.begin() + at, '\n')) + 1;
+      const std::regex name_field(R"re(\bname:\s*)re");
+      std::smatch nm;
+      if (!std::regex_search(after, nm, name_field)) {
+        bad.push_back(file + ":" + std::to_string(line) +
+                      ": the save call carries no name: field within reach");
+        continue;
+      }
+      const std::string value =
+          after.substr(static_cast<std::size_t>(nm.position(0)) + nm.length(0), 160);
+      // Form one: the value is the ending-forming helper itself.
+      if (value.rfind("wavVoiceName(", 0) == 0)
+        continue;
+      // Form two: a string literal carrying the .wav ending.
+      bool wav_literal = false;
+      if (!value.empty() && (value[0] == '"' || value[0] == '\'')) {
+        const std::size_t close = value.find(value[0], 1);
+        if (close != std::string::npos) {
+          const std::string literal = value.substr(1, close - 1);
+          wav_literal = literal.size() >= 4 && literal.compare(literal.size() - 4, 4, ".wav") == 0;
+        }
+      }
+      if (wav_literal)
+        continue;
+      // Form three: a local this file shows wavVoiceName formed.
+      const std::regex lead(R"re(^\s*([A-Za-z_][A-Za-z0-9_]*))re");
+      std::smatch lm;
+      if (std::regex_search(value, lm, lead)) {
+        const std::string local = lm[1].str();
+        const std::regex assigned("\\b" + local + "\\s*=\\s*wavVoiceName\\s*\\(");
+        if (std::regex_search(text, assigned))
+          continue;
+      }
+      {
+        const std::string shown = value.substr(0, std::min<std::size_t>(value.size(), 60));
+        bad.push_back(file + ":" + std::to_string(line) +
+                      ": the name posted to the save door is neither wavVoiceName(, a .wav string "
+                      "literal, nor a local wavVoiceName formed: " +
+                      shown);
+      }
+    }
+    if (sites_here == 0)
+      continue;
+    save_sites += sites_here;
+    // The naming law itself: this script must carry wavVoiceName, and its body
+    // up to the line-start close must carry the .wav ending it appends.
+    const std::regex helper(R"re(function wavVoiceName\([^)]*\)[\s\S]*?\n\})re");
+    std::smatch hm;
+    if (!std::regex_search(text, hm, helper)) {
+      bad.push_back(file + ": carries save-door calls but no wavVoiceName function for them");
+      continue;
+    }
+    if (hm[0].str().find("\".wav\"") == std::string::npos)
+      bad.push_back(file + ": wavVoiceName carries no \".wav\" literal for the ending it appends");
+  }
+  if (save_sites == 0)
+    bad.push_back("no web script carries a /voice/api/voices/save call — the law sees nothing");
   for (const std::string& b : bad)
     std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
   FLEET_CHECK_EQ(bad.size(), 0u);

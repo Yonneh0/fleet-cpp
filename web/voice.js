@@ -1651,8 +1651,23 @@ function safeVoiceName(raw) {
   return name.slice(0, 64);
 }
 
+// The keep door writes a name as <stem>.wav under the presets directory and
+// resolves a voice as <stem>.wav / <stem>.txt alone (src/servers/voicesvc.cpp
+// resolve_voice_reference), refusing a name that carries no .wav: saved
+// without the ending the voice lists and reads back yet can never speak.
+// safeVoiceName keeps the plain-name law — no path, no traversal, the page's
+// characters, the page's cap; this appends the ending the resolver needs on
+// top of it, trimming the stem so the cap stays whole.
+function wavVoiceName(raw) {
+  let stem = safeVoiceName(raw);
+  if (!stem) return "";
+  if (stem.endsWith(".wav")) return stem;
+  if (stem.length + 4 > 64) stem = stem.slice(0, 60);
+  return stem + ".wav";
+}
+
 function keepFile(file) {
-  const name = safeVoiceName(file && file.name);
+  const name = wavVoiceName(file && file.name);
   if (!name) {
     log("the file carries no usable name", "err");
     return;
@@ -1932,7 +1947,7 @@ async function keepTheTake(blob) {
     // the whole clock reading, not part of it: a name that wraps would quietly
     // take over another take's voice.
     const answer = await ui.actDoor("/voice/api/voices/save", {
-      name: "take-" + String(Date.now()),
+      name: wavVoiceName("take-" + String(Date.now())),
       audio_b64: keptBytes,
     });
     if (!answer.ok)
@@ -2931,7 +2946,7 @@ async function createNow() {
     if (!record) return;
     drawRenderResult(record);
     const keepAs = String(ui.textField("create-name") || "");
-    const safe = safeVoiceName(keepAs);
+    const safe = wavVoiceName(keepAs);
     if (!safe) return;
     const url = String(record.url || "");
     if (!url) return;
