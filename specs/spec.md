@@ -69,19 +69,20 @@ diff) — stdlib-only, specced through the forge docs and the matrix's git rows.
   `/api/image/*` doors + 13 page-name aliases (`src/servers/imagesvc.cpp:815-847`);
   voice **11 exact doors + 3 segment prefixes** (`src/servers/voicesvc.cpp:695-705`);
   configsvc **5 rows / 3 paths** (`src/servers/configsvc.cpp:231-237`).
-- **Deployed state (measured 2026-12-12 01:02Z, dev-x1-2, read-only SSH):** the NUC carries
-  `~/fleet-cpp` at HEAD `255514d`, worktree clean — eight commits behind origin at measurement
-  (origin master `936b64d`); the pulls carrying tonight's R-3 answer shapes, the docs packages
-  and the studio-page auth gate are queued. **Both daemons run:** `fleet-control` pid 32967,
-  started 2026-12-12 00:33:18 UTC, binary `build/fleet-control` mtime 00:30:29 UTC (built after
-  the 00:30 relink), config `config/nuc-board.toml`, log
-  `/home/yonneh/.fleet/logs/control-server.log`; `memoryd` pid 32968, same start, binary mtime
-  2026-12-11 21:35:18 UTC, config `/home/yonneh/logs/memoryd.toml`, log
-  `/home/yonneh/logs/memoryd.log`. The board answers on :9120 — measured live through the
-  browser MCP at ~00:57Z (pages render; `/api/*` answers 401 without a credential). The prior
-  stamp (2026-12-11 22:10Z, lead) recorded the reboot aftermath — box down, no daemons, HEAD
-  `e46576f` — and is superseded by this one; the gitignored-config fact it carried stands
-  measured at its new home: the deployed `memoryd.toml` lives outside the repo, at
+- **Deployed state (measured-at 2026-12-12 01:54:29Z — audit capture, cross-checked against the
+  builder report; two independent measurements of one state):** the NUC carries `~/fleet-cpp`
+  at HEAD `112ed04`, worktree clean, `web/` served from that tree. **Both daemons run under
+  systemd:** `fleet-control` pid **42875** (unit `control-server`, ExecMainStart 01:51:00,
+  proc-start 01:51:00.778, NRestarts=0), binary `build/fleet-control` mtime 01:51:00.554,
+  4,053,136 B, must-contain `112ed04`, config `config/nuc-board.toml`, fd1+fd2 →
+  `~/.fleet/logs/control-server.log`, written at start-second with the full boot lines
+  (55 project doors, 29 image doors, git doors, token auth active, bound); `memoryd` pid
+  **42884** (unit `memoryd`, 01:51:04 / 01:51:04.744, NRestarts=0), binary mtime
+  2026-12-11 21:35:18 and source-consistent at this HEAD — all 11 files of
+  `6d448db..112ed04` enumerated, zero inside memoryd build set — config
+  `/home/yonneh/logs/memoryd.toml`, fd1+fd2 → `~/.fleet/logs/memoryd.log`. Listeners on
+  :9120/:9121 are bound to these pids; the prior pair 41996/41997 is confirmed gone. The
+  gitignored-config fact stands: the deployed `memoryd.toml` lives outside the repo, at
   `/home/yonneh/logs/memoryd.toml`.
 - The audio engine stood live on the NUC (qwen3-tts, load→speak→wav witnessed end to end
   2026-12-10 — a historical record: the engine stood at a NUC checkout path that the
