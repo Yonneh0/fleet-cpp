@@ -533,6 +533,88 @@ fleet::Result Store::voice_delete(const std::string& name) {
   return fleet::Result::success();
 }
 
+// The speak door's parameter law, in one place (the header declares it; the
+// suite pins it with a fake seam, and speak() runs this same code). The door
+// sets seven of the eight fields; ref_code_path is the engine's escape hatch
+// — a door that took a path from the wire would hand the engine a file the
+// page chose — so it is answered here, in words, like everything else this
+// tree refuses. Ranges: temperature [0,1] (0 = greedy, the header's own
+// words), top_p (0,1], top_k >= 0 (0 = disabled), n_threads >= 1,
+// max_audio_tokens >= 1, repetition_penalty > 0 (the door's law; the header
+// is silent), language_id any integer the C type holds (the engine's
+// language table is the engine's).
+Qwen3TtsParams speak_params_from(const fleet::tts::Seam& seam, const Json& body, std::string& why) {
+  Qwen3TtsParams p{};
+  seam.defaults(&p); // the frozen set comes from the seam, never from here
+  const auto field = [&body, &why](const char* key, double& out) -> bool {
+    const Json* f = body.find(key);
+    if (f == nullptr)
+      return true; // omitted: the default stands
+    if (!f->is_number()) {
+      why = std::string("the speak body's ") + key + " is not a number";
+      return false;
+    }
+    out = f->as_double();
+    return true;
+  };
+  double d = 0.0;
+  if (field("max_audio_tokens", d)) {
+    if (d < 1.0) {
+      why = "max_audio_tokens must be at least 1";
+      return p;
+    }
+    p.max_audio_tokens = static_cast<int32_t>(d);
+  }
+  if (field("temperature", d)) {
+    if (d < 0.0 || d > 1.0) {
+      why = "temperature must be within [0, 1] (0 = greedy)";
+      return p;
+    }
+    p.temperature = static_cast<float>(d);
+  }
+  if (field("top_p", d)) {
+    if (d <= 0.0 || d > 1.0) {
+      why = "top_p must be within (0, 1]";
+      return p;
+    }
+    p.top_p = static_cast<float>(d);
+  }
+  if (field("top_k", d)) {
+    if (d < 0.0) {
+      why = "top_k must not be negative (0 disables it)";
+      return p;
+    }
+    p.top_k = static_cast<int32_t>(d);
+  }
+  if (field("n_threads", d)) {
+    if (d < 1.0) {
+      why = "n_threads must be at least 1";
+      return p;
+    }
+    p.n_threads = static_cast<int32_t>(d);
+  }
+  if (field("repetition_penalty", d)) {
+    if (d <= 0.0) {
+      why = "repetition_penalty must be above 0";
+      return p;
+    }
+    p.repetition_penalty = static_cast<float>(d);
+  }
+  if (field("language_id", d)) {
+    if (d < -2147483648.0 || d > 2147483647.0) {
+      why = "language_id is outside the range an int holds";
+      return p;
+    }
+    p.language_id = static_cast<int32_t>(d);
+  }
+  if (body.find("ref_code_path") != nullptr) {
+    why = "ref_code_path is the engine's escape hatch, not a door's: the speak "
+          "body speaks with text and voice";
+    return p;
+  }
+  return p;
+}
+
 fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& wav_name) {
   if (!body.is_object()) {
     return fleet::Result::fail(fleet::Code::BadArgs, "the speak body is not an object",
@@ -551,6 +633,17 @@ fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& w
   const Json* m = body.find("model");
   if (m != nullptr && m->is_string())
     model = m->as_string();
+
+  // The parameter law runs before the machine is consulted: a malformed ask
+  // is malformed whatever stands beside the server, and the door's jobs are
+  // answered in words either way.
+  std::string pwhy;
+  const Qwen3TtsParams p = speak_params_from(seam_, body, pwhy);
+  if (!pwhy.empty())
+    return fleet::Result::fail(
+        fleet::Code::BadArgs, pwhy,
+        "the sendable fields are max_audio_tokens, temperature, top_p, top_k, n_threads, "
+        "repetition_penalty and language_id; ref_code_path stays the engine's");
 
   std::lock_guard<std::mutex> lk(mu_);
   if (!engine_standing()) {
@@ -611,8 +704,6 @@ fleet::Result Store::speak(const Json& body, std::string& job_id, std::string& w
     }
   }
 
-  Qwen3TtsParams p{};
-  seam_.defaults(&p);
   Qwen3TtsAudio* a = nullptr;
   std::string model_key = model.empty() ? "(models dir)" : model;
   if (!voice.empty()) {

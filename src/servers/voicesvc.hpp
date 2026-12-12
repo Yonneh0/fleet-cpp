@@ -106,6 +106,13 @@ struct DoorSpec {
 };
 const std::vector<DoorSpec>& doors();
 
+// The speak door's parameter pass-through, one function so the pin and the
+// door cannot drift: the defaults come from the seam itself (never copied),
+// the body's seven settable fields override them, and ref_code_path stays
+// the engine's escape hatch, not the door's. speak() forwards the result
+// untouched; the suite calls the same function with a fake seam.
+Qwen3TtsParams speak_params_from(const fleet::tts::Seam& seam, const Json& body, std::string& why);
+
 void register_doors(fleet::httpsrv::Server& srv, Store& store);
 
 } // namespace fleet::voicesvc
