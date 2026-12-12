@@ -75,3 +75,20 @@ struct Registrar {
       throw fleet::AssertionFail(_os.str());                                  \
     }                                                                         \
   } while (0)
+
+namespace fleet {
+
+// The skip signal. A case whose premise cannot bind on this host throws this
+// instead of asserting: the runner classifies each case by exception type (the
+// catch ladder in src/core/test.cpp), the registry stores void() bodies so no
+// return channel carries a verdict, and a skip must unwind the case body the
+// way an assertion already does. The runner records "status": "skip" on the
+// case line beside the named reason, counts skips apart from pass and fail,
+// and a run carrying any skip is not ok: a skip is not a pass.
+struct CaseSkip : std::exception {
+  std::string reason;
+  explicit CaseSkip(std::string r) : reason(std::move(r)) {}
+  const char* what() const noexcept override { return reason.c_str(); }
+};
+
+} // namespace fleet

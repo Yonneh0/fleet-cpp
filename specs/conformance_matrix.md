@@ -11,6 +11,27 @@ against the shipped table, re-measured 2026-12-11. §B–§F folded from the ret
 meter (PROGRESS.md) and the door tables, measured 2026-12-11.
 
 ## Gates, stated honestly
+**2026-12-12 — the harness grew a skip state (dev-x1-skip-1).** Newer than the 8ad2f7b record
+below, and superseding it as the newest measured full-suite run. The suite JSON's totals
+vocabulary is now `{"cases": N, "pass": n, "fail": m, "skip": s}` (`src/core/test.cpp`): a case
+that throws `fleet::CaseSkip` (`src/core/test.hpp`) is recorded with `"status": "skip"` beside
+its named `"reason"` and counted as neither pass nor fail. **`ok` is defined as
+`cases > 0 && fail == 0 && skip == 0`:** a run carrying even one skip is not a clean pass,
+because the harness cannot tell an expected skip from an unexpected one, and a green verdict
+hiding one rebuilds the quiet false green the zero-cases law exists to stop. Skips stay fully
+visible — counted in totals, statused on the case line, named by reason — so nothing is lost
+by the run refusing to claim clean. The exit code follows `ok`. The first case to use it is
+`memd/a_refused_rewrite_leaves_the_queue_whole_on_both_sides`, which skips under uid 0, where
+the chmod-0500 force cannot bind (CAP_DAC_OVERRIDE); pass and fail lines of every other case
+keep their byte shape. Census at this tree, by this file's standing method: 1084 line-start
+`FLEET_CASE(` definitions (`git grep -c -E '^FLEET_CASE\(' -- src/tests/` summed) minus the 7
+`probe, win_*` cases behind `#ifdef _WIN32` at `src/tests/test_probe.cpp:496` = **1077
+executing on Linux** — the count unchanged from the fdca0f7 baseline, measured 1077/1077/0 at
+that tree (lanes/QUEUE.md, dev-x1-gateuid-1 entry). Expected as the build user at landing:
+1077 cases, 1077 pass, 0 fail, 0 skip, `"ok": true`; under root the same run reports 1076
+pass, 0 fail, 1 skip, `"ok": false`. The measured NUC runs of this unit are quoted verbatim
+in the dev-x1-skip-1 lane entry, which lands with this unit's report.
+
 Newest measured full-suite run, and the first green this tree has had: **builder Tier 2 on the gate
 box at `8ad2f7b`, 2026-12-11 22:41:23Z → 22:41:43Z — `git pull --ff-only` rc 0 with porcelain empty,
 `make -j8 gate FILTER=citelint` rc 0 reporting 2 cases, 2 pass, 0 fail and no `cite-lint:` line,

@@ -421,16 +421,14 @@ FLEET_CASE(memd, a_refused_rewrite_leaves_the_queue_whole_on_both_sides) {
   // and every refusal the force exists to produce is waved through. Measured 2026-12-12:
   // a root gate-full answered depth_after 0 where the law says 2 — a false red for a
   // defect that did not exist. Under uid 0 the premise cannot be bound, so the case
-  // SKIPS, loudly, on stderr (stdout is the suite's JSON and must stay parseable). A
-  // skip is NOT a pass, and the harness has no skip state — the JSON records this case
-  // either way — so the reason is named here, on stderr, and in the lane report, and
-  // the case is never softened into a weaker assertion to keep a green count.
-  if (geteuid() == 0) {
-    std::fprintf(stderr, "SKIP memd.a_refused_rewrite_leaves_the_queue_whole_on_both_sides: "
-                         "uid 0 carries CAP_DAC_OVERRIDE - the chmod-0500 force cannot bind "
-                         "root, the refusal premise is unbindable here; a skip is not a pass\n");
-    return;
-  }
+  // signals the skip with its named reason: the runner records "status": "skip" on the
+  // case line, counts it apart from pass and fail, and the run carrying it is not ok.
+  // A skip is NOT a pass in either direction — the case is never softened into a weaker
+  // assertion to keep a green count, and the JSON no longer has to stay quiet about a
+  // case it did not run.
+  if (geteuid() == 0)
+    throw fleet::CaseSkip("uid 0 carries CAP_DAC_OVERRIDE - the chmod-0500 force cannot bind "
+                          "root, the refusal premise is unbindable here; a skip is not a pass");
 #endif
   // The defect: drain_and_rewrite (memoryd_svc.cpp, the erase above the temp+rename)
   // mutated entries_ BEFORE the rewrite, so a refused rename answered "the original
