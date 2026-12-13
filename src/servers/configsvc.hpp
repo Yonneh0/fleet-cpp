@@ -33,8 +33,10 @@ struct Store {
 
   // The whole document GET answers and POST returns: kept values over the
   // boot's own facts. Every row carries name/value/live; a row changed here
-  // rewrites the record — never the running server.
-  Json config_doc();
+  // rewrites the record — never the running server. An env file over the read
+  // cap is refused in words (`out` stays untouched), never answered as a
+  // document.
+  fleet::Result config_doc(Json& out);
   // Apply the body's rows to the env file; the document after the write is
   // what GET (and the POST answer) carry.
   fleet::Result config_set(const Json& body);

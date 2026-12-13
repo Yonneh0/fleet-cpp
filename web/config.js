@@ -28,10 +28,10 @@
 
   let options = [];
   // What the machine does about starting this server by itself: read from the
-  // machine's own manager, changed by the hands under the rows below, and never
-  // guessed at from what a .env line happens to say.
+  // machine's own manager, never guessed at from what a .env line happens to
+  // say. This build installs nothing into any manager and the door refuses
+  // every POST, so the section states the truth and offers no hands.
   let service = null;
-  let serviceBusy = false;
 
   let noteText = "";
   // When the last reading was taken, so a panel that has been open for a while
@@ -140,58 +140,12 @@
     );
   }
 
-  function askService(action) {
-    if (serviceBusy) return;
-    serviceBusy = true;
-    say("asking the machine: " + action + "…");
-    void (async function () {
-      const answer = await window.ols.api("/api/service", "POST", {
-        action: action,
-      });
-      serviceBusy = false;
-      if (!answer) {
-        say(
-          "The machine refused: " +
-            (window.ols.apiError || "it gave no reason"),
-        );
-      } else {
-        if (answer.service) service = answer.service;
-        if (action === "shutdown") {
-          say(
-            "This server is stopping now" +
-              (answer.words ? " — " + answer.words : "") +
-              ". This page will stop answering; open it again once the machine has started it.",
-          );
-        } else {
-          say(
-            (answer.did ? "Done: " : "Not done: ") +
-              (answer.words || "the machine said nothing") +
-              (answer.env_words ? " · " + answer.env_words : ""),
-          );
-        }
-      }
-      freshService();
-    })();
-  }
-
   function freshService() {
     void (async function () {
       const state = await window.ols.api("/api/service");
       if (state && state.startup) service = state;
       if (isOpen()) drawRows();
     })();
-  }
-
-  function serviceHand(acts, label, title, action) {
-    const hand = document.createElement("button");
-    hand.className = "config-btn";
-    hand.textContent = label;
-    hand.disabled = serviceBusy;
-    hand.setAttribute("title", title);
-    window.ols.onPress(hand, function () {
-      askService(action);
-    });
-    acts.appendChild(hand);
   }
 
   function drawService() {
@@ -215,44 +169,6 @@
           : ""),
     );
     panel.appendChild(line);
-
-    const acts = document.createElement("div");
-    acts.className = "config-row";
-    const atBoot = !!service && service.startup === "automatic";
-    serviceHand(
-      acts,
-      atBoot ? "do not start at boot" : "set up to start at boot",
-      atBoot
-        ? "This machine is told to leave this server alone when it starts. A server already running is" +
-            " left running: nothing here stops a working server."
-        : "This server, out of this folder, is set to start when the machine starts, and is started now" +
-            " if nothing is running. The folder it was set up in is the folder it starts from.",
-      atBoot ? "startup_off" : "startup_on",
-    );
-    if (service && service.installed) {
-      serviceHand(
-        acts,
-        "remove service",
-        "Take " +
-          service.name +
-          " off this machine's list of things to start" +
-          (service.platform === "windows"
-            ? " (sc delete, or the task scheduler task deleted)"
-            : " (systemctl disable, and its unit file taken away where this server wrote it)") +
-          ". A server already running is left running.",
-        "remove",
-      );
-    }
-    if (service && service.running) {
-      serviceHand(
-        acts,
-        "shutdown service",
-        "Stop this server: the machine's manager is asked to stop it and this process lets go of its" +
-          " listening port. This page stops answering the moment it is pressed.",
-        "shutdown",
-      );
-    }
-    panel.appendChild(acts);
   }
 
   function say(text) {

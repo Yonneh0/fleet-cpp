@@ -175,7 +175,9 @@ FLEET_CASE(configsvc, an_unterminated_last_line_survives_a_later_set) {
   FLEET_CHECK(text.find("FLEET_BIND=127.0.0.1") != std::string::npos);
 
   bool kept = false;
-  for (const Json& row : store.config_doc().find("options")->as_array()) {
+  Json doc;
+  FLEET_CHECK(store.config_doc(doc).ok());
+  for (const Json& row : doc.find("options")->as_array()) {
     const Json* name = row.find("name");
     const Json* value = row.find("value");
     if (name && value && name->as_string() == "FLEET_PORT" && value->as_string() == "9200")
@@ -276,13 +278,46 @@ FLEET_CASE(configsvc, a_value_over_the_row_cap_is_refused_and_the_cap_stands) {
   d.token_file = "/home/you/.config/fleet/control.token";
   fleet::configsvc::Store store(std::move(d));
 
+  // The cap is 16 KiB: the panel's 4096 characters at the widest UTF-8
+  // character, so no value the panel can carry is ever refused by the door.
   const fleet::Result over = store.config_set(
-      Json::make_object({{"FLEET_PORT", Json::make_string(std::string(4097, 'x'))}}));
+      Json::make_object({{"FLEET_PORT", Json::make_string(std::string(16385, 'x'))}}));
   FLEET_CHECK(!over.ok());
-  FLEET_CHECK(over.message.find("longer than 4096") != std::string::npos);
+  FLEET_CHECK(over.message.find("longer than 16384") != std::string::npos);
   const fleet::Result at = store.config_set(
-      Json::make_object({{"FLEET_PORT", Json::make_string(std::string(4096, 'x'))}}));
+      Json::make_object({{"FLEET_PORT", Json::make_string(std::string(16384, 'x'))}}));
   FLEET_CHECK(at.ok());
+}
+
+// The env file cap: a file over 64 KiB is not this server's shape, and both
+// doors refuse it in words — the read never slurps whole, and a set never
+// truncates a tail it did not read.
+FLEET_CASE(configsvc, an_env_file_over_the_cap_is_refused_and_left_alone) {
+  Scratch s;
+  {
+    std::ofstream o(s.env, std::ios::binary);
+    o << std::string(70 * 1024, 'x');
+  }
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "80";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+
+  Json doc;
+  const fleet::Result r = store.config_doc(doc);
+  FLEET_CHECK(!r.ok());
+  FLEET_CHECK(r.message.find("65536") != std::string::npos);
+
+  const fleet::Result w =
+      store.config_set(Json::make_object({{"FLEET_PORT", Json::make_string("9")}}));
+  FLEET_CHECK(!w.ok());
+
+  std::ifstream in(s.env, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  FLEET_CHECK_EQ(text.size(), size_t{70 * 1024});
 }
 
 // Two more pins from the 2026-12-13 re-audit: a repeated key answers once, with
@@ -306,7 +341,9 @@ FLEET_CASE(configsvc, a_repeated_key_answers_once_with_the_last_value) {
   fleet::configsvc::Store store(std::move(d));
 
   bool seen = false;
-  for (const Json& row : store.config_doc().find("options")->as_array()) {
+  Json doc;
+  FLEET_CHECK(store.config_doc(doc).ok());
+  for (const Json& row : doc.find("options")->as_array()) {
     const Json* name = row.find("name");
     const Json* value = row.find("value");
     if (name && value && name->as_string() == "FLEET_PORT") {
@@ -360,5 +397,43 @@ FLEET_CASE(configsvc, a_utf8_bom_prefixed_body_is_accepted) {
     }
   }
   FLEET_CHECK(kept);
+  srv.stop();
+}
+
+// The door-table pin: every (path, method) the table names is a door the server
+// actually answers — never a 404 from the static fallback (an unrouted path) and
+// never the "unwired door" 500 (a routed path whose handler disagrees with the
+// table). A row added to doors() without a matching handler fails here by name,
+// which is exactly the drift test_control_routes' census and test_webhygiene's
+// literals cannot see on their own.
+FLEET_CASE(configsvc, every_door_in_the_table_is_answered_not_fallen_through) {
+  Scratch s;
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "9120";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+  fleet::httpsrv::Server srv;
+  fleet::configsvc::register_doors(srv, store);
+  FLEET_CHECK(srv.start(0).ok());
+  const int port = srv.chosen_port();
+
+  const std::vector<fleet::configsvc::DoorSpec>& table = fleet::configsvc::doors();
+  FLEET_CHECK(!table.empty());
+  for (const fleet::configsvc::DoorSpec& door : table) {
+    fleet::httpclient::ClientResponse resp;
+    const fleet::Result r =
+        std::string(door.method) == "GET"
+            ? fleet::httpclient::get("127.0.0.1", port, door.path, resp, 3000)
+            : fleet::httpclient::post("127.0.0.1", port, door.path, resp, 3000, "{}",
+                                      "application/json");
+    FLEET_CHECK(r.ok());
+    FLEET_CHECK(resp.status != 404); // the static fallback never ate a registered door
+    FLEET_CHECK(resp.status != 500); // never the "unwired door" refusal
+    if (std::string(door.method) == "GET")
+      FLEET_CHECK_EQ(resp.status, 200); // a read door answers its document
+  }
   srv.stop();
 }
