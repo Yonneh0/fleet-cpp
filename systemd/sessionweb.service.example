@@ -1,0 +1,60 @@
+# sessionweb.service.example — systemd SYSTEM unit for fleet-cpp sessionweb, the
+# session-forensics page host (127.0.0.1:9333) that serves `web/sessions.html`.
+#
+#   sudo install -d /usr/local/share/fleet
+#   sudo sed -e 's#/srv/fleet-cpp#'"$HOME"'/fleet-cpp#g' -e 's#/srv/fleet#/usr/local/share/fleet#g' \
+#            -e 's#^User=fleet#User='"$(id -un)"'#' -e 's#^Group=fleet#Group='"$(id -gn)"'#' \
+#       systemd/sessionweb.service.example | sudo tee /etc/systemd/system/sessionweb.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now sessionweb
+#
+# Paths below are placeholders on purpose (/srv/fleet-cpp, /srv/fleet) and the account is
+# `fleet`. The unit actually running on a machine is that machine's state and is not tracked
+# here — see .gitignore, which names the installed units and the install report for exactly
+# this reason. Unlike the two sibling `.example` files, this one is a SYSTEM unit
+# (`WantedBy=multi-user.target`, no `--user` on any command): fleet-cpp runs as system
+# services installed under /usr/local, not as userspace apps started from the build tree.
+# `User=` and `Group=` inside the unit are what drop privilege; placing and enabling it are
+# root steps.
+#
+# sessionweb's only inputs are argv — a getenv/environ/setenv scan of
+# src/tools/sessionweb.cpp returns zero — so there is deliberately no EnvironmentFile and no
+# Environment= line, and the tool holds no token: its door class is loopback-local. argv is
+#   <corpus-root> [port] [quarantine-dir]     (usage src/tools/sessionweb.cpp:24-27, read :561-580)
+# Both writing doors (/api/sessions/extract, /api/sessions/stitch) write only into the
+# quarantine dir, and extract refuses a quarantine dir nested inside the indexed corpus
+# (src/tools/sessionweb.cpp:427-434) — so the corpus root may be a read-only mount.
+# Bind to 127.0.0.1 is passed by code, not config (src/tools/sessionweb.cpp:601); widening it
+# is an operator decision, not a unit edit.
+#
+# WorkingDirectory is load-bearing: the tool names its static root cwd-relative as "web"
+# (src/tools/sessionweb.cpp:600), so without that line the unit starts and serves no page.
+#
+# Restart=on-failure: the tool blocks in a sleep loop until interrupted
+# (src/tools/sessionweb.cpp:611-612) and exits non-zero only when the corpus root is not a
+# directory (refused :582-585) or the port cannot be bound (refused :601-606). Any death is
+# therefore a crash or a refused start, and a refused start must not spin — hence the
+# StartLimit pair. It installs no signal handler, so a stop is immediate and the grace is
+# headroom only.
+
+[Unit]
+Description=fleet-cpp sessionweb: session-forensics page host (127.0.0.1:9333)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=fleet
+Group=fleet
+ExecStart=/srv/fleet-cpp/build/sessionweb /srv/fleet-cpp/corpus 9333 /srv/fleet/sessionweb-quarantine
+WorkingDirectory=/srv/fleet
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+# Quarantine payloads and anything else the tool creates stay user-only.
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

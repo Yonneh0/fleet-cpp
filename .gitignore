@@ -1,0 +1,77 @@
+# build outputs
+build/
+build-x1/
+*.o
+
+# Deployment state: real addresses, real usernames, and the path to the bearer token.
+# The .example files next to them are tracked; the live files are not.
+config/board.toml
+config/memoryd.toml
+
+# Vendored upstream trees that are reproduced by recipe — see third_party/VENDORED.md for the
+# exact revisions, fetch commands and licences. `third_party/zstd/` stays TRACKED on purpose:
+# the Makefile compiles it straight into fleet-test, so a clean clone must be able to build
+# without fetching anything.
+third_party/llama.cpp/
+third_party/libssh2/
+third_party/*.tar.gz
+# The two engine vendors named by the operator on 2026-12-09 join the recipe list the same
+# way: source on disk at the pins recorded in their .pin files and in third_party/VENDORED.md,
+# never tracked. A clean clone reproduces them with the fetch commands VENDORED.md carries.
+# Until the recipe has run, the Makefile's engine targets fail raw and loud,
+# naming the missing vendor path or header (measured 2026-12-12: no engine
+# target carries a guard — the designed refusal, modeled on the $(error)
+# pattern at Makefile:520, is named-not-owed: pinning it would mean shelling
+# out to make from the suite, a harness this tree does not have, for a
+# benefit the raw failure already gives). The law is unchanged: absence
+# stays loud, never silent.
+third_party/stable-diffusion.cpp/
+third_party/qwen3-tts.cpp/
+
+# The working ledger. Authoritative, and it lives in this folder — but it quotes operator
+# rulings verbatim and names live machines, so it is not published.
+PLAN.md
+
+# fleet-test fixtures are created in the CWD (the repo root) by design; they are scratch,
+# and a fixture store that was git-init'ed makes a blind `git add -A` fatal. Ignored,
+# never committed. (Added after a fixture file slipped into a commit.)
+t_*/
+
+# probe and suite debris from live runs in this directory
+cs.txt
+cserr.txt
+suite-x1*.json
+suite-x1*.err
+ph.txt
+phe.txt
+s.log
+
+# Machine-specific ops records, not documentation: the units actually installed on the fleet's
+# boxes and the install report written against one of them (real addresses, real ssh identities,
+# the token file path, and commit pointers that do not resolve in this repository). The
+# publishable shape of a unit is systemd/*.service.example.
+systemd/memoryd.service
+systemd/control-server.service
+systemd/sessionweb.service
+systemd/install.md
+
+# Run-log evidence from test lanes is NOT a deliverable (operator order 2026-12-04).
+evidence/
+*_evidence*/
+
+# Private recovered-ledger copies (the rev-5 memory plan verbatim and kin): quote operator
+# rulings and name live machines — preserved beside PLAN.md, never published.
+plan-history/
+
+
+# Pipeline lane mailbox (live hand-offs, not deliverables).
+/lanes/
+
+# Continuous-app-builder live files (orchestrator.md): LEAD's grounding, RECEIVING's
+# blocker ledger, and the per-lane streams are working state, not deliverables.
+# PROGRESS.md stays tracked: it is the published status surface.
+STATE.md
+BLOCKED.md
+.secrets
+.env
+handoff/

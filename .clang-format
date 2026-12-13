@@ -1,0 +1,10 @@
+# fleet-cpp formatting law (operator ruling 2026-12-05: LLVM base, 100 cols;
+# PointerAlignment Left matches the tree's `type* name` shape; applied per-unit
+# as files are touched, whole-tree convergence follows session by session).
+# LLVM-20 surprises measured in D5 (operator-accepted): include reorder, one-line-if
+# expansion, comment reflow, namespace-close comments normalized to "// namespace X",
+# long string literals split into adjacent ones. Habit: --dry-run --Werror per touched file.
+BasedOnStyle: LLVM
+ColumnLimit: 100
+PointerAlignment: Left
+DerivePointerAlignment: false

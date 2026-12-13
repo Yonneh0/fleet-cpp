@@ -1,0 +1,105 @@
+# board.example.toml — copy to config/board.toml and edit.
+#
+#   cp config/board.example.toml config/board.toml
+#
+# config/board.toml is the table fleet-control (`build/fleet-control`) loads with `--config`,
+# and the file that names the bearer token. It is deployment state — real addresses, real
+# usernames, the path to a secret — so it is NOT tracked by git in this repo. The example
+# in front of you is.
+#
+# THREE SYNTAX FACTS THAT ARE MEASURED AGAINST THIS REPO'S OWN PARSER (src/core/toml.cpp),
+# not general TOML advice. Getting these wrong stops the server at boot, on purpose:
+#
+#   1. INLINE TABLES ARE A HARD ERROR — "inline tables are not supported" — text-search that exact fail string in src/core/toml.cpp.
+#      `serve = { port = 8080 }` will not load. Use the dotted form below.
+#   2. `[hosts.serve]` AS A SECTION HEADER FAILS once `[[hosts]]` exists — the header walk
+#      descends into "hosts", finds an ARRAY and dies with "cannot extend non-table key"
+#      descend() in the same file raises it. Some loader hint once suggested that form; the hint was wrong.
+#      Dotted keys inside a `[[hosts]]` element DO work (parse_statement handles them).
+#   3. KEYS THE LOADER DOES NOT KNOW ARE REFUSALS, never ignored (config.cpp:49-59).
+#      One typo stops boot. That is the design: a config that silently half-loads produces a
+#      board that lies about what it is watching.
+#
+# FIELD RULES (config.cpp:130-162): `id` required and unique; `os` defaults to "linux" and
+# must be "linux" or "windows"; `transport` defaults to "ssh" and must be "ssh" or "none";
+# `host`, `user`, `key` are required and non-empty UNLESS transport = "none". An empty
+# `serve.url` stays empty — the loader never synthesises one, so spell every serve out.
+#
+# EXEC POLICY IS NOT IN THIS FILE. The walled-garden rule, the os=windows rule and the
+# transport="none" rule are hardcoded in collector::exec_forbidden
+# (text-search that function name in src/servers/collector.cpp) so no edit here can remove them. This table says where
+# the machines are, not what may be run on them.
+
+# ─── a Linux box the collector reaches over ssh, running an inference serve ───
+[[hosts]]
+id = "box1"                      # unique — the loader enforces uniqueness; [a-z0-9_-] is convention, not a parse rule
+name = "Box One"                 # what the card prints
+role = "inference"               # free-form label: inference | workstation | dev | test …
+os = "linux"
+host = "192.0.2.10"              # address or DNS name
+user = "youruser"
+key = "/home/youruser/.ssh/id_ed25519"
+transport = "ssh"
+gpu = true
+serve.port = 8080
+serve.url = "http://192.0.2.10:8080"   # llama.cpp-style /metrics scrape
+
+# ─── a box with no sshd: state comes ONLY from the serve scrape ───
+# transport = "none" is what makes host/user/key optional and what makes the collector
+# refuse to exec there. Its gpu[] row is synthesised from the same scrape
+# (collector::synthesize_serve_gpu), never from a probe it does not run.
+[[hosts]]
+id = "box2"
+name = "Box Two"
+role = "workstation"
+os = "windows"
+host = "192.0.2.11"
+transport = "none"
+gpu = true
+serve.port = 8080
+serve.url = "http://192.0.2.11:8080"
+
+# ─── a box that is watched but never touched ───
+[[hosts]]
+id = "box3"
+name = "Box Three"
+role = "experiment"
+os = "linux"
+host = "192.0.2.12"
+user = "youruser"
+key = "/home/youruser/.ssh/id_ed25519"
+transport = "ssh"
+gpu = false
+
+# (N3 2026-12-11: the [[ops]] section is gone — host control belongs to control-mcp
+# and this board stays a viewer. A config that still declares [[ops]] is refused at
+# boot by the loader's unknown-key law.)
+
+[meta]
+# The bearer token that gates every /api/ path (the /git/ and /voice/ doors ride the same
+# gate; fleet-control registers no /mcp — memoryd owns the fleet's MCP door, under its own
+# token in memoryd.toml). MUST be mode 0600 — auth refuses startup on any group or world bit
+# (src/core/auth.cpp). One line, no trailing whitespace:
+#   printf '%s' "$(openssl rand -hex 32)" > /srv/fleet/.secrets/control.token && chmod 600 …
+token_file = "/srv/fleet/.secrets/control.token"
+interval_s = 2                   # collector poll period
+
+[memory]
+# Where the collector forwards board-side memory asks (memoryd). Same 0600 rule for its
+# token file. If memoryd is not running these are inert — the board answers with the
+# degraded memoryd card, not a missing host.
+host = "127.0.0.1"
+port = 9121
+token_file = "/srv/fleet/.secrets/memoryd.token"
+
+[studio]
+# The mount pack (the mount ruling; phase C): both studios' doors register on
+# THIS daemon — one origin, one token, one gate with the board. data_root is the one knob
+# (Option A): every studio path derives from it (<root>/projects/registry.json,
+# <root>/images/{weights,outputs,refs}, <root>/images/prefs.json). engine_lib is optional:
+# empty or absent means no engine library stands beside this server — a REPORTED state
+# (the image doors answer with the reason), never an error. The loader does no I/O; the
+# daemon only dlopens whatever path is named here. Remove the whole section and the boot
+# line says STUDIO DOORS NOT REGISTERED — absence is announced, never assumed.
+data_root = "/srv/fleet/studio"
+engine_lib = ""

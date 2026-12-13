@@ -1,0 +1,41 @@
+# memoryd.service.example — systemd USER unit for fleet-cpp memoryd.
+#
+#   mkdir -p ~/.config/systemd/user ~/.fleet/logs
+#   sed -e 's#/srv/fleet-cpp#'"$HOME"'/fleet-cpp#g' -e 's#/srv/fleet/.fleet#'"$HOME"'/.fleet#g' \
+#       systemd/memoryd.service.example > ~/.config/systemd/user/memoryd.service
+#   systemctl --user daemon-reload && systemctl --user enable --now memoryd
+#
+# Paths below are placeholders on purpose (/srv/fleet-cpp, /srv/fleet). The unit that is
+# actually running on a given machine is that machine's state and is not tracked here.
+#
+# memoryd's only inputs are argv and the TOML at --config. No EnvironmentFile, no
+# Environment= lines: the binary reads no environment at all (zero-getenv law), so adding
+# one would be a lie about how the server is configured.
+
+[Unit]
+Description=fleet-cpp memoryd (memory server, default 127.0.0.1:9121)
+# Cap restart bursts so a config that refuses startup cannot spin: memoryd exits 1 on bad
+# argv, unreadable/invalid config (strict loader, any unknown key), a token file that is
+# missing/unreadable/not 0600, a store root that does not exist, or a listen failure.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Loopback by default. Widening --bind prints a banner at startup and every guarded path
+# keeps its token law; do not widen it just because the board is on another box.
+ExecStart=/srv/fleet-cpp/build/memoryd --config /srv/fleet-cpp/config/memoryd.toml --bind 127.0.0.1
+WorkingDirectory=/srv/fleet-cpp
+Restart=on-failure
+RestartSec=5
+# SIGTERM is blocked at startup and awaited via sigwait, then stop() is called — idempotent,
+# worst case about 5 s, exit 0. 30 s is headroom.
+TimeoutStopSec=30
+NoNewPrivileges=true
+# Everything this service writes (queue entries, temp renames) is user-only.
+UMask=0077
+StandardOutput=append:/srv/fleet/.fleet/logs/memoryd.log
+StandardError=append:/srv/fleet/.fleet/logs/memoryd.log
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,37 @@
+# control-server.service.example — systemd USER unit for fleet-control (the board).
+#
+#   mkdir -p ~/.config/systemd/user ~/.fleet/logs
+#   sed -e 's#/srv/fleet-cpp#'"$HOME"'/fleet-cpp#g' -e 's#/srv/fleet/.fleet#'"$HOME"'/.fleet#g' \
+#       systemd/control-server.service.example > ~/.config/systemd/user/control-server.service
+#   systemctl --user daemon-reload && systemctl --user enable --now control-server
+#
+# Start memoryd first: the board answers without it, with a degraded memoryd card, but
+# /api/memory/* needs it.
+
+[Unit]
+Description=fleet-cpp control-server (fleet-control, default 127.0.0.1:9120)
+# Same reasoning as memoryd.service: bad argv, unreadable/invalid config, token_file refusal
+# (missing or any group/world bit), collector start failure, listen failure — all exit 1.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# --port 9120 and --bind 127.0.0.1 are the compiled-in defaults; the loopback bind is the
+# header's law, so pass --bind only when you have decided to expose the board.
+ExecStart=/srv/fleet-cpp/build/fleet-control --config /srv/fleet-cpp/config/board.toml --bind 127.0.0.1
+# LOAD-BEARING. The board's static page is served from the CWD-relative directory "web"
+# (srv.set_static_dir("web")); there is no chdir in the binary. Without WorkingDirectory the
+# process starts fine and GET / answers 404, which looks like a broken board.
+WorkingDirectory=/srv/fleet-cpp
+Restart=on-failure
+RestartSec=5
+# SIGTERM blocked at startup, awaited via sigwait, then srv.stop() + coll.stop() and exit 0.
+TimeoutStopSec=30
+NoNewPrivileges=true
+UMask=0077
+StandardOutput=append:/srv/fleet/.fleet/logs/control-server.log
+StandardError=append:/srv/fleet/.fleet/logs/control-server.log
+
+[Install]
+WantedBy=default.target

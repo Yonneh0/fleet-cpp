@@ -1,0 +1,24 @@
+# Fleet memory MCP — fleet-cpp memoryd, one dsh-mcp-client entry over streamable-http.
+# serverName "memory" gives the tools their names: mcp__memory__memory_write, etc.
+# expandTemplates + ${credential:FLEET_MEMORY_TOKEN}: the token is resolved at runtime
+# by the local credentials provider (which also reads the Host's inherited environment)
+# and the resolved value is redacted from diagnostics, so no secret lands in raw config.
+# failOnStartupError stays false: memoryd may be restarting; the client reconnects.
+# NO FALLBACK TOKEN (2026-12-03): this line used to default to a hard-coded scratch token
+# literal. A default shaped like a credential gets copied into other machines, and it makes an
+# unset environment variable look configured. Unset now means the header is `Bearer ` and
+# memoryd answers 401 — the same visible outcome as sending no header at all.
+# Set FLEET_MEMORY_TOKEN before starting DSH; see README ("Tokens").
+- insert:
+    - id: memory-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: memory
+        transport: streamable-http
+        url: 'http://127.0.0.1:9121/mcp'
+        headers:
+          Authorization: !!js '`Bearer ${process.env.FLEET_MEMORY_TOKEN || ""}`'
+        startupTimeoutMs: 20000
+        reconnect:
+          enabled: true
+        failOnStartupError: false

@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Session Forensics — Browse · Extract · Stitch</title>
+    <!--
+  SF-3 session-forensics page (SPEC.md#sessions). Styled by the shared
+  fleet stylesheet — the end-of-era sheet every fleet page carries, linked
+  below — on the baseline page vocabulary, and talks to the sessionweb doors
+  (/api/sessions*). Doors: GET /api/sessions (the FULL list, cached server-side),
+  GET /api/sessions/detail?file=… (one session's parsed conversation surface),
+  GET /api/sessions/inventory (payload metadata), POST /api/sessions/extract
+  (ARM→CONFIRM into the quarantine dir), POST /api/sessions/stitch.
+
+  The page's job (operator order 2026-12-05): go back through previous sessions
+  and recover the instructions. So the detail view renders what the operator
+  said (user messages), what the agent said (chat), what it did (tool calls)
+  and what it touched (files + file tree). Server-side caps are real and the
+  page renders them: when totals exceed returned rows, the note says so.
+
+  Forensic law: inventory rows carry tag/len/sha256 only — payload bytes leave
+  the server only through the ARM→CONFIRM extract into the quarantine dir. A
+  stitch that reports gaps or conflicts is REFUSED, never patched. The detail
+  door serves conversation text on 127.0.0.1 only; it is not a quarantine road.
+-->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23151a22'/%3E%3Ctext x='50' y='74' font-size='68' text-anchor='middle'%3E%F0%9F%94%8D%3C/text%3E%3C/svg%3E"
+    />
+<link rel="stylesheet" href="style.css" />
+  </head>
+
+  <body>
+    <main class="monitor">
+      <section class="panel">
+        <div class="panel-title">this page</div>
+        <div class="meta">
+          session forensics · browse · recover instructions · extract · stitch · SF-3
+        </div>
+        <div
+          class="meta"
+          title="This page belongs to the session forensics tool, not to the board host: the board and the studio live on a different host, reachable from that host, not from here."
+        >
+          board · studio
+        </div>
+      </section>
+
+      <section class="panel" id="sec-sessions">
+        <div class="panel-title">sessions</div>
+        <div class="meta"><span id="sessions-count"></span></div>
+        <div class="pill-row">
+          <button id="reload-sessions">Reload</button>
+          <input
+            id="sessions-search"
+            type="text"
+            placeholder="filter: id, project, preview…"
+          />
+          <span id="sessions-status" class="meta"></span>
+        </div>
+        <table id="sessions-table">
+          <thead>
+            <tr>
+              <th>project</th>
+              <th>session</th>
+              <th>created</th>
+              <th>size</th>
+              <th>events</th>
+              <th>user msgs</th>
+              <th>tool calls</th>
+              <th>preview</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="panel-foot">
+          Every session in the corpus, newest first. Click a row to open its
+          detail: chat, user messages, tool calls, files, file tree. The first
+          load decodes the whole corpus once (server cache); later loads answer
+          from memory.
+        </div>
+      </section>
+
+      <section class="panel" id="sec-detail" hidden>
+        <div class="panel-title">session detail</div>
+        <div id="detail-head"></div>
+        <div id="detail-trunc" class="meta"></div>
+
+        <div class="panel-title">chat</div>
+        <div id="chat">
+          <div>no conversation</div>
+        </div>
+
+        <div class="panel-title">user messages <span id="um-count"></span></div>
+        <table id="um-table">
+          <thead>
+            <tr>
+              <th>time</th>
+              <th>line</th>
+              <th>message</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+
+        <div class="panel-title">tool calls <span id="tc-count"></span></div>
+        <table id="tc-table">
+          <thead>
+            <tr>
+              <th>time</th>
+              <th>tool</th>
+              <th>file</th>
+              <th>arguments</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+
+        <div class="panel-title">files</div>
+        <table id="files-table">
+          <thead>
+            <tr>
+              <th>path</th>
+              <th>tool calls</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div id="file-tree"></div>
+      </section>
+
+      <section class="panel" id="sec-payloads">
+        <div class="panel-title">payloads</div>
+        <div class="pill-row">
+          <select id="session-filter">
+            <option value="">all sessions</option>
+          </select>
+          <select id="tag-filter">
+            <option value="">all tags</option>
+            <option value="read-result">read-result</option>
+            <option value="write-payload">write-payload</option>
+            <option value="numbered-block">numbered-block</option>
+            <option value="image-b64">image-b64</option>
+          </select>
+          <label
+            >floor <input id="floor" type="number" value="64" min="0"
+          /></label>
+          <button id="load-inventory">Load inventory</button>
+        </div>
+        <div id="inv-stats" class="meta"></div>
+        <table id="inv-table">
+          <thead>
+            <tr>
+              <th>tag</th>
+              <th>len</th>
+              <th>sha256</th>
+              <th>line</th>
+              <th>session</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="panel-foot">
+          Export is ARM → CONFIRM. The payload is written verbatim to the
+          server's quarantine dir with a provenance sidecar — never into the
+          indexed tree.
+        </div>
+      </section>
+
+      <section class="panel" id="sec-stitch">
+        <div class="panel-title">stitch a file</div>
+        <div class="pill-row">
+          <input
+            id="stitch-path"
+            type="text"
+            placeholder="path substring, e.g. fleet-cpp\src\gitcore\objects.h"
+          />
+          <button id="stitch-btn">Stitch</button>
+        </div>
+        <div id="stitch-report"></div>
+        <div class="panel-foot">
+          Rebuilds a file from the line-numbered read payloads whose path
+          carries the substring. Gaps or disagreeing duplicate reads are
+          reported and the write is refused — no winner is ever picked.
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">the log</div>
+        <div class="log-panel" id="log"></div>
+      </section>
+    </main>
+
+    <script>
+      // The page declares its probe before auth.js loads (auth.js:2-3). The
+      // probe answers one law — credential held and valid — and
+      // /api/sessions is the page's own first door: same /api/ token gate.
+      window.FLEET_AUTH_PROBE = "/api/sessions";
+    </script>
+    <script>
+      // This tool serves the forensics page only; the rest of the fleet's
+      // surfaces live on the control daemon, same host, :9120 (the measured
+      // convention). The header's nav rides that origin; without it the links
+      // would name paths this host refuses by policy.
+      window.OLS_FLEET_ORIGIN =
+        location.protocol + "//" + location.hostname + ":9120";
+    </script>
+    <script src="auth.js"></script>
+    <script src="common.js"></script>
+    <script>
+      "use strict";
+      const $ = (s) => document.querySelector(s);
+      const esc = (s) =>
+        String(s).replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      const fmtBytes = (n) =>
+        n < 1024
+          ? n + " B"
+          : n < 1048576
+            ? (n / 1024).toFixed(1) + " KB"
+            : (n / 1048576).toFixed(2) + " MB";
+      const fmtMs = (ms) => {
+        const n = Number(ms);
+        if (!ms || isNaN(n) || n <= 0) return "—";
+        return new Date(n).toLocaleString();
+      };
+
+      function log(msg, cls) {
+        const el = $("#log");
+        const line = document.createElement("div");
+        line.className = cls ? "log-line " + cls : "log-line";
+        line.textContent = msg;
+        el.appendChild(line);
+        while (el.childElementCount > 6) el.removeChild(el.firstChild);
+        el.scrollTop = el.scrollHeight;
+      }
+
+      async function api(path, opts) {
+        // The board's door wants the held credential on every ask; token() is
+        // the page's only read path (auth.js:8-10).
+        const held = window.fleetAuth ? fleetAuth.token() : null;
+        const headers = Object.assign({}, opts && opts.headers);
+        if (held) headers.Authorization = "Bearer " + held;
+        const res = await fetch(path, Object.assign({}, opts, { headers }));
+        const text = await res.text();
+        let body = null;
+        try {
+          body = JSON.parse(text);
+        } catch (e) {
+          /* non-JSON */
+        }
+        if (!res.ok) {
+          const msg = body && body.error ? body.error : "HTTP " + res.status;
+          throw new Error(msg);
+        }
+        return body;
+      }
+
+      // ---- sessions -------------------------------------------------------------
+      let sessions = [];
+      let selId = "";
+
+      function sessionRow(s) {
+        const tr = document.createElement("tr");
+        tr.dataset.id = s.id;
+        tr.dataset.file = s.file || "";
+        if (s.id === selId) tr.classList.add("sel");
+        const preview = s.preview
+          ? s.preview.replace(/\s+/g, " ").slice(0, 90)
+          : "";
+        tr.innerHTML =
+          '<td class="mono dim">' +
+          esc(s.project || "—") +
+          "</td>" +
+          '<td class="mono" title="' +
+          esc(s.id) +
+          '">' +
+          esc(s.id.slice(0, 13)) +
+          "…</td>" +
+          "<td>" +
+          esc(fmtMs(s.created)) +
+          "</td>" +
+          '<td class="num">' +
+          esc(fmtBytes(s.bytes)) +
+          "</td>" +
+          '<td class="num">' +
+          esc(s.events) +
+          "</td>" +
+          '<td class="num">' +
+          esc(s.user_messages) +
+          "</td>" +
+          '<td class="num">' +
+          esc(s.tool_calls) +
+          "</td>" +
+          '<td class="clip dim" title="' +
+          esc(s.preview || "") +
+          '">' +
+          esc(preview) +
+          "</td>";
+        tr.addEventListener("click", () => selectSession(s));
+        return tr;
+      }
+
+      function renderSessions() {
+        const q = $("#sessions-search").value.trim().toLowerCase();
+        const tb = $("#sessions-table tbody");
+        tb.innerHTML = "";
+        let shown = 0;
+        for (const s of sessions) {
+          if (q) {
+            const hay = (
+              s.id +
+              " " +
+              (s.project || "") +
+              " " +
+              (s.preview || "")
+            ).toLowerCase();
+            if (!hay.includes(q)) continue;
+          }
+          tb.appendChild(sessionRow(s));
+          shown++;
+        }
+        $("#sessions-count").textContent =
+          sessions.length + " session(s)" + (q ? " · " + shown + " match" : "");
+        const sel = $("#session-filter");
+        const prev = sel.value;
+        sel.innerHTML = '<option value="">all sessions</option>';
+        for (const s of sessions) {
+          const o = document.createElement("option");
+          o.value = s.id;
+          o.textContent =
+            (s.project ? s.project + " · " : "") + s.id.slice(0, 13) + "…";
+          sel.appendChild(o);
+        }
+        sel.value = prev;
+      }
+
+      async function loadSessions() {
+        const status = $("#sessions-status");
+        status.textContent =
+          "loading — the first call decodes the whole corpus once…";
+        $("#reload-sessions").disabled = true;
+        try {
+          const t0 = Date.now();
+          sessions = await api("/api/sessions");
+          sessions.sort(
+            (a, b) => Number(b.created || 0) - Number(a.created || 0),
+          );
+          renderSessions();
+          status.textContent =
+            "loaded in " + ((Date.now() - t0) / 1000).toFixed(1) + "s";
+          log("sessions: " + sessions.length + " loaded", "ok");
+        } catch (e) {
+          // The status row stands the host's own words: a host with no sessions
+          // door says so in its quartet, and the page must not fall silent over it.
+          status.textContent = String(e && e.message ? e.message : e);
+          log("sessions: " + e.message, "err");
+        } finally {
+          $("#reload-sessions").disabled = false;
+        }
+      }
+
+      // ---- session detail -------------------------------------------------------
+      async function selectSession(s) {
+        selId = s.id;
+        document
+          .querySelectorAll("#sessions-table tbody tr")
+          .forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === s.id));
+        $("#session-filter").value = s.id;
+        const sec = $("#sec-detail");
+        sec.hidden = false;
+        $("#detail-head").innerHTML =
+          '<div class="row"><span class="k">loading…</span><span></span></div>';
+        $("#detail-trunc").textContent = "";
+        try {
+          const d = await api(
+            "/api/sessions/detail?file=" + encodeURIComponent(s.file || ""),
+          );
+          renderDetail(d);
+          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (e) {
+          $("#detail-head").innerHTML =
+            '<div class="row"><span class="k">error</span><span class="mono">' +
+            esc(e.message) +
+            "</span></div>";
+          log("detail: " + e.message, "err");
+        }
+      }
+
+      function renderDetail(d) {
+        let head = "";
+        const row = (k, v, cls) =>
+          '<div class="row"><span class="k">' +
+          k +
+          "</span><span" +
+          (cls ? ' class="' + cls + '"' : "") +
+          ">" +
+          v +
+          "</span></div>";
+        head += row("session id", esc(d.session_id), "mono");
+        head += row("file", esc(d.file), "mono");
+        if (d.cwd) head += row("cwd", esc(d.cwd), "mono");
+        head += row("created", esc(fmtMs(d.created)));
+        head += row("events", esc(d.total_events), "mono");
+        $("#detail-head").innerHTML = head;
+
+        // honesty: server caps are real; totals say what the file holds
+        const t = d.totals || {};
+        const notes = [];
+        for (const [label, tot, got] of [
+          ["user messages", t.user_messages, d.user_messages.length],
+          [
+            "assistant messages",
+            t.assistant_messages,
+            d.assistant_messages.length,
+          ],
+          ["tool calls", t.tool_calls, d.tool_calls.length],
+          ["tool results", t.tool_results, d.tool_results.length],
+        ]) {
+          if (tot > got)
+            notes.push(
+              label + ": " + got + " of " + tot + " returned (row cap)",
+            );
+        }
+        const anyTextCut =
+          d.user_messages.some((m) => m.truncated) ||
+          d.assistant_messages.some((m) => m.truncated);
+        if (anyTextCut)
+          notes.push("some message texts hit the server's character cap");
+        $("#detail-trunc").textContent = notes.length
+          ? "capped: " + notes.join(" · ")
+          : "";
+
+        renderChat(d);
+        renderUserMessages(d);
+        renderToolCalls(d);
+        renderFiles(d);
+      }
+
+      // chat: user + assistant merged in time order; user first on ties
+      function renderChat(d) {
+        const merged = [];
+        for (const m of d.user_messages)
+          merged.push({
+            time: m.time,
+            role: "user",
+            text: m.text,
+            truncated: m.truncated,
+          });
+        for (const m of d.assistant_messages)
+          merged.push({
+            time: m.time,
+            role: "assistant",
+            text: m.text,
+            truncated: m.truncated,
+          });
+        merged.sort(
+          (a, b) =>
+            (a.time || 0) - (b.time || 0) || (a.role === "user" ? -1 : 1),
+        );
+        const chat = $("#chat");
+        chat.innerHTML = "";
+        if (!merged.length) {
+          chat.innerHTML = '<div class="empty-note">no conversation</div>';
+          return;
+        }
+        for (const m of merged) {
+          const div = document.createElement("div");
+          div.className = "msg " + m.role;
+          div.innerHTML =
+            '<div class="who">' +
+            (m.role === "user" ? "user" : "assistant") +
+            ' <span class="when">' +
+            esc(fmtMs(m.time)) +
+            "</span></div>" +
+            '<div class="body">' +
+            esc(m.text) +
+            "</div>" +
+            (m.truncated
+              ? '<div class="cut">text truncated by the server cap</div>'
+              : "");
+          chat.appendChild(div);
+        }
+      }
+
+      function renderUserMessages(d) {
+        const tb = $("#um-table tbody");
+        tb.innerHTML = "";
+        $("#um-count").textContent = "(" + d.user_messages.length + ")";
+        if (!d.user_messages.length) {
+          tb.innerHTML =
+            '<tr><td colspan="3" class="empty-note">no user messages</td></tr>';
+          return;
+        }
+        for (const m of d.user_messages) {
+          const tr = document.createElement("tr");
+          tr.style.cursor = "default";
+          tr.innerHTML =
+            "<td>" +
+            esc(fmtMs(m.time)) +
+            "</td>" +
+            '<td class="num">' +
+            esc(m.line) +
+            "</td>" +
+            '<td class="wrap">' +
+            esc(m.text) +
+            (m.truncated ? ' <span class="cut">(truncated)</span>' : "") +
+            "</td>";
+          tb.appendChild(tr);
+        }
+      }
+
+      function renderToolCalls(d) {
+        const tb = $("#tc-table tbody");
+        tb.innerHTML = "";
+        $("#tc-count").textContent = "(" + d.tool_calls.length + ")";
+        if (!d.tool_calls.length) {
+          tb.innerHTML =
+            '<tr><td colspan="4" class="empty-note">no tool calls</td></tr>';
+          return;
+        }
+        for (const c of d.tool_calls) {
+          const tr = document.createElement("tr");
+          tr.style.cursor = "default";
+          tr.innerHTML =
+            "<td>" +
+            esc(fmtMs(c.time)) +
+            "</td>" +
+            '<td class="mono">' +
+            esc(c.name) +
+            "</td>" +
+            '<td class="mono dim clip" title="' +
+            esc(c.file) +
+            '">' +
+            esc(c.file || "—") +
+            "</td>" +
+            '<td class="mono clip" title="' +
+            esc(c.args) +
+            '">' +
+            esc(c.args) +
+            (c.args_truncated ? "…" : "") +
+            "</td>";
+          tb.appendChild(tr);
+        }
+      }
+
+      // files: unique paths touched + per-path tool-call counts + the tree
+      function renderFiles(d) {
+        const counts = new Map();
+        for (const c of d.tool_calls)
+          if (c.file) counts.set(c.file, (counts.get(c.file) || 0) + 1);
+        const tb = $("#files-table tbody");
+        tb.innerHTML = "";
+        const tree = $("#file-tree");
+        tree.innerHTML = "";
+        if (!d.files.length) {
+          tb.innerHTML =
+            '<tr><td colspan="2" class="empty-note">no file references</td></tr>';
+          tree.innerHTML = '<div class="empty-note">no file references</div>';
+          return;
+        }
+        for (const p of d.files) {
+          const tr = document.createElement("tr");
+          tr.style.cursor = "default";
+          tr.innerHTML =
+            '<td class="mono">' +
+            esc(p) +
+            "</td>" +
+            '<td class="num">' +
+            (counts.get(p) || 0) +
+            "</td>";
+          tb.appendChild(tr);
+        }
+        // tree: split on both separators; directories collapse via <details>
+        const root = { dirs: new Map(), files: [] };
+        for (const p of d.files) {
+          const parts = p.split(/[\\/]+/).filter(Boolean);
+          let node = root;
+          for (let i = 0; i < parts.length - 1; i++) {
+            if (!node.dirs.has(parts[i]))
+              node.dirs.set(parts[i], { dirs: new Map(), files: [] });
+            node = node.dirs.get(parts[i]);
+          }
+          node.files.push(parts[parts.length - 1]);
+        }
+        function renderNode(node, depth) {
+          const frag = document.createDocumentFragment();
+          const names = [...node.dirs.keys()].sort();
+          for (const name of names) {
+            const det = document.createElement("details");
+            if (depth < 2) det.open = true;
+            const sum = document.createElement("summary");
+            sum.textContent = name + "\\";
+            det.appendChild(sum);
+            const kids = document.createElement("div");
+            kids.className = "dirkids";
+            kids.appendChild(renderNode(node.dirs.get(name), depth + 1));
+            det.appendChild(kids);
+            frag.appendChild(det);
+          }
+          for (const f of [...node.files].sort()) {
+            const div = document.createElement("div");
+            div.className = "leaf";
+            div.textContent = f;
+            frag.appendChild(div);
+          }
+          return frag;
+        }
+        tree.appendChild(renderNode(root, 0));
+      }
+
+      // ---- inventory ------------------------------------------------------------
+      async function loadInventory() {
+        const params = new URLSearchParams();
+        const sess = $("#session-filter").value;
+        const tag = $("#tag-filter").value;
+        const floor = $("#floor").value;
+        if (sess) params.set("session", sess);
+        if (tag) params.set("tag", tag);
+        if (floor !== "") params.set("floor", floor);
+        const qs = params.toString();
+        try {
+          const inv = await api(
+            "/api/sessions/inventory" + (qs ? "?" + qs : ""),
+          );
+          $("#inv-stats").textContent =
+            "files_scanned " +
+            inv.files_scanned +
+            " · floor " +
+            inv.floor +
+            " · lines " +
+            inv.stats.lines +
+            " · above_floor " +
+            inv.stats.above_floor +
+            " · tagged " +
+            inv.stats.tagged +
+            " · rows " +
+            inv.rows.length;
+          const tb = $("#inv-table tbody");
+          tb.innerHTML = "";
+          if (!inv.rows.length) {
+            tb.innerHTML =
+              '<tr><td colspan="6" class="empty-note">no payloads match</td></tr>';
+            return;
+          }
+          for (const r of inv.rows) {
+            const tr = document.createElement("tr");
+            tr.style.cursor = "default";
+            tr.innerHTML =
+              '<td><span class="tag ' +
+              esc(r.tag) +
+              '">' +
+              esc(r.tag) +
+              "</span></td>" +
+              '<td class="num">' +
+              esc(r.len) +
+              "</td>" +
+              '<td class="mono" title="' +
+              esc(r.sha256) +
+              '">' +
+              esc(r.sha256.slice(0, 16)) +
+              "…</td>" +
+              '<td class="num">' +
+              esc(r.line) +
+              "</td>" +
+              '<td class="mono dim">' +
+              esc(r.session.slice(0, 8)) +
+              "</td>" +
+              '<td><button class="export-btn" data-sha="' +
+              esc(r.sha256) +
+              '">Export</button></td>';
+            tb.appendChild(tr);
+          }
+        } catch (e) {
+          log("inventory: " + e.message, "err");
+        }
+      }
+
+      // ---- export (ARM → CONFIRM) ----------------------------------------------
+      let armedBtn = null,
+        armedTimer = null;
+      function disarm() {
+        if (armedBtn) {
+          armedBtn.classList.remove("armed");
+          armedBtn.textContent = "Export";
+        }
+        armedBtn = null;
+        if (armedTimer) {
+          clearTimeout(armedTimer);
+          armedTimer = null;
+        }
+      }
+      document.addEventListener("click", async (ev) => {
+        const btn = ev.target.closest(".export-btn");
+        if (!btn) return;
+        if (btn === armedBtn) {
+          // second click while armed → CONFIRMED
+          const sha = btn.dataset.sha;
+          disarm();
+          btn.disabled = true;
+          btn.textContent = "…";
+          try {
+            const r = await api("/api/sessions/extract", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sha256: sha }),
+            });
+            log(
+              "exported " +
+                sha.slice(0, 16) +
+                "… (" +
+                r.tag +
+                ", " +
+                r.len +
+                " B) → " +
+                r.payload,
+              "ok",
+            );
+            btn.textContent = "Exported";
+          } catch (e) {
+            log("extract: " + e.message, "err");
+            btn.textContent = "Export";
+            btn.disabled = false;
+          }
+          return;
+        }
+        // first click → ARM
+        disarm();
+        armedBtn = btn;
+        btn.classList.add("armed");
+        btn.textContent = "Confirm?";
+        armedTimer = setTimeout(disarm, 4000);
+      });
+
+      // ---- stitch ---------------------------------------------------------------
+      async function doStitch() {
+        const path = $("#stitch-path").value.trim();
+        const out = $("#stitch-report");
+        if (!path) {
+          log("stitch: enter a path substring", "err");
+          return;
+        }
+        out.innerHTML = "";
+        // The stitch door answers 409 when it refuses (gaps/conflicts) — but the body in
+        // that case is the REPORT, not an error, so parse it regardless of the HTTP status.
+        let rep;
+        try {
+          const held = window.fleetAuth ? fleetAuth.token() : null;
+          const res = await fetch("/api/sessions/stitch", {
+            method: "POST",
+            headers: Object.assign(
+              { "Content-Type": "application/json" },
+              held ? { Authorization: "Bearer " + held } : {},
+            ),
+            body: JSON.stringify({ path: path }),
+          });
+          rep = JSON.parse(await res.text());
+        } catch (e) {
+          log("stitch: " + e.message, "err");
+          return;
+        }
+        let html = '<div class="report">';
+        html +=
+          '<div class="row"><span class="k">status</span><span class="badge ' +
+          esc(rep.status) +
+          '">' +
+          esc(rep.status) +
+          "</span></div>";
+        html +=
+          '<div class="row"><span class="k">chunks</span><span>' +
+          rep.chunks +
+          "</span></div>";
+        html +=
+          '<div class="row"><span class="k">numbers</span><span>' +
+          rep.numbers +
+          " / max " +
+          rep.max_number +
+          "</span></div>";
+        html +=
+          '<div class="row"><span class="k">overlaps</span><span>' +
+          rep.overlaps +
+          "</span></div>";
+        if (rep.gap_numbers && rep.gap_numbers.length)
+          html +=
+            '<div class="row"><span class="k">gap_numbers</span><span>' +
+            rep.gap_numbers.map(esc).join(", ") +
+            "</span></div>";
+        if (rep.conflicts && rep.conflicts.length)
+          html +=
+            '<div class="row"><span class="k">conflicts</span><span>' +
+            rep.conflicts.length +
+            " (first: " +
+            esc(rep.conflicts[0]) +
+            ")</span></div>";
+        if (rep.sha256)
+          html +=
+            '<div class="row"><span class="k">sha256</span><span class="mono">' +
+            esc(rep.sha256) +
+            "</span></div>";
+        if (rep.output)
+          html +=
+            '<div class="row"><span class="k">output</span><span class="mono">' +
+            esc(rep.output) +
+            "</span></div>";
+        html += "</div>";
+        out.innerHTML = html;
+        if (rep.status === "ok")
+          log("stitch ok: " + rep.numbers + " lines → " + rep.output, "ok");
+        else log("stitch " + rep.status + " — reconstruction refused", "err");
+      }
+
+      // ---- wire up ---------------------------------------------------------------
+      // The page boots only once a credential is validated (the auth.js ready()
+      // contract): while locked it wires nothing and asks nothing, so the first
+      // /api/sessions call cannot go out before the credential.
+      // A host that mounts no sessions door says so in its own quartet; the page
+      // stands that sentence up rather than waiting on a credential for a door
+      // that will never answer.
+      (async function doorCheck() {
+        let res = null;
+        try {
+          res = await fetch("/api/sessions");
+        } catch (e) {
+          res = null;
+        }
+        if (res && res.status === 404) {
+          let code = "";
+          try {
+            const b = JSON.parse(await res.text());
+            code = b && b.code ? String(b.code) : "";
+          } catch (e) {
+            code = "";
+          }
+          if (code === "NOT_FOUND") {
+            const st = document.getElementById("sessions-status");
+            if (st) st.textContent = "this host mounts no sessions door";
+            return;
+          }
+        }
+        fleetAuth.ready(function () {
+        $("#reload-sessions").addEventListener("click", loadSessions);
+        $("#sessions-search").addEventListener("input", renderSessions);
+        $("#load-inventory").addEventListener("click", loadInventory);
+        $("#session-filter").addEventListener("change", () => {
+          const id = $("#session-filter").value;
+          const s = sessions.find((x) => x.id === id);
+          if (s) selectSession(s);
+        });
+        $("#tag-filter").addEventListener("change", loadInventory);
+        $("#floor").addEventListener("change", loadInventory);
+        $("#stitch-btn").addEventListener("click", doStitch);
+        $("#stitch-path").addEventListener("keydown", (e) => {
+          if (e.key === "Enter") doStitch();
+        });
+
+        loadSessions();
+        });
+      })();
+    </script>
+  </body>
+</html>
