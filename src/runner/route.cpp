@@ -48,8 +48,11 @@ common_chat_templates_inputs makeInputs(const std::string& body) {
   in.messages.push_back(std::move(msg));
   in.add_generation_prompt = true;
   in.use_jinja = true;
-  // Extraction route never thinks; the disabled form is what the model was
-  // trained on (bank finding: empty think block before answering).
+  // Extraction route never thinks: the disabled form is what the model was
+  // trained on (bank finding: empty think block before answering). The library
+  // default is enabled, so it must be said here, not assumed. Templates that do
+  // not branch on the flag simply ignore it.
+  in.enable_thinking = false;
   return in;
 }
 } // namespace
@@ -138,6 +141,10 @@ int Engine::generate(const std::string& body, int max_tokens, const Deadline& dl
   int rc = 0;
   const std::size_t nb = llama_n_batch(ctx_);
   std::size_t pos = 0;
+  // Only bytes appended after this point can END a marker that straddles a
+  // piece boundary, so the straddle scan below never restarts at zero.
+  const std::size_t marker_back =
+      (im_end.size() > im_sep.size() ? im_end.size() : im_sep.size()) - 1;
   while (pos < toks.size()) { // prompt decode in n_batch slices
     const int n = static_cast<int>((toks.size() - pos) < nb ? (toks.size() - pos) : nb);
     llama_batch b = llama_batch_get_one(toks.data() + pos, n);
@@ -166,6 +173,12 @@ int Engine::generate(const std::string& body, int max_tokens, const Deadline& dl
       char buf[256];
       const int32_t pn =
           stop_hit ? 0 : llama_token_to_piece(vocab_, t, buf, sizeof(buf), 0, true);
+      // A negative piece length means the token could not be rendered; casting
+      // it to size_t below would ask for an absurd append. Honest abort.
+      if (!stop_hit && pn < 0) {
+        rc = 1;
+        break;
+      }
       if (!stop_hit && pn > 0) {
         const std::string_view piece(buf, static_cast<std::size_t>(pn));
         for (const std::string& s : stops) {
@@ -178,8 +191,10 @@ int Engine::generate(const std::string& body, int max_tokens, const Deadline& dl
       if (!stop_hit) {
         text.append(buf, static_cast<std::size_t>(pn));
         // A marker can span pieces; cut the text at its first occurrence.
-        std::size_t cut = text.find(im_end);
-        const std::size_t cut_sep = text.find(im_sep);
+        const std::size_t before = text.size() - pn;
+        const std::size_t scan_from = before > marker_back ? before - marker_back : 0;
+        std::size_t cut = text.find(im_end, scan_from);
+        const std::size_t cut_sep = text.find(im_sep, scan_from);
         if (cut_sep != std::string::npos && (cut == std::string::npos || cut_sep < cut))
           cut = cut_sep;
         if (cut != std::string::npos) {

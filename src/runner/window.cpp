@@ -8,9 +8,14 @@
 
 #include <cerrno>
 #include <ctime>
+
+// The process primitives below are POSIX-only; the Windows branch answers them
+// without any of these headers (the memoryd_svc.cpp guard precedent).
+#if !defined(_WIN32)
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace fleet {
 namespace runner {

@@ -9,7 +9,6 @@
 #include "runner/window.hpp"
 
 #include "core/compat/win_posix.hpp" // fleet::net: the socket/clock seam (no macros over shared names)
-#include "core/extract.hpp"
 #include "core/honesty.hpp"
 #include "core/ingest.hpp"
 #include "core/job.hpp"
@@ -27,9 +26,10 @@
 #include <string>
 #include <vector>
 
-#include <netdb.h>
-#include <sys/socket.h>
-#include <sys/types.h>
+// The socket/clock surface (getaddrinfo, timeval, ssize_t, AF_INET, ...) comes
+// from the fleet::net seam above on BOTH platforms: win_posix.hpp pulls
+// winsock2/ws2tcpip on Windows and netdb/sys/socket on POSIX. Including
+// <netdb.h> here would be dead on Windows and a second source of truth.
 
 namespace {
 
@@ -86,26 +86,33 @@ int postJson(const std::string& host, int port, const std::string& bearer, const
   if (getaddrinfo(host.c_str(), svc.c_str(), &hints, &res) != 0 || res == nullptr) {
     return -1;
   }
-  const int fd = fleet::net::socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-  if (fd < 0) {
-    freeaddrinfo(res);
-    return -1;
-  }
-  struct timeval tv{};
-  tv.tv_sec = 30;
-  // The facade's setsockopt, not the bare one: win_posix.hpp hands Windows the
-  // DWORD milliseconds it wants (the bare call reads tv_sec as milliseconds —
-  // a silent 1000x).
-  fleet::net::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-  fleet::net::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-  if (fleet::net::connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
-    freeaddrinfo(res);
-    fleet::net::close(fd);
-    return -1;
+  // Every resolved address gets its try: a hostname that resolves to more
+  // than one A record must not fail because the first one is down.
+  int fd = -1;
+  for (const struct addrinfo* ai = res; ai != nullptr && fd < 0; ai = ai->ai_next) {
+    const int f = fleet::net::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+    if (f < 0)
+      continue;
+    struct timeval tv{};
+    tv.tv_sec = 30;
+    // The facade's setsockopt, not the bare one: win_posix.hpp hands Windows the
+    // DWORD milliseconds it wants (the bare call reads tv_sec as milliseconds —
+    // a silent 1000x).
+    fleet::net::setsockopt(f, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    fleet::net::setsockopt(f, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    if (fleet::net::connect(f, ai->ai_addr, ai->ai_addrlen) == 0) {
+      fd = f;
+    } else {
+      fleet::net::close(f);
+    }
   }
   freeaddrinfo(res);
+  if (fd < 0) {
+    return -1;
+  }
   std::string req =
-      "POST " + path + " HTTP/1.1\r\nHost: " + host + "\r\n" + "Authorization: Bearer " + bearer +
+      "POST " + path + " HTTP/1.1\r\nHost: " + host + ":" + std::to_string(port) + "\r\n" +
+      "Authorization: Bearer " + bearer +
       "\r\n" + "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) +
       "\r\nConnection: close\r\n\r\n" + body;
   std::size_t sent = 0;
@@ -145,11 +152,31 @@ int postJson(const std::string& host, int port, const std::string& bearer, const
   return std::atoi(head.c_str() + 9);
 }
 
-std::string readFileStr(const std::string& path) {
+// Bounded token read. A bearer label is short; the cap is a guard against a
+// mis-pointed --token-file (a device node, a huge file) turning into an
+// unbounded slurp. `too_large` reports the cap breach so the caller can name
+// it instead of mistaking it for an empty file.
+std::string readFileStr(const std::string& path, bool& too_large) {
+  too_large = false;
   std::ifstream in(path, std::ios::binary);
   if (!in)
     return {};
-  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::string out;
+  char buf[8192];
+  while (true) {
+    in.read(buf, static_cast<std::streamsize>(sizeof(buf)));
+    const std::streamsize got = in.gcount();
+    if (got <= 0)
+      break;
+    out.append(buf, static_cast<std::size_t>(got));
+    if (out.size() > 65536) {
+      too_large = true;
+      return {};
+    }
+    if (static_cast<std::size_t>(got) < sizeof(buf))
+      break; // short read: end of file
+  }
+  return out;
 }
 
 } // namespace
@@ -269,11 +296,28 @@ int main(int argc, char** argv) {
                        std::istreambuf_iterator<char>());
   const fleet::job::Parsed ps = fleet::job::parseStream(in);
   if (!ps.ok) {
-    std::fprintf(stderr, "%s %s\n", fleet::job::className(ps.exit_class), ps.reason.c_str());
+    // reason already carries the class name ("class: why") — printing it twice
+    // would put the class name on the line twice.
+    std::fprintf(stderr, "%s\n", ps.reason.c_str());
     return static_cast<int>(ps.exit_class);
   }
 
-  std::string token = readFileStr(a.token_file);
+  // The job name rides three surfaces: the stderr run lines (one line, G16),
+  // the FUEL_JOB meta line, and the ingest payload's session label — where the
+  // store's label grammar applies (printable ASCII, no spaces). A job that
+  // violates the grammar can never complete a full run, so refuse it here, as
+  // input-invalid, before any model load or generation.
+  if (!fleet::ingest::labelOk(ps.header.job)) {
+    return fail(fleet::job::className(fleet::job::ExitClass::kInputInvalid),
+                "job label violates the ingest label grammar", 2);
+  }
+
+  bool token_too_large = false;
+  std::string token = readFileStr(a.token_file, token_too_large);
+  if (token_too_large) {
+    return fail(fleet::job::className(fleet::job::ExitClass::kInternalError),
+                "token file exceeds the read cap", 1);
+  }
   while (!token.empty() && (token.back() == '\n' || token.back() == '\r')) {
     token.pop_back();
   }

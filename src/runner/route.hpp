@@ -220,9 +220,11 @@ inline bool parseClaimLine(std::string_view line, Claim& out) {
 }
 
 // Full pass over model output text (JSONL, LF or CRLF). Each parsed object's
-// quote is verified against the shown chunk (the neutralized bytes the model
-// was actually given) via extract::verifiedQuote - OQ-46 rejects unverifiable
-// quotes BEFORE ingest. accepted claims carry the raw fuel substring.
+// quote is verified against the RAW fuel chunk via extract::verifiedQuote -
+// OQ-46 rejects unverifiable quotes BEFORE ingest. The model was shown the
+// neutralized spelling, so a quote copied from it verifies through the
+// kDecoded path; accepted claims carry the raw fuel substring, never the
+// model's spelling.
 inline ParseReport parseClaims(std::string_view model_out, std::string_view shown_chunk) {
   ParseReport rep;
   std::size_t start = 0;
