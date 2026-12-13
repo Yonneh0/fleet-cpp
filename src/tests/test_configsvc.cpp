@@ -284,3 +284,81 @@ FLEET_CASE(configsvc, a_value_over_the_row_cap_is_refused_and_the_cap_stands) {
       Json::make_object({{"FLEET_PORT", Json::make_string(std::string(4096, 'x'))}}));
   FLEET_CHECK(at.ok());
 }
+
+// Two more pins from the 2026-12-13 re-audit: a repeated key answers once, with
+// the file's own law (the last value) at the first position, and a later set
+// collapses the duplicate instead of leaving a stale row behind; and a UTF-8 BOM
+// is a marker the door strips before the strict parse — the request-encoding
+// boundary in core/json.hpp, the same law memoryd's doors keep.
+
+FLEET_CASE(configsvc, a_repeated_key_answers_once_with_the_last_value) {
+  Scratch s;
+  {
+    std::ofstream o(s.env, std::ios::binary);
+    o << "FLEET_PORT=80\nFLEET_PORT=90\n";
+  }
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "80";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+
+  bool seen = false;
+  for (const Json& row : store.config_doc().find("options")->as_array()) {
+    const Json* name = row.find("name");
+    const Json* value = row.find("value");
+    if (name && value && name->as_string() == "FLEET_PORT") {
+      FLEET_CHECK_EQ(value->as_string(), std::string("90"));
+      seen = true;
+    }
+  }
+  FLEET_CHECK(seen);
+
+  FLEET_CHECK(
+      store.config_set(Json::make_object({{"FLEET_PORT", Json::make_string("91")}})).ok());
+
+  std::ifstream in(s.env, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::size_t rows = 0;
+  for (std::size_t at = text.find("FLEET_PORT="); at != std::string::npos;
+       at = text.find("FLEET_PORT=", at + 1))
+    ++rows;
+  FLEET_CHECK_EQ(rows, size_t{1});
+  FLEET_CHECK(text.find("FLEET_PORT=91") != std::string::npos);
+}
+
+FLEET_CASE(configsvc, a_utf8_bom_prefixed_body_is_accepted) {
+  Scratch s;
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "9120";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+  fleet::httpsrv::Server srv;
+  fleet::configsvc::register_doors(srv, store);
+  FLEET_CHECK(srv.start(0).ok());
+  const int port = srv.chosen_port();
+
+  fleet::httpclient::ClientResponse resp;
+  const std::string body = std::string("\xEF\xBB\xBF") + "{\"FLEET_PORT\": \"9600\"}";
+  const fleet::Result r = fleet::httpclient::post("127.0.0.1", port, "/api/config", resp, 3000,
+                                                  body, "application/json");
+  FLEET_CHECK(r.ok());
+  FLEET_CHECK_EQ(resp.status, 200);
+  const Json after = parse_body(resp.body);
+  bool kept = false;
+  for (const Json& row : after.find("options")->as_array()) {
+    const Json* name = row.find("name");
+    const Json* value = row.find("value");
+    if (name && value && name->as_string() == "FLEET_PORT") {
+      FLEET_CHECK_EQ(value->as_string(), std::string("9600"));
+      kept = true;
+    }
+  }
+  FLEET_CHECK(kept);
+  srv.stop();
+}

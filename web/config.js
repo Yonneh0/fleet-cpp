@@ -271,8 +271,8 @@
         : " · server not reached yet");
     lead.setAttribute(
       "title",
-      "Editing a value rewrites the .env file immediately; settings that only apply at the next " +
-        "start say so" +
+      "Editing a value rewrites the .env file immediately; the server starts from the arguments " +
+        "and config file it was handed, so a row edited here is a record, not a live knob" +
         (readAt
           ? "; these values were read at " + window.ols.clockMs(readAt)
           : ""),
@@ -287,7 +287,7 @@
         "Edit " +
           option.name +
           ": type the new value and press Enter" +
-          (option.live ? "" : " — applies at the next start"),
+          (option.live ? "" : " — a record; the running server is unchanged"),
       );
       const words = document.createElement("span");
       words.textContent = option.name + " — " + describe(option);
@@ -338,7 +338,7 @@
               option.name +
               " — " +
               describe(updated) +
-              (updated.live ? "" : " (applies at the next start)"),
+              (updated.live ? "" : " (the running server is unchanged)"),
           );
         })();
       });

@@ -33,7 +33,7 @@ struct Store {
 
   // The whole document GET answers and POST returns: kept values over the
   // boot's own facts. Every row carries name/value/live; a row changed here
-  // applies at the next start, never mid-flight.
+  // rewrites the record — never the running server.
   Json config_doc();
   // Apply the body's rows to the env file; the document after the write is
   // what GET (and the POST answer) carry.
@@ -51,10 +51,9 @@ struct Store {
 private:
   Defaults d_;
   // mu_ serializes asks inside THIS process only. The env file assumes a single
-  // writer: two fleet-control daemons sharing one studio root would race on it
-  // (each writing rows it read before the other's write landed). The deployment
-  // shape is one daemon per studio root; if shared roots ever become real, the
-  // file needs a lock, not a bigger mutex.
+  // writer: two daemons on one studio root would race on it. One daemon per root
+  // is the deployment shape; if shared roots ever become real, the file needs a
+  // lock, not a bigger mutex.
   std::mutex mu_;
 };
 

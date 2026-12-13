@@ -1,8 +1,6 @@
-// configsvc.cpp — the settings doors the config panel (web/config.js) asks:
-// GET/POST /api/config over the .env file, GET/POST /api/service, which a
-// shell-started build answers honestly (it installs nothing into the machine's
-// manager), and GET /api/webui/expand, which says where the served pages come
-// from. Every refusal is in words; nothing pretends a success it did not see.
+// configsvc.cpp â€” the settings doors: GET/POST /api/config over the .env file,
+// GET/POST /api/service, GET /api/webui/expand. Every refusal is in words;
+// nothing pretends a success it did not see.
 #include "servers/configsvc.hpp"
 
 #include "core/http.hpp"
@@ -22,12 +20,22 @@ namespace fleet::configsvc {
 namespace {
 
 // The rows this server keeps, in the order the panel shows them: addresses and
-// paths only — never the token's bytes.
-constexpr const char* const kRowNames[] = {"FLEET_BIND", "FLEET_PORT", "FLEET_CONFIG",
-                                           "FLEET_TOKEN_FILE"};
+// paths only â€” never the token's bytes. Each row's boot fallback is the matching
+// Defaults member, so one table drives the document and the validation alike.
+struct Row {
+  const char* name;
+  std::string Store::Defaults::* member;
+};
+
+constexpr Row kRows[] = {
+    {"FLEET_BIND", &Store::Defaults::bind},
+    {"FLEET_PORT", &Store::Defaults::port},
+    {"FLEET_CONFIG", &Store::Defaults::config},
+    {"FLEET_TOKEN_FILE", &Store::Defaults::token_file},
+};
 
 // The row cap: the panel's input stops at 4096 characters, so the door stops at
-// the same 4 KiB — a limit only the browser states is a decorative one.
+// the same 4 KiB â€” a limit only the browser states is a decorative one.
 constexpr std::size_t kMaxRowValueBytes = 4096;
 
 using EnvRows = std::vector<std::pair<std::string, std::string>>;
@@ -43,8 +51,23 @@ EnvRows read_env(const std::filesystem::path& p) {
     if (!line.empty() && line.back() == '\r')
       line.pop_back();
     const std::size_t eq = line.find('=');
-    if (eq != std::string::npos)
-      out.emplace_back(line.substr(0, eq), line.substr(eq + 1));
+    if (eq == std::string::npos) {
+      line.clear();
+      return;
+    }
+    std::string key = line.substr(0, eq);
+    std::string value = line.substr(eq + 1);
+    // A repeated key takes the file's own law â€” the last value wins â€” at the
+    // first position, so one key never answers twice and a later set collapses
+    // the duplicates instead of leaving a stale row behind.
+    for (auto& row : out) {
+      if (row.first == key) {
+        row.second = std::move(value);
+        line.clear();
+        return;
+      }
+    }
+    out.emplace_back(std::move(key), std::move(value));
     line.clear();
   };
   for (const char c : text) {
@@ -92,7 +115,8 @@ Json row_json(const std::string& name, const std::string& value) {
   std::vector<Json::Pair> m;
   m.push_back({"name", Json::make_string(name)});
   m.push_back({"value", Json::make_string(value)});
-  // Every row this server keeps applies at the next start, never mid-flight.
+  // live stays false: a row is a record, not a live knob â€” editing it never
+  // steers the running server.
   m.push_back({"live", Json::make_bool(false)});
   return Json::make_object(std::move(m));
 }
@@ -125,11 +149,24 @@ void method_not_allowed(fleet::http::Response& res, const std::string& allow) {
 }
 
 bool read_body_json(const fleet::http::Request& req, Json& out, std::string& why) {
+  // The request-encoding boundary (core/json.hpp): a UTF-8 BOM is a byte-order
+  // mark, not content, so it is dropped before the strict parse â€” the same law
+  // memoryd's doors keep. A UTF-16 mark is not transcoded here; the refusal
+  // names the charset the wire expects. Parsing off the body view is safe: the
+  // parsed Json owns its strings, and nothing borrows req.body past the handler.
+  std::string_view text = req.body;
+  switch (requestEncoding(text)) {
+  case RequestEncoding::kStripUtf8Bom:
+    text = text.substr(kUtf8BomBytes);
+    break;
+  case RequestEncoding::kUtf16Mark:
+    why = "the body opens with a UTF-16 byte-order mark; the wire expects UTF-8 JSON";
+    return false;
+  case RequestEncoding::kNone:
+    break;
+  }
   fleet::Json::ParseErr pe;
-  // Parsing straight off the body view is safe: the parsed Json owns its
-  // strings, and nothing borrows req.body past the handler (the lifetime rule
-  // in http_server.hpp bites only on retention, which this does not do).
-  const std::optional<Json> parsed = Json::parse(req.body, &pe);
+  const std::optional<Json> parsed = Json::parse(text, &pe);
   if (!parsed.has_value()) {
     why = "the body is not JSON: offset " + std::to_string(pe.offset) + ", " + pe.message;
     return false;
@@ -138,7 +175,7 @@ bool read_body_json(const fleet::http::Request& req, Json& out, std::string& why
   return true;
 }
 
-// The verb gate, same law as the other servers: the door's Allow list, comma-joined.
+// The verb gate: comma-joined Allow list, trimmed per entry.
 bool allows(std::string_view allow, std::string_view method) {
   std::size_t at = 0;
   while (at <= allow.size()) {
@@ -166,19 +203,17 @@ Json Store::config_doc() {
   std::lock_guard<std::mutex> lk(mu_);
   const EnvRows env = read_env(d_.env_file);
   std::vector<Json> rows;
-  rows.reserve(std::size(kRowNames));
-  rows.push_back(row_json("FLEET_BIND", kept(env, "FLEET_BIND", d_.bind)));
-  rows.push_back(row_json("FLEET_PORT", kept(env, "FLEET_PORT", d_.port)));
-  rows.push_back(row_json("FLEET_CONFIG", kept(env, "FLEET_CONFIG", d_.config)));
-  rows.push_back(row_json("FLEET_TOKEN_FILE", kept(env, "FLEET_TOKEN_FILE", d_.token_file)));
+  rows.reserve(std::size(kRows));
+  for (const Row& row : kRows)
+    rows.push_back(row_json(row.name, kept(env, row.name, d_.*(row.member))));
   std::vector<Json::Pair> top;
   top.push_back({"options", Json::make_array(std::move(rows))});
   top.push_back({"env_file", Json::make_string(d_.env_file.string())});
-  top.push_back(
-      {"note",
-       Json::make_string("the four rows are addresses and paths: this server binds and listens "
-                         "from its boot arguments, and a row changed here applies at the next "
-                         "start; the token's bytes live in the token file and are never rows")});
+  top.push_back({"note",
+                 Json::make_string("the rows are addresses and paths, never the token's bytes: "
+                                   "this server binds and listens from the arguments and config "
+                                   "file it was started with, so a row edited here rewrites the "
+                                   "record, not the running server")});
   return Json::make_object(std::move(top));
 }
 
@@ -194,8 +229,8 @@ fleet::Result Store::config_set(const Json& body) {
     return fleet::Result::success();
   for (const auto& member : body.members()) {
     bool known = false;
-    for (const char* name : kRowNames) {
-      if (member.key == name) {
+    for (const Row& row : kRows) {
+      if (member.key == row.name) {
         known = true;
         break;
       }
@@ -260,7 +295,11 @@ Json Store::service_doc() {
   m.push_back({"installed", Json::make_bool(false)});
   m.push_back({"running", Json::make_bool(true)});
   m.push_back({"startup", Json::make_string("unknown")});
-  m.push_back({"root", Json::make_string(std::filesystem::current_path().string())});
+  // current_path() throws when the working directory is gone; the error_code
+  // overload answers empty instead, and the panel already words an empty root.
+  std::error_code ec;
+  const std::filesystem::path cwd = std::filesystem::current_path(ec);
+  m.push_back({"root", Json::make_string(ec ? std::string() : cwd.string())});
   m.push_back({"last_words", Json::make_string("nothing has been asked")});
   return Json::make_object(std::move(m));
 }
@@ -342,7 +381,7 @@ void serve_post(Store& store, const std::string& path, const fleet::http::Reques
 
 void register_doors(fleet::httpsrv::Server& srv, Store& store) {
   // One pass over the table: each path registers once, carrying every verb the
-  // table lists for it — the same list the 405 answer shows in its Allow header.
+  // table lists for it â€” the same list the 405 answer shows in its Allow header.
   std::vector<std::pair<std::string, std::string>> registered; // path -> allow list
   for (const DoorSpec& d : doors()) {
     bool listed = false;
@@ -366,8 +405,12 @@ void register_doors(fleet::httpsrv::Server& srv, Store& store) {
                 }
                 if (req.method == "GET")
                   serve_get(store, path, res);
-                else
+                else if (req.method == "POST")
                   serve_post(store, path, req, res);
+                else
+                  // Unreachable behind the Allow list while the table lists only
+                  // GET/POST; a future verb must never fall into serve_post.
+                  method_not_allowed(res, allow);
               });
   }
 }
