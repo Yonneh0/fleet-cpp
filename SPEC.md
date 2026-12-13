@@ -23,7 +23,7 @@ that moves sessions and engines between boxes. One product; every surface answer
 | transport | none |
 | vendored | third-party sources (ggml subtree, zstd, libssh2, engine and TTS vendors) |
 | secrets | files and headers only, mode `0600`; **zero-getenv** under `src/servers/` and `src/core/` — every knob arrives via argv plus one strict TOML that refuses unknown keys | — |
-| wire time | ISO-8601 UTC seconds | `src/servers/voicesvc.cpp:69-80` |
+| wire time | ISO-8601 UTC seconds | `src/servers/voicesvc.cpp::iso_at` |
 | git origin | `github.com/Yonneh0/fleet-cpp.git` | — |
 | no scripts | no `.ps1`/`.py`/`.sh`/`.pl` as functionality anywhere in the tree; build steps, probes, witnesses and gates are C++ | — |
 
@@ -162,23 +162,23 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 
 ## surface
 
-Kind | name | locator. The locator is the cite this spec already gives; where the spec gives none, the declaring section.
+Kind | name | locator. The locator is an object anchor — `file::symbol` (function, constant, table or test case) — so a cite survives edits that move lines; where no symbol owns it, the declaring section.
 
 | kind | name | locator |
 |---|---|---|
-| route | /api/board | src/servers/control_server.cpp:692 |
-| route | /api/system | src/servers/control_server.cpp:725 |
-| route | /api/peers | src/servers/control_server.cpp:731 |
-| route | /api/monitor | src/servers/control_server.cpp:737 |
-| route | /api/events | src/servers/control_server.cpp:743 |
-| route | /api/memory/claims | src/servers/control_server.cpp:754 |
-| route | /api/memory/trace | src/servers/control_server.cpp:757 |
-| route | /api/memory/op | src/servers/control_server.cpp:760 |
-| route | /api/config (GET/POST) | src/servers/configsvc.cpp:231-237 |
+| route | /api/board | src/servers/control_server.cpp::route_board |
+| route | /api/system | src/servers/control_server.cpp::main |
+| route | /api/peers | src/servers/control_server.cpp::main |
+| route | /api/monitor | src/servers/control_server.cpp::main |
+| route | /api/events | src/servers/control_server.cpp::route_events |
+| route | /api/memory/claims | src/servers/control_server.cpp::route_memory_claims |
+| route | /api/memory/trace | src/servers/control_server.cpp::route_memory_trace |
+| route | /api/memory/op | src/servers/control_server.cpp::route_memory_op |
+| route | /api/config (GET/POST) | src/servers/configsvc.cpp::Store |
 | route | /api/service — GET answers the truth of a shell-started build; POST refuses every hand | src/servers/configsvc.cpp |
 | route | /api/webui/expand | SPEC.md#endpoints |
-| route | /api/project/* — 63 rows / 55 paths; eight dual-verb: pulls, issues, meta, builds, settings, tags, keys, trust-host | src/servers/projectsvc.cpp:11490 |
-| route | /api/image/* + page-name aliases — census 29 rows (16 + 13); the table is the surface | src/servers/imagesvc.cpp:852-884 |
+| route | /api/project/* — 63 rows / 55 paths; eight dual-verb: pulls, issues, meta, builds, settings, tags, keys, trust-host | src/servers/projectsvc.cpp::kDoors |
+| route | /api/image/* + page-name aliases — census 29 rows (16 + 13); the table is the surface | src/servers/imagesvc.cpp::k_doors |
 | route | /api/image/model/load | src/servers/imagesvc.cpp |
 | route | /api/generate + studio twin /api/image/generate | src/servers/imagesvc.cpp |
 | route | /api/jobs/<id>/events — 403; no event stream | src/servers/imagesvc.cpp |
@@ -191,21 +191,21 @@ Kind | name | locator. The locator is the cite this spec already gives; where th
 | route | /api/models | src/servers/imagesvc.cpp |
 | route | /api/prefs | src/servers/imagesvc.cpp |
 | route | /api/models/<id>/download — zero code in this tree; refuses | SPEC.md#image-studio |
-| route | /voice/api/status | src/servers/voicesvc.cpp:964 |
-| route | /voice/api/model-cards | src/servers/voicesvc.cpp:968 |
-| route | /voice/api/model-stats | src/servers/voicesvc.cpp:972 |
-| route | /voice/api/library | src/servers/voicesvc.cpp:976 |
-| route | /voice/api/voices | src/servers/voicesvc.cpp:980 |
-| route | /voice/api/library/delete | src/servers/voicesvc.cpp:998 |
-| route | /voice/api/voices/save | src/servers/voicesvc.cpp:1008 |
-| route | /voice/api/voices/rename | src/servers/voicesvc.cpp:1010 |
-| route | /voice/api/voices/delete | src/servers/voicesvc.cpp:1017 |
-| route | /voice/api/speak | src/servers/voicesvc.cpp:1023 |
-| route | /voice/api/listen — refuses in words; no second engine | src/servers/voicesvc.cpp:1035 |
-| route | /voice/api/models/<id>/load and /unload | src/servers/voicesvc.cpp:1075 |
-| route | /voice/api/voices/<name> | src/servers/voicesvc.cpp:1110 |
-| route | /voice/api/jobs/<id> | src/servers/voicesvc.cpp:1132 |
-| route | /voice/audio/ — byte door, audio/wav, no-store | src/servers/voicesvc.cpp:1141 |
+| route | /voice/api/status | src/servers/voicesvc.cpp::Store::status_doc |
+| route | /voice/api/model-cards | src/servers/voicesvc.cpp::Store::model_cards_json |
+| route | /voice/api/model-stats | src/servers/voicesvc.cpp::Store::model_stats_json |
+| route | /voice/api/library | src/servers/voicesvc.cpp::Store::library_json |
+| route | /voice/api/voices | src/servers/voicesvc.cpp::Store::voices_json |
+| route | /voice/api/library/delete | src/servers/voicesvc.cpp::Store::library_delete |
+| route | /voice/api/voices/save | src/servers/voicesvc.cpp::Store::voice_save |
+| route | /voice/api/voices/rename | src/servers/voicesvc.cpp::Store::voice_rename |
+| route | /voice/api/voices/delete | src/servers/voicesvc.cpp::Store::voice_delete |
+| route | /voice/api/speak | src/servers/voicesvc.cpp::Store::speak |
+| route | /voice/api/listen — refuses in words; no second engine | src/servers/voicesvc.cpp::serve_post |
+| route | /voice/api/models/<id>/load and /unload | src/servers/voicesvc.cpp::Store::model_load / ::Store::model_unload |
+| route | /voice/api/voices/<name> | src/servers/voicesvc.cpp::Store::voice_named |
+| route | /voice/api/jobs/<id> | src/servers/voicesvc.cpp::Store::job_doc |
+| route | /voice/audio/ — byte door, audio/wav, no-store | src/servers/voicesvc.cpp::Store::audio_bytes |
 | route | /git/<slug>/* smart-HTTP — read path and receive path, same port, same token gate | src/gitcore; SPEC.md#project-studio |
 | route | /mcp — JSON-RPC 2.0 subset; four MCP tools; the only MCP door of the fleet | src/servers/memoryd.cpp |
 | route | /api/claims — browse-only claim forensics; includes disabled claims | src/servers/memoryd.cpp |
@@ -265,18 +265,20 @@ Kind | name | locator. The locator is the cite this spec already gives; where th
 | `/api/board` | CLOSED | whole board: hosts with cpu/mem/disk/net/gpus/serves, nulls paths, event tail, meta; `serves[]` carries p50/p95/p99 and a 60-sample history |
 | `/api/system`, `/api/peers`, `/api/monitor`, `/api/events` | CLOSED | poll-based page feeds. **No SSE** — poll only |
 | `/api/memory/claims`, `/api/memory/trace`, `/api/memory/op` | CLOSED | the memory hop, gated and proxied to :9121; decisions are pure functions in `src/core/memory_proxy.cpp`, and a downstream failure is reported **as a downstream failure** |
-| `/api/config` (GET/POST) | CLOSED | four `.env`-style rows (`FLEET_BIND`, `FLEET_PORT`, `FLEET_CONFIG`, `FLEET_TOKEN_FILE`) in `<studio root>/fleet.env` — **paths and addresses only, never token bytes** |
+| `/api/config` (GET/POST) | CLOSED | four `.env`-style rows (`FLEET_BIND`, `FLEET_PORT`, `FLEET_CONFIG`, `FLEET_TOKEN_FILE`) in `<studio root>/fleet.env` — **paths and addresses only, never token bytes**; each value one line within 4 KiB, and the studio root is single-writer (the door's mutex is per-process — two daemons on one root race) |
 | `/api/service` (GET) / POST | CLOSED | GET answers the truth of a shell-started build; **POST refuses every hand** with `CAPABILITY_UNAVAILABLE`, pinned 403 |
 | `/api/webui/expand` | CLOSED | states that pages are served from `web/` on disk |
 
-- **board-door-locations** — the board surface lives at `src/servers/control_server.cpp:692`
-  (`/api/board`); `/api/system` `:725`; `/api/peers` `:731`; `/api/monitor` `:737`; `/api/events`
-  `:743`; memory hop `/api/memory/claims` `:754`, `/api/memory/trace` `:757`, `/api/memory/op`
-  `:760`; voicesvc mount `:769`; configsvc registration `:792`; studio mounts (project, image,
-  voice, git) `:766-778`. Settings doors: `src/servers/configsvc.cpp:231-237` (**5 rows / 3 paths**).
-- **board-percentiles** — the perf triples are computed collector-side at
-  `src/servers/collector.cpp:536-552`; the 60-sample history cap is `kHistoryCap`
-  (`src/servers/collector.hpp:84`).
+- **board-door-locations** — the board surface registers in `src/servers/control_server.cpp`'s
+  `main`: `/api/board` via `route_board`, `/api/events` via `route_events`, the memory hop via
+  `route_memory_claims` / `route_memory_trace` / `route_memory_op`; `/api/system`, `/api/peers`,
+  `/api/monitor` register inline there (their bodies are `statussvc`'s `system_json`, `peers_json`,
+  `monitor_json`); the studio mounts are the `register_doors` calls (project, image, voice) plus
+  `git->mount`, and configsvc registers via `fleet::configsvc::register_doors`. Settings doors:
+  `src/servers/configsvc.cpp::doors()` (**5 rows / 3 paths**).
+- **board-percentiles** — the perf triples are computed collector-side in
+  `src/servers/collector.cpp::host_to_entry_json`; the 60-sample history cap is
+  `src/servers/collector.hpp::kHistoryCap`.
 
 ### memoryd-9121
 
@@ -334,7 +336,7 @@ These are product requirements, not implementation notes; each is pinned by name
   product.
 - **behaviour-degraded** — the board reporting `status:"degraded"` while exactly one host row is
   stale is the specified reading (D-4); **do not weaken it to hide a down host.** The pin stands at
-  `src/tests/test_collector.cpp:339-350`.
+  `src/tests/test_collector.cpp`'s `collector/staleness_with_injected_clock`.
 - **behaviour-transport-none** — `transport=none` is legal: a host row with no serve is a valid
   configuration; the collector may mark such a host ready from its memoryd slot, and `scrape_memory`
   deliberately never stamps serve state.
@@ -346,10 +348,10 @@ These are product requirements, not implementation notes; each is pinned by name
   carry the ending the resolver looks for.
 - **behaviour-shutdown-order** — everything a request handler can touch — the studio Stores, the
   collector — is declared **before** the HTTP server in `control_server`'s main
-  (`src/servers/control_server.cpp:621`; `:680`; `:689`); `srv.stop()` joins every worker before
-  locals unwind, and `~Server` calls `stop()` as the belt. Reordering those declarations, or
-  returning between `srv.start()` and the stop sequence
-  (`src/servers/control_server.cpp:892-900`), lets handlers reach destroyed Stores.
+  (`src/servers/control_server.cpp`: `coll`, then `studio`, then `srv`); `srv.stop()` joins every
+  worker before locals unwind, and `~Server` calls `stop()` as the belt. Reordering those
+  declarations, or returning between `srv.start()` and the stop sequence at the end of `main`,
+  lets handlers reach destroyed Stores.
 - **behaviour-no-model-names** — no model names in the tree: model identity is an input and
   selection arrives as argv; a hardcoded model name is a defect.
 - **behaviour-zero-getenv** — zero-getenv under `src/servers/` and `src/core/`: every knob arrives
@@ -430,10 +432,13 @@ These are product requirements, not implementation notes; each is pinned by name
 - **data-root-creates-nothing** — building the store reads the persisted prefs and **creates no directory**; directories come into being with the first thing written into them.
 - **run-inherits-page-switch** — the three switches (`tiling`, `sage_attn`, `cpu`) are stored by `POST /api/prefs`, and
   a run that names none of them takes **the switch the page left standing**: the server reads them when it builds the
-  run and hands them to the engine through the load options (`iea_load`'s `opts_json`, `engine_api.h:137` — the server
-  today hands `{}` at `imagesvc.cpp:1351`, which is the gap). A switch that only works when a run happens to name it
-  is a defect. `page-law`'s sentence — that the page posts the switches to `/api/prefs` and not into the generate body
-  — states the same obligation from the page's side; it does not license the server to drop them.
+  run and hands them to the engine through the load options (`iea_load`'s `opts_json`,
+  `src/engine/engine_api.h::iea_load` — the load door composes them from the standing switches through
+  `switches_opts_json` in `src/servers/imagesvc.cpp::Store::load`, and the run-build path `Store::enqueue`
+  reads the same standing set and refuses a run the resident context cannot honour). A switch that only
+  works when a run happens to name it is a defect. `page-law`'s sentence — that the page posts the
+  switches to `/api/prefs` and not into the generate body — states the same obligation from the page's
+  side; it does not license the server to drop them.
 
 
 - **engine-seam** — the image engine stands behind one library, as a separate library, never
@@ -445,8 +450,8 @@ These are product requirements, not implementation notes; each is pinned by name
   the card list is a runtime scan of the weights directory, one card per file, `holds` set only by
   residency recompute.
 - **door-census** — door census: 29 rows — 16 `/api/image/*` doors plus 13 page-name aliases — table
-  `src/servers/imagesvc.cpp:852-884`, wiring `:2587-2625`. The table **is** the surface; one handler
-  per unique path, verb gate inside.
+  `src/servers/imagesvc.cpp::k_doors`, wiring in `serve_post` (verbs) and `register_page_names`
+  (aliases). The table **is** the surface; one handler per unique path, verb gate inside.
 
 ### forms-and-quantization
 
@@ -471,8 +476,8 @@ These are product requirements, not implementation notes; each is pinned by name
   stamped) and the load's cost goes to the timings ledger. `unload` returns one card's memory and
   keeps the files; a card a job is drawing on cannot be released under it; a card with nothing
   resident answers that there is no memory to return.
- - **container-law** — the engine accepts **safetensors, gguf and ckpt by name** and refuses any other container by name at
-  `src/seam/sd_backend.cpp:171-184`; the on-disk safetensors checkpoints are supported input directly —
+  - **container-law** — the engine accepts **safetensors, gguf and ckpt by name** and refuses any other container by name at
+  `src/seam/sd_backend.cpp::iea_can_open`; the on-disk safetensors checkpoints are supported input directly —
   the vendored engine reads them without a bridge.
 
 ### the-run
@@ -641,14 +646,14 @@ These are product requirements, not implementation notes; each is pinned by name
   issues, pull approvals, a CI-style build runner, remotes with explicit identity, and
   clone/fetch/push over the git wire. Conformance is measured against the key functionality of the
   spec, not against a door count.
-- **census** — the shipped door table is `src/servers/projectsvc.cpp:11490` (the `doors()`
-  accessor, whose `kDoors` array opens at `:11491`; `register_doors` at
-  `:12258` is the wiring that consumes it) — **63 rows / 55 unique paths (26 GET / 37 POST)**.
+- **census** — the shipped door table is `src/servers/projectsvc.cpp::doors()` (the accessor over
+  its `kDoors` array; `register_doors` is the wiring that consumes it) — **63 rows / 55 unique
+  paths (26 GET / 37 POST)**.
   Counting method: one row per `{path, method}` pair, `paths` counting distinct paths, so the
   **eight** paths carrying both verbs are `/api/project/pulls`, `issues`, `meta`, `builds`,
   `settings`, `tags` and — added with the ssh doors — `keys` and `trust-host`. Wiring is exact-match
-  with the allow-list built **from the table** (`:11944-11952`), and a table row whose verb has no
-  body answering it is caught as table-vs-wiring drift (GET at `:11627`, POST at `:11665`). The
+  with the allow-list built **from the table** (in `register_doors`), and a table row whose verb has no
+  body answering it is caught as table-vs-wiring drift (GET in `serve_get`, POST in `serve_post`). The
   pages **name** 32 of the 54, counted as the full literal path string appearing in `web/*.html` or
   `web/*.js` (54 paths, 15 web files). Four of the 22 unnamed — `commit`,
   `fetch`, `push`, `search` — the pages nevertheless **call**, each assembled from the bare
@@ -660,9 +665,9 @@ These are product requirements, not implementation notes; each is pinned by name
   named nor called by any panel, which is a fact about the pages and not a missing door.
   **The census is pinned twice and both pins move with the table**:
   `projectsvc/the_door_table_holds_the_census_and_no_sibling_answers`
-  (`src/tests/test_projectsvc.cpp:546`, asserting the four numbers at `:549`, `:591-592`, `:606`) and
+  (`src/tests/test_projectsvc.cpp`) and
   `tags/every_tag_door_row_answers_the_quartet_and_the_table_counts_the_new_rows`
-  (`src/tests/test_projectsvc_tags.cpp:403`, asserting them at `:432-435`). Moving one and not the
+  (`src/tests/test_projectsvc_tags.cpp`). Moving one and not the
   other reds the `tags` suite — measured, not hypothetical: the four numbers independently recounted
   from the table text, agreeing.
 - **prefix-correction** — the design document's door map (§ 11) is written under `/project/api/…`.
@@ -768,7 +773,7 @@ data/projects/
   **streamed straight into a temp file handed to the receiver — never all in memory**; the cap is
   configurable with **512 MiB for git doors and 1 MiB everywhere else**, and the git doors bypass the JSON
   body cap by exactly that mechanism, additively, so no other door's limit moves.
-  Caps at `src/core/http_server.cpp:40-47`
+  Caps at `src/core/http_server.cpp::kMaxBodyBytes` and `::kGitMaxBodyBytes`
 
 ### testing-law
 
@@ -933,77 +938,77 @@ Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-cor
 - **audio-scope** — the audio studio is the `/voice/api/*` doors in `src/servers/voicesvc.cpp`,
   mounted on fleet-control and gate-covered like `/api/`; scope law: **qwen3-TTS only** — no second
   engine, no STT spine, nothing resembling the old multi-engine surface.
-- **door-table** — door table `src/servers/voicesvc.cpp:947-957` — the `doors()` function; the
-  11-entry literal spans `:948-955`. Census: **11 exact doors + 3 segment prefixes**. The prefix
+- **door-table** — door table `src/servers/voicesvc.cpp::doors()`; the 11-entry literal stands
+  inside it. Census: **11 exact doors + 3 segment prefixes**. The prefix
   routes add `/voice/api/models/`,
-  `/voice/api/voices/`, `/voice/api/jobs/` (`:1059`, `:1097`, `:1120`) plus the byte door
-  `/voice/audio/` (`:1141`).
+  `/voice/api/voices/`, `/voice/api/jobs/` (registered in `register_page_names`) plus the byte door
+  `/voice/audio/` (also `register_page_names`).
 
 | exact door | verb | answers | dispatch |
 |---|---|---|---|
-| `/voice/api/status` | GET | `engine_standing`, `why`, the three directories, and counts for `cards`, `library`, `presets`, `resident` (`voicesvc.cpp:229-244`) | `:964` |
-| `/voice/api/model-cards` | GET | one card per model dir under `voices/models` — a flat card list; the paginated alternative is known and kept as-is (`voicesvc.cpp:246-263`) | `:968` |
-| `/voice/api/model-stats` | GET | per-model `files`/`bytes`/`resident` and `total_bytes` (`voicesvc.cpp:265-294`) | `:972` |
-| `/voice/api/library` | GET | every finished wav, each row carrying its byte-door path (`voicesvc.cpp:296-314`) | `:976` |
-| `/voice/api/voices` | GET | saved voice presets | `:980` |
-| `/voice/api/library/delete` | POST | `{name\|id\|file}` — one render gone (`:998-1007`) | `:998` |
-| `/voice/api/voices/save` | POST | preset body → `voice_save`; refuses a name carrying no `.wav` in words: `…carries no .wav: saved this way the voice can never speak` (`:466`) | `:1008-1009` |
-| `/voice/api/voices/rename` | POST | `{from, to}` (`:1011-1013`); refuses a new name carrying no `.wav` (`:525`) — the save door's orphan law carried across | `:1010-1016` |
-| `/voice/api/voices/delete` | POST | `{name}` (`:1017-1022`) | `:1017` |
-| `/voice/api/speak` | POST | text + voice + model → `{job_id, state:"done", wav:"/voice/audio/<name>"}` (`:1027-1033`) | `:1023-1033` |
-| `/voice/api/listen` | POST | refuses in words: `this board carries no speaker you can listen through; the render stands in the library` (`:1036-1041`) — there is no second engine | `:1035-1042` |
+| `/voice/api/status` | GET | `engine_standing`, `why`, the three directories, and counts for `cards`, `library`, `presets`, `resident` (`voicesvc.cpp::Store::status_doc`) | `serve_get` |
+| `/voice/api/model-cards` | GET | one card per model dir under `voices/models` — a flat card list; the paginated alternative is known and kept as-is (`voicesvc.cpp::Store::model_cards_json`) | `serve_get` |
+| `/voice/api/model-stats` | GET | per-model `files`/`bytes`/`resident` and `total_bytes` (`voicesvc.cpp::Store::model_stats_json`) | `serve_get` |
+| `/voice/api/library` | GET | every finished wav, each row carrying its byte-door path (`voicesvc.cpp::Store::library_json`) | `serve_get` |
+| `/voice/api/voices` | GET | saved voice presets (`voicesvc.cpp::Store::voices_json`) | `serve_get` |
+| `/voice/api/library/delete` | POST | `{name\|id\|file}` — one render gone (`voicesvc.cpp::Store::library_delete`) | `serve_post` |
+| `/voice/api/voices/save` | POST | preset body → `voice_save`; refuses a name carrying no `.wav` in words: `…carries no .wav: saved this way the voice can never speak` (`voicesvc.cpp::Store::voice_save`) | `serve_post` |
+| `/voice/api/voices/rename` | POST | `{from, to}` (`voicesvc.cpp::Store::voice_rename`); refuses a new name carrying no `.wav` — the save door's orphan law carried across | `serve_post` |
+| `/voice/api/voices/delete` | POST | `{name}` (`voicesvc.cpp::Store::voice_delete`) | `serve_post` |
+| `/voice/api/speak` | POST | text + voice + model → `{job_id, state:"done", wav:"/voice/audio/<name>"}` (`voicesvc.cpp::Store::speak`) | `serve_post` |
+| `/voice/api/listen` | POST | refuses in words: `this board carries no speaker you can listen through; the render stands in the library` (`voicesvc.cpp::serve_post`) — there is no second engine | `serve_post` |
 
 - **segment-doors** — segment-shaped doors are prefix routes because the exact table answers
-  same-path only (`http_server.hpp:64-66`); the registrations stand in the prefix table below.
+  same-path only (`http_server.hpp::route`); the registrations stand in the prefix table below.
 
 | prefix | registered | answers |
 |---|---|---|
-| `/voice/api/models/` | `:1059` | `<id>/load` (`:1075-1083`) and `<id>/unload` (`:1084-1091`) — model cards and residency. **Note the trailing slash** — this router does not redirect, and `GET /voice/api/models` is a wrong request shape, not a missing door |
-| `/voice/api/voices/` | `:1097` | `<name>` — one saved voice (`:1110-1118`) |
-| `/voice/api/jobs/` | `:1120` | `<id>` — the job doc; a job that never stood is answered with a refusal in words (`:1132-1139`) |
-| `/voice/audio/` | `:1141-1159` | the byte door: finished render bytes, `Content-Type: audio/wav`, `Cache-Control: no-store` |
+| `/voice/api/models/` | `register_page_names` | `<id>/load` and `<id>/unload` — model cards and residency (`Store::model_load` / `Store::model_unload`). **Note the trailing slash** — this router does not redirect, and `GET /voice/api/models` is a wrong request shape, not a missing door |
+| `/voice/api/voices/` | `register_page_names` | `<name>` — one saved voice (`Store::voice_named`) |
+| `/voice/api/jobs/` | `register_page_names` | `<id>` — the job doc (`Store::job_doc`); a job that never stood is answered with a refusal in words |
+| `/voice/audio/` | `register_page_names` | the byte door (`Store::audio_bytes`): finished render bytes, `Content-Type: audio/wav`, `Cache-Control: no-store` |
 
 - **byte-door-law** — the byte door serves exactly those files and nothing else — the law comment at
-  `voicesvc.cpp:1-6`; a name that travels is a door out of the directory this server keeps
-  (`plain_name`, `:82-98`: no path, no `.`/`..`); base64 garbage decodes empty and the door refuses
-  in words rather than writing (`:114-115`). Every non-2xx answers the honesty shape
-  `{code,message,detail,hint}` via `honesty_json` + `ops::status_for` (`:28-46`).
+  the top of `voicesvc.cpp`; a name that travels is a door out of the directory this server keeps
+  (`voicesvc.cpp::plain_name`: no path, no `.`/`..`); base64 garbage decodes empty and the door refuses
+  in words rather than writing (`voicesvc.cpp::b64_decode`). Every non-2xx answers the honesty shape
+  `{code,message,detail,hint}` via `voicesvc.cpp::honesty_json` + `ops::status_for`.
 - **frozen-defaults** — the frozen generation defaults: when a caller sets nothing, the door passes
   the seam's own defaults — `max_audio_tokens` 4096, `temperature` 0.9, `top_p` 1.0, `top_k` 50,
   `n_threads` 4, `repetition_penalty` 1.05, `language_id` 2050 (en), `ref_code_path` null — and a
   body carrying none of the fields yields that frozen set byte-for-byte. The door loads them through
-  `speak_params_from` (`src/servers/voicesvc.cpp:577-693`, called at `:787`): the frozen set comes
-  from the seam's `defaults()` and is never copied (`:585-586`), and the body may set seven of the
-  eight fields within the door's ranges (`:604-686`) — `temperature` [0,1] (0 = greedy), `top_p`
+  `speak_params_from` (`src/servers/voicesvc.cpp::speak_params_from`, called from `Store::speak`):
+  the frozen set comes from the seam's `defaults()` and is never copied, and the body may set seven
+  of the eight fields within the door's ranges — `temperature` [0,1] (0 = greedy), `top_p`
   (0,1], `top_k` >= 0 (0 disables), `n_threads` >= 1, `max_audio_tokens` >= 1, `repetition_penalty`
   > 0 (the door's law), `language_id` any integer the C type holds. The eighth, `ref_code_path`, is
-  refused through the door — "the engine's escape hatch, not a door's" (`:687-691`) — a shape choice,
+  refused through the door — "the engine's escape hatch, not a door's" — a shape choice,
   not a permanent no. ICL lands as a voice-library reference the server resolves. An omission is
-  never range-checked — "omitted means default" is the law the page reads (`:587-601`).
+  never range-checked — "omitted means default" is the law the page reads.
 - **seam-table** — the seam resolves twelve of its fifteen vendor functions — `src/tts/seam.hpp` over
   the dlopen'd `qwen3tts_c_api.h`. Three symbols are marked "resolved, called by no door": they are
-  required at open (`seam.hpp:83-87`) but no door calls them — the status door reads `seam_.h`
-  (`voicesvc.hpp:71`), the wav header reads the audio struct's own `sample_rate` field
-  (`voicesvc.cpp:893`), and refusal text is the Store's own `engine_why_` (`voicesvc.cpp:233`,
-  `:798`).
+  required at open (`seam.hpp::Seam::open`) but no door calls them — the status door reads `seam_.h`
+  (`voicesvc.hpp::Store::engine_standing`), the wav header reads the audio struct's own
+  `sample_rate` field (`voicesvc.cpp::Store::speak`), and refusal text is the Store's own
+  `engine_why_` (`voicesvc.cpp::Store::status_doc`, `voicesvc.cpp::Store::speak`).
 
 | vendor C API | header | in seam | reached by a door |
 |---|---|---|---|
-| `qwen3_tts_default_params` | `:35` | yes `:67` | `speak` via `speak_params_from` (`voicesvc.cpp:787`) |
-| `qwen3_tts_create` | `:41` | yes `:68` | model open (`voicesvc.cpp:837`) |
-| `qwen3_tts_is_loaded` | `:44` | yes `:69` | resolved, called by no door (required at open) |
-| `qwen3_tts_synthesize` | `:48` | yes `:70` | `POST /voice/api/speak` (`voicesvc.cpp:881`) |
-| `qwen3_tts_sample_rate` | `:51` | yes `:79` | resolved, called by no door — the wav header reads the audio struct's field (`voicesvc.cpp:893`) |
-| `qwen3_tts_free_audio` | `:54` | yes `:80` | cleanup (`voicesvc.cpp:894`) |
-| `qwen3_tts_destroy` | `:57` | yes `:81` | cleanup (`:862`, `:875`, `:885`, `:896`) |
-| `qwen3_tts_get_error` | `:90` | yes `:82` | resolved, called by no door — refusals carry the Store's `engine_why_` |
-| `qwen3_tts_synthesize_with_voice_file` | `:62` | yes `:71-72` | `speak` with `voice` naming a preset (`voicesvc.cpp:871`) |
-| `qwen3_tts_extract_embedding_file` | `:78` | yes `:75-76` | — |
-| `qwen3_tts_synthesize_with_embedding` | `:85` | yes `:77-78` | — |
-| `qwen3_tts_synthesize_in_context` | `:97` | yes `:73-74` | `speak` with a reference pair via the in-context dispatch (`voicesvc.cpp:868`) |
-| `qwen3_tts_synthesize_with_voice_samples` | `:69` | **no** | — |
-| `qwen3_tts_synthesize_streaming` | `:113` | **no** | — |
-| `qwen3_tts_synthesize_in_context_streaming` | `:117` | **no** | — |
+| `qwen3_tts_default_params` | `qwen3tts_c_api.h` | yes `seam.hpp` | `speak` via `speak_params_from` |
+| `qwen3_tts_create` | `qwen3tts_c_api.h` | yes `seam.hpp` | model open (`voicesvc.cpp::Store::speak`) |
+| `qwen3_tts_is_loaded` | `qwen3tts_c_api.h` | yes `seam.hpp` | resolved, called by no door (required at open) |
+| `qwen3_tts_synthesize` | `qwen3tts_c_api.h` | yes `seam.hpp` | `POST /voice/api/speak` |
+| `qwen3_tts_sample_rate` | `qwen3tts_c_api.h` | yes `seam.hpp` | resolved, called by no door — the wav header reads the audio struct's field (`voicesvc.cpp::Store::speak`) |
+| `qwen3_tts_free_audio` | `qwen3tts_c_api.h` | yes `seam.hpp` | cleanup (`voicesvc.cpp::Store::speak`) |
+| `qwen3_tts_destroy` | `qwen3tts_c_api.h` | yes `seam.hpp` | cleanup (`voicesvc.cpp::Store::speak`) |
+| `qwen3_tts_get_error` | `qwen3tts_c_api.h` | yes `seam.hpp` | resolved, called by no door — refusals carry the Store's `engine_why_` |
+| `qwen3_tts_synthesize_with_voice_file` | `qwen3tts_c_api.h` | yes `seam.hpp` | `speak` with `voice` naming a preset (`voicesvc.cpp::Store::speak`) |
+| `qwen3_tts_extract_embedding_file` | `qwen3tts_c_api.h` | yes `seam.hpp` | — |
+| `qwen3_tts_synthesize_with_embedding` | `qwen3tts_c_api.h` | yes `seam.hpp` | — |
+| `qwen3_tts_synthesize_in_context` | `qwen3tts_c_api.h` | yes `seam.hpp` | `speak` with a reference pair via the in-context dispatch (`voicesvc.cpp::Store::speak`) |
+| `qwen3_tts_synthesize_with_voice_samples` | `qwen3tts_c_api.h` | **no** | — |
+| `qwen3_tts_synthesize_streaming` | `qwen3tts_c_api.h` | **no** | — |
+| `qwen3_tts_synthesize_in_context_streaming` | `qwen3tts_c_api.h` | **no** | — |
 
 - **named-not-owed** — named, not owed: `synthesize_streaming` and `synthesize_in_context_streaming`
   (they change the transport contract, and the surface is file-over-byte-door today) and
@@ -1011,43 +1016,44 @@ Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-cor
 - **owed-order** — the owed order: ICL cloning, then embedding extract/cache, then
   the frozen params. The first rank has landed through the door: `speak` resolves a voice reference —
   audio standing at `<stem>.wav` in the presets directory, a transcript beside it at `<stem>.txt`
-  (`voicesvc.hpp:116-130`, `resolve_voice_reference` at `voicesvc.cpp:695`) — and dispatches through
+  (`voicesvc.hpp::VoiceReference`, `voicesvc.cpp::resolve_voice_reference`) — and dispatches through
   `speak_with_reference`, which answers the absence of the symbol in words rather than calling
   through it. What remains owed: the live witness — a real reference speaking through the engine on a
   box that holds one — and the embedding rank, whose doors no page flow asks for yet.
 - **data-root** — the data root: three directories under the studio's `data_root`, the same Option A
   derivation control_server applies to `images/` and `projects/`; no getenv, no second knob — paths
-  arrive ready-made from the caller (`voicesvc.hpp:7-15`) and the status door reports the three
-  directories (`voicesvc.cpp:234-236`); table below.
+  arrive ready-made from the caller (`voicesvc.hpp::Store::Paths`) and the status door reports the
+  three directories (`voicesvc.cpp::Store::status_doc`); table below.
 
 | directory | what lives in it |
 |---|---|
-| `<data_root>/voices/models` | one subdirectory per installed voice model; `qwen3_tts_create()` wants the directory holding the two GGUF files (`qwen3tts_c_api.h:37-40`) |
-| `<data_root>/voices/library` | every finished wav kept, named by its job (`v<seq>.wav`, `voicesvc.cpp:900-902`) |
+| `<data_root>/voices/models` | one subdirectory per installed voice model; `qwen3_tts_create()` wants the directory holding the two GGUF files (`qwen3tts_c_api.h::qwen3_tts_create`) |
+| `<data_root>/voices/library` | every finished wav kept, named by its job (`v<seq>.wav`, `voicesvc.cpp::Store::speak`) |
 | `<data_root>/voices/presets` | saved voice references the page may speak with |
 
 - **job-model** — the job model: `Job {id, state done|failed, output, error, text, voice, model}`
-  (`voicesvc.hpp:74-82`); sequential `v<seq>` ids (`:93`, `voicesvc.cpp:900`). **Speak is synchronous
+  (`voicesvc.hpp::Store::Job`); sequential `v<seq>` ids (`voicesvc.hpp::Store::next_seq_`, minted in
+  `voicesvc.cpp::Store::speak`). **Speak is synchronous
   end-to-end**: a done render lands in the library under its job name and the speak door answers with
-  its byte-door path immediately (`voicesvc.cpp:1023-1033`). A job-poll door would be the smallest
+  its byte-door path immediately (`voicesvc.cpp::serve_post`'s speak branch). A job-poll door would be the smallest
   honest extension if renders ever outlive a request — **named, not owed**: consumers depend on the synchronous answer.
 - **closed-seam-history** — the closed-seam and broken-pin history: the seam resolves its symbols
-  optional (`seam.hpp:45-46`, `:83-87`), and a library-less box keeps the seam closed: a wrong
-  library path is a reported absence, never a boot failure (`voicesvc.hpp:43-45`). The current code
-  carries the lesson at three points: `speak_params_from` never calls through a null `defaults`
-  (`voicesvc.cpp:585-586`); the params law runs before the machine is consulted but the
-  engine-stood guard answers the absence (`:783-801`); and the pin
-  `a_well_formed_speak_against_a_closed_seam_answers_the_absence_sentence` (`test_voicesvc.cpp:491`)
-  runs both directions.
+  optional (`seam.hpp::Seam::open`), and a library-less box keeps the seam closed: a wrong
+  library path is a reported absence, never a boot failure (`voicesvc.cpp::Store::Store`). The
+  current code carries the lesson at three points: `speak_params_from` never calls through a null
+  `defaults` (`voicesvc.cpp::speak_params_from`); the params law runs before the machine is
+  consulted but the engine-stood guard answers the absence (`voicesvc.cpp::Store::speak`); and the
+  pin `a_well_formed_speak_against_a_closed_seam_answers_the_absence_sentence`
+  (`test_voicesvc.cpp`) runs both directions.
 - **page-wav-law** — the page's wav law: every name the page posts to the keep door carries the
-  `.wav` ending the resolver needs: `wavVoiceName` (`web/voice.js:1496-1502`) keeps `safeVoiceName`'s
-  plain-name law — no path, no traversal, the page's characters, the page's 64-name cap
-  (`web/voice.js:1587-1594`) — and appends the ending, trimming the stem so the cap stays whole. The three save
-  hands route through it: the file keep hand converts at `web/voice.js:1612` and posts at `web/voice.js:1628-1631`; the
-  recording hand posts `wavVoiceName("take-" + Date.now())` at `web/voice.js:1891-1894`; the create-keep hand
-  converts at `web/voice.js:2619` and posts at `web/voice.js:2638-2642`. The rename hand posts the rename door's own body —
-  `{from, to}` at `:1507-1510`, the new name formed by `wavVoiceName` — and the rename door refuses a
-  new name carrying no `.wav`, the save door's orphan law carried across (`voicesvc.cpp:525`).
+  `.wav` ending the resolver needs: `web/voice.js::wavVoiceName` keeps `web/voice.js::safeVoiceName`'s
+  plain-name law — no path, no traversal, the page's characters, the page's 64-name cap — and
+  appends the ending, trimming the stem so the cap stays whole. The three save
+  hands route through it: the file keep hand converts and posts in `web/voice.js::keepFile`; the
+  recording hand posts `wavVoiceName("take-" + Date.now())` in `web/voice.js::keepTheTake`; the create-keep hand
+  converts and posts in `web/voice.js::createNow`. The rename hand posts the rename door's own body —
+  `{from, to}` from the voice library's rename hand, the new name formed by `wavVoiceName` — and the rename door refuses a
+  new name carrying no `.wav`, the save door's orphan law carried across (`voicesvc.cpp::Store::voice_rename`).
 
 - **resident-handle-law** — resident models are a **strict map**: a handle is destroyed **exactly** when
   the unload door says so or the `Store` dies, and nothing else may free one.
@@ -1087,20 +1093,21 @@ Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-cor
   log has an external, checkable identity. `memoryctl` initializes and controls it.
 - **store-hook-dialect** — the hooks are **copies of `memoryctl` — one binary, no second dialect**
   (the hook is the same binary under the name `pre-commit`, and the dispatched mode is the name;
-  `src/servers/memoryctl.cpp:18`, `:831`)
+  `src/servers/memoryctl.cpp::main` dispatches on the binary's own basename)
 - **store-fold** — the fold compiles events into `views/context.md` — agents read the fold; the raw
   log answers audit. Published identity is the **fold sha**: `memory_status` reports "last fold sha",
   and byte-identical fold output is the golden gate — a fold that changes without its events changing
   is a red run.
 - **store-fold-witness** — the fold path and its "do not edit" header stand in the store core
-  (`src/core/store.cpp:1262-1263`).
+  (`src/core/store.cpp::fold_collect`).
 - **store-scopes** — scopes: claims carry a scope; the fixed set is `fleet` (shared), `prefs` (this
   host/agent's own) and the eight boxes `x1`, `r9`, `um780`, `nuc`, `msi`, `n100`, `r9under`, `r1`,
-  with a `project:<token>` family above them (`src/core/store.cpp:85-87`, `:652`) — a `prefs`-scoped
+  with a `project:<token>` family above them (`src/core/store.cpp::kFixedScopes`; the validation
+  sentence lives in `collect_event_shape`) — a `prefs`-scoped
   recall returns only the prefs claim while an unscoped recall returns both.
 - **store-scopes-pin** — the scope separation is pinned apart by test.
 - **store-shape** — store shape: `events/*.jsonl` → `views/claims/<scope>.jsonl` +
-  `views/context.md` (`src/core/store.hpp:233`); the sessions side table lives under the store
+  `views/context.md` (`src/core/store.hpp::fold_collect`); the sessions side table lives under the store
   root at `store_root/sessions/` (append-only `index.jsonl` + content-addressed blobs).
 - **store-sessions-side-table** — sessions side table: pushed session deltas (from
   `src/servers/session_push.cpp`) land in a store-managed table served at `/api/sessions*` — the
@@ -1132,13 +1139,14 @@ The claim ladder:
   `assert`/`amend` birth the claim **enabled**; `demote`/`retire` stamp `dropped` (terminal: no
   un-drop op exists); `disable` stamps `disabled`; `enable` stamps `enabled`; `flag` stamps `review`
   (live throughout — visible-but-inert); `unflag` returns to `enabled`. The operator path
-  `Service::lifecycle_op` (`src/servers/memoryd_svc.cpp:2605`) rides the **same event sequence**
+  `Service::lifecycle_op` (`src/servers/memoryd_svc.cpp::Service::lifecycle_op`) rides the **same event sequence**
   `memory_write` uses — "One action, one event, applied through the SAME sequence memory_write's"
-  (`src/servers/memoryd_svc.cpp:2581`) — no out-of-band mutations.
+  (the law comment above `lifecycle_op`) — no out-of-band mutations.
 - **claim-disable-now** — disable is now, not after a fold — a disabled claim is gone from
   `memory_recall` immediately and never folded.
 - **claim-disable-pin** — the exclusion is pinned in both directions and back: disable excludes
-  recall and context, enable returns to both (`src/tests/test_memoryd_lifecycle.cpp:246`, `:272`).
+  recall and context (`memdlc/disable_excludes_recall`, `memdlc/disable_excludes_context`), enable
+  returns to both (`memdlc/enable_returns_to_both`) — `src/tests/test_memoryd_lifecycle.cpp`.
 - **claim-drop-f1** — drop is refused while a claim is **disabled** or already dropped, and a live
   claim (enabled or review) goes to T4, mirrored exactly by memoryd_svc's accept/reject matrix and
   pinned by `drop_is_terminal_counted_t4`; disable takes effect now, not after a fold, so a disabled
@@ -1175,8 +1183,8 @@ The four tools:
   through BM25 over `index_all_`, which is built from the FULL lifecycle set beside the live `index_`,
   and the live corpus is **never widened**. The two indexes are pinned apart by test, never by
   comment: with the SAME query text the browse index returns the disabled claim and `memory_recall`
-  returns nothing (`src/servers/memoryd.cpp:9-11`; `src/servers/memoryd_svc.hpp:405-410`;
-  `src/servers/memoryd_svc.hpp:550-554`).
+  returns nothing (the door map at the top of `src/servers/memoryd.cpp`; the `/api/claims`
+  two-index law comment and the `index_` / `index_all_` members in `src/servers/memoryd_svc.hpp`).
 - **mcp-harness** — harness integration: the fleet's DSH agents connect through the repo-carried
   bundle `mcp-bundles/memory`: every harness session gets `memory__memory_write|recall|context|status`
   as first-class tools.
@@ -1185,7 +1193,8 @@ The four tools:
   believe is auditable down to its event.
 - **injection-named-enemy** — injection is a **named enemy**: the templated-prompt boundary is
   guarded — marker-shaped stop bytes are **constructed from hex, never spelled**
-  (`src/runner/route.cpp:26-40`), so nothing in the stop list ever derives from fuel or prompt
+  (`src/runner/route.cpp`'s hex-built stop-byte family: `mk`, `kImStart`, `kImEnd`, `kImSep`,
+  `kThinkOpen`, `kThinkClose`), so nothing in the stop list ever derives from fuel or prompt
   bytes — and a `session_delta` payload is stored verbatim as opaque data: the tree ships no
   marker-syntax refusal of a forged role line, because no ingest law in this tree parses or
   forges role-shaped lines inside stored payload text; the enforcement point is the consumer,
@@ -1214,7 +1223,7 @@ session deltas and unjudged claims are processed in bulk, in four stages:
 - **dream-templated-certified** — the templated shape is certified, not trusted. `--print-prompt-hex`
   dumps the fully-templated prompt (hex only, ever) for the suite smoke hook and the `ck-3b` cert:
   after model load, BEFORE any generate, zero network, zero generation, and the dump is hex bytes
-  only. The template never leaks into generated output text (`src/runner/engine.hpp:33-38`).
+  only. The template never leaks into generated output text (`src/runner/engine.hpp::Engine::generate`'s contract).
 - **dream-no-prose-prompts** — there are no prose prompt strings in the tree — the prompt *is* the
   claim/fuel JSONL under the model's template; a design decision of record. Negative form: a grep for
   prose-prompt shapes (`You are`, `system prompt`, `prompt = "`) under `src/runner` returns no
@@ -1237,13 +1246,13 @@ The `ck-` certs:
 
 | cert | what it certifies | witness |
 |---|---|---|
-| hook proof | store update through the hook binary round-trips (P2 gate) | `src/servers/memoryctl.cpp:848-849` |
-| fold sha identity | re-fold byte-identical; golden records never drift | `src/core/store.hpp:116` |
-| `ck-3a` | runner input discipline — fuel/prompt bytes never in the stop path | `src/runner/route.cpp:4-5` |
-| `ck-3b` | templated-prompt shape certified via `--print-prompt-hex` + suite smoke | `src/runner/main.cpp:188-223`; `src/tests/test_runner_route.cpp:1-3` |
-| `ck-3c` | extraction/judge output discipline on the host (Vulkan, MiniCPM era) | `src/tests/test_runner_window.cpp:1-4` |
+| hook proof | store update through the hook binary round-trips (P2 gate) | `src/servers/memoryctl.cpp::main`'s basename dispatch |
+| fold sha identity | re-fold byte-identical; golden records never drift | `src/core/store.hpp::sha256_hex`'s published-identity law |
+| `ck-3a` | runner input discipline — fuel/prompt bytes never in the stop path | `src/runner/route.cpp`'s file-header G16 law |
+| `ck-3b` | templated-prompt shape certified via `--print-prompt-hex` + suite smoke | `src/runner/main.cpp`'s `--print-prompt-hex` hook; `src/tests/test_runner_route.cpp`'s file-header suite law |
+| `ck-3c` | extraction/judge output discipline on the host (Vulkan, MiniCPM era) | `src/tests/test_runner_window.cpp`'s file-header law |
 | `ck-3d` | **cross-build parity**: gold records rerun through the alternate runner build — or a documented tolerance. **Until it passes, heavy extraction stays on the certified path** | no `ck-3d` artifact exists anywhere in `src/` — the cert has not run |
-| zero-migration golden gate | lifecycle never rewrites history; drop is gated on liveness | `src/servers/memoryd_svc.cpp:2688-2708`; `src/tests/test_memoryd_lifecycle.cpp:401` |
+| zero-migration golden gate | lifecycle never rewrites history; drop is gated on liveness | `src/servers/memoryd_svc.cpp::Service::lifecycle_op`; `memdlc/drop_is_terminal_counted_t4` in `src/tests/test_memoryd_lifecycle.cpp` |
 
 ## sessions
 
@@ -1283,8 +1292,8 @@ The `ck-` certs:
   unless `--allow-gaps`.
 - **sessioncat-recover-pin** — the recover law is pinned by the suite.
 - **sessioncat-snap** — SHA-256 FIPS vectors are pinned in the suite
-  (`src/tests/test_sessioncat.cpp:82-87`); base64 decoding and image-magic sniffing are pinned
-  by nine cases (`src/tests/test_sessioncat.cpp:189-383`), the data-URL prefix branch included:
+  (`src/tests/test_sessioncat.cpp`'s `sha256_*` cases); base64 decoding and image-magic sniffing are pinned
+  by nine cases (`b64_*` and `image_b64_*`), the data-URL prefix branch included:
   the documented prefix sniffs clean, every other prefixed shape refuses.
 
 ### sessionweb
@@ -1305,17 +1314,18 @@ The `ck-` certs:
   corpus root**; a path outside it is a refusal, not a normalization.
 - **sessionweb-index-cache** — the list is served from a cache keyed by **size and mtime**: an unchanged
   file is answered from cache, a changed one re-indexes, and a file whose mtime cannot be read says so
-  rather than serving stale bytes (`src/tools/sessionweb.cpp:73`).
+  rather than serving stale bytes (`src/tools/sessioncat.hpp::index_cached`; the list door reports an
+  unreadable file in its row, never silently dropping it).
 - **sessionweb-forensic-law** — **payload bytes reach disk only through `extract` into the quarantine
   dir**, and derived content — stitched output included — lands there too, never in the tree; the
   quarantine dir may not sit inside the indexed root, because that is the accident class where the
-  surface indexes its own output (`src/tools/sessionweb.cpp:18`).
+  surface indexes its own output (the law comment at the top of `src/tools/sessionweb.cpp`).
 - **sessionweb-arm-confirm** — export is a two-step door: **ARM** names what would be written, **CONFIRM**
   writes it, and a payload is never written on the first hand.
 - **sessionweb-caps-flagged** — the surface is bounded by **documented caps and capped row counts**
-  (`src/tools/sessionweb.cpp:15-16`), and **truncation is flagged per row** on the wire — every
+  (the law comment at the top of `src/tools/sessionweb.cpp`), and **truncation is flagged per row** on the wire — every
   truncated message, tool argument, and result preview carries its own flag
-  (`src/tools/sessionweb.cpp:273`), so a shortened view is never mistaken for the whole record.
+  (`src/tools/sessioncat.hpp::truncate_flagged`), so a shortened view is never mistaken for the whole record.
 - **sessionweb-six-requirements** — the page renders the **six** requirements: every session,
   chat previews, the tool-call table, the user-message table, the file table, and the file tree.
 
@@ -1327,9 +1337,10 @@ The `ck-` certs:
 - **sessions-truncation** — truncation is always marked: the cap **never splits a chunk** — "the
   first chunk that would overflow ends the export, truncated named, never half a chunk" — and the
   answer carries `cap_bytes` and a `truncated` boolean; the export door's own header says "truncation
-  is flagged, never silent" (`src/servers/memoryd.cpp:28-29`).
+  is flagged, never silent" (the `/api/sessions/export` line in the door map at the top of
+  `src/servers/memoryd.cpp`).
 - **sessions-push-chunk** — `fleet-push` chunks REAL TEXT ≤ 16,384 B, UTF-8-safe
-  (`src/servers/session_push.cpp:5`), and the per-file bound is applied to the chunk size so no
+  (`src/servers/session_push_svc.hpp::kMaxTextBytes`), and the per-file bound is applied to the chunk size so no
   whole chunk of overshoot is ever pushed beyond the 8 MiB mark.
 - **sessions-web-law** — `sessionweb`'s forensic law: payload bytes reach disk only via
   extract→quarantine; caps are named constants and truncation is FLAGGED per row.
@@ -1350,11 +1361,11 @@ The `ck-` certs:
 
 - **board-serveless-pin** — the serveless-memoryd-slot pin behind behaviour rule 4:
   `collector.serveless_transport_none_host_fresh_from_its_memoryd_slot`
-  (`src/tests/test_collector.cpp:1361`); the slot check is `memoryd_slot_observed_up`
-  (`collector.cpp:1095`, declared `collector.hpp:515`, used at `collector.cpp:1422`).
+  (`src/tests/test_collector.cpp`); the slot check is `memoryd_slot_observed_up`
+  (declared in `src/servers/collector.hpp`, defined and used in `src/servers/collector.cpp`).
 - **board-no-sse** — no SSE anywhere: every page is poll-based.
 - **board-lifecycle-doors** — the lifecycle doors remain server-side (memoryd `POST /api/lifecycle`,
-  `src/servers/memoryd.cpp:630-631`); the lifecycle UI card had no host — its only host was
+  routed to `Service::lifecycle_op` in `src/servers/memoryd_svc.cpp`); the lifecycle UI card had no host — its only host was
   `web/board.js`, an orphan no page ever loaded.
 - **board-destructive-retired** — the destructive visual class is retired: `style.css` never defined
   `.opbtn.destructive` or its sibling tokens.

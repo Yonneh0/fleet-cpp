@@ -1,9 +1,8 @@
 // Config panel: a topbar button opens a floating panel listing the server's
 // .env options. Typing a value into a row and pressing Enter sends it to the
-// server, which rewrites the .env file in place. Secret rows answer with
-// "set" or "not set" only - the words are never shown here - and the api key
-// is what every door of this machine answers to, so the row re-asks the doors
-// and speaks from the newest answer.
+// server, which rewrites the .env file in place. The rows this server keeps
+// are addresses and paths - never the token's bytes - so every row shows its
+// value as it stands.
 (function () {
   const topbar = window.ols.E("topbar");
   if (!topbar) return;
@@ -45,7 +44,6 @@
   let reading = false;
 
   function describe(option) {
-    if (option.secret) return option.value === "unset" ? "not set" : "set";
     return option.value === "" ? "not set" : option.value;
   }
 
@@ -77,15 +75,11 @@
     else openPanel();
   });
 
-  // The pages this server carries inside can also be taken out and put beside
-  // it, which is what a machine that serves from inside its own exe needs: the
-  // hand asks the server to write them into a webui folder, and the outside
-  // copies are served from then on. A folder that already holds pages is left
-  // exactly as it is - nothing here overwrites what is already outside.
-  //
-  // This is a setting of the server rather than a thing a person presses on the
-  // way past it, so it stands in the panel with the other settings: the header
-  // carries one button, and it carried two that looked alike.
+  // The pages this server serves stand beside it in a folder on disk, and the
+  // door says so - outside=true, the folder named. A build that carried its
+  // pages inside its own exe would answer otherwise and offer a hand to write
+  // them out; this one does not, so the panel states the truth and no hand
+  // stands.
   let pages = null;
 
   function pagesWords() {
@@ -111,52 +105,10 @@
     line.textContent = pagesWords();
     line.setAttribute(
       "title",
-      "Every page, script, sheet and icon is cut into the binary when it is built, so a release started " +
-        "beside nothing still answers with them. Writing them out puts a copy in a folder a person can " +
-        "read and edit, and that folder is what is served from then on.",
+      "The pages this server serves stand beside it in a folder on disk, read from disk per ask; " +
+        "the door names the folder. Nothing is carried inside the binary.",
     );
     panel.appendChild(line);
-
-    if (pages && pages.outside === false) {
-      const acts = document.createElement("div");
-      acts.className = "config-row";
-      const hand = document.createElement("button");
-      hand.className = "config-btn";
-      hand.textContent = "write the pages out beside the server";
-      hand.setAttribute(
-        "title",
-        "Write the pages this server carries inside into " +
-          (pages.folder || "webui") +
-          ", and serve those copies from then on. A folder that already holds pages is left as it is.",
-      );
-      window.ols.onPress(hand, function () {
-        void (async function () {
-          const answer = await window.ols.api("/api/webui/expand", "POST", {});
-          if (!answer)
-            say(
-              "Not expanded: " +
-                (window.ols.apiError || "the server gave no reason"),
-            );
-          else if (answer.expanded)
-            say(
-              "Expanded: " +
-                (answer.files || []).length +
-                " page files written into " +
-                (answer.folder || "webui") +
-                " · " +
-                (answer.bytes || 0) +
-                " bytes · the outside copies are the ones served now",
-            );
-          else
-            say(
-              "Not expanded: " + (answer.error || "the server gave no reason"),
-            );
-          freshPages();
-        })();
-      });
-      acts.appendChild(hand);
-      panel.appendChild(acts);
-    }
   }
 
   function freshPages() {
@@ -328,7 +280,6 @@
     panel.appendChild(lead);
 
     for (const option of options) {
-      const authRow = option.name === "OLS_API_KEY";
       const row = document.createElement("div");
       row.className = "config-row";
       row.setAttribute(
@@ -336,40 +287,20 @@
         "Edit " +
           option.name +
           ": type the new value and press Enter" +
-          (option.live ? "" : " — applies at the next start") +
-          (authRow
-            ? "; the fleet control gate answers to its token file (control.token), not to a key typed here"
-            : ""),
+          (option.live ? "" : " — applies at the next start"),
       );
       const words = document.createElement("span");
       words.textContent = option.name + " — " + describe(option);
-      if (authRow && window.olsKeyState)
-        words.textContent += " · " + window.olsKeyState.text;
-      // What this browser was given at the doors, so a reader sees whether a
-      // credential they used before is one this machine would accept again.
-      if (authRow && window.olsKey) {
-        const kept = window.olsKey.remembered();
-        if (kept.length > 1)
-          words.textContent +=
-            " · this browser was given " +
-            kept.length +
-            " forms at this address";
-      }
       row.appendChild(words);
 
       const field = document.createElement("input");
       field.type = "text";
       // A path or a token is as long as it is: the cap is only what stops a
-      // value from being carried whole, so it is set far above any real setting -
-      // above a whole key, which is what a reader may paste.
+      // value from being carried whole, so it sits far above any real setting -
+      // the same 4 KiB the door itself enforces.
       field.maxLength = 4096;
       field.placeholder = "New value, then Enter";
-      field.setAttribute(
-        "aria-label",
-        authRow
-          ? "new api key for this machine - the rooms are opened at the door page, not here"
-          : "new value for " + option.name,
-      );
+      field.setAttribute("aria-label", "new value for " + option.name);
       field.addEventListener("keydown", function (event) {
         if (event.key !== "Enter") return;
         window.ols.flash(field);
@@ -402,11 +333,6 @@
             return;
           }
           readAt = Date.now();
-          // The row speaks from the newest answer, so the doors are re-asked
-          // after this auth setting moves: what the doors answer to is exactly
-          // what they ask of. No browser credential changes here - that is
-          // handed at the door page, never typed into a row.
-          if (authRow && window.olsKey) await window.olsKey.check();
           say(
             "Saved: " +
               option.name +

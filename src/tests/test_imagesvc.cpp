@@ -1142,7 +1142,7 @@ FLEET_CASE(imgsvc, residency_carries_no_per_model_holds_string) {
     FLEET_CHECK(!e.is_object());
 }
 
-// UNIT 1b pin (run-inherits-page-switch, SPEC.md:431-436): the server reads the three
+// UNIT 1b pin (run-inherits-page-switch, SPEC.md): the server reads the three
 // standing switches when it builds the run and hands them to the engine through the
 // load options (iea_load's opts_json, engine_api.h:134-138). The RECORDING FAKE engine
 // (src/tests/support/fake_engine.cpp, built to build/fake_engine.dll by

@@ -10,6 +10,8 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -143,4 +145,142 @@ FLEET_CASE(configsvc, the_service_and_webui_doors_answer_the_truth) {
   const Json pages = parse_body(resp.body);
   FLEET_CHECK_EQ(pages.find("outside")->as_bool(), true);
   srv.stop();
+}
+
+// The regression pins below stand for the defects the 2026-12-13 audit fixed:
+// the unterminated last line, the injected newline, the unobserved write
+// failure, the half-locked read-modify-write, and the row cap.
+
+FLEET_CASE(configsvc, an_unterminated_last_line_survives_a_later_set) {
+  Scratch s;
+  {
+    std::ofstream o(s.env, std::ios::binary);
+    o << "FLEET_PORT=9200"; // no trailing newline: the hand-edited shape
+  }
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "80";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+
+  const fleet::Result r =
+      store.config_set(Json::make_object({{"FLEET_BIND", Json::make_string("127.0.0.1")}}));
+  FLEET_CHECK(r.ok());
+
+  std::ifstream in(s.env, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  FLEET_CHECK(text.find("FLEET_PORT=9200") != std::string::npos);
+  FLEET_CHECK(text.find("FLEET_BIND=127.0.0.1") != std::string::npos);
+
+  bool kept = false;
+  for (const Json& row : store.config_doc().find("options")->as_array()) {
+    const Json* name = row.find("name");
+    const Json* value = row.find("value");
+    if (name && value && name->as_string() == "FLEET_PORT" && value->as_string() == "9200")
+      kept = true;
+  }
+  FLEET_CHECK(kept);
+}
+
+FLEET_CASE(configsvc, a_value_carrying_a_newline_is_refused_and_the_file_untouched) {
+  Scratch s;
+  {
+    std::ofstream o(s.env, std::ios::binary);
+    o << "FLEET_PORT=80\n";
+  }
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "80";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+
+  const fleet::Result lf = store.config_set(
+      Json::make_object({{"FLEET_PORT", Json::make_string("81\nFLEET_BIND=evil")}}));
+  FLEET_CHECK(!lf.ok());
+  FLEET_CHECK(lf.message.find("single line") != std::string::npos);
+  const fleet::Result cr =
+      store.config_set(Json::make_object({{"FLEET_PORT", Json::make_string("81\r82")}}));
+  FLEET_CHECK(!cr.ok());
+
+  std::ifstream in(s.env, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  FLEET_CHECK(text == "FLEET_PORT=80\n");
+}
+
+FLEET_CASE(configsvc, an_unwritable_target_is_reported_never_a_fake_success) {
+  // The env file's parent is a plain file: no directory can be made there.
+  Scratch s;
+  {
+    std::ofstream o(s.root / "blocker");
+    o << "x";
+  }
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.root / "blocker" / "fleet.env";
+  d.bind = "10.255.0.9";
+  d.port = "80";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+  const fleet::Result r =
+      store.config_set(Json::make_object({{"FLEET_PORT", Json::make_string("9")}}));
+  FLEET_CHECK(!r.ok());
+
+  // The env file path is itself a directory: the write cannot land.
+  Scratch s2;
+  std::error_code ec;
+  std::filesystem::create_directories(s2.env, ec);
+  FLEET_CHECK(!ec);
+  fleet::configsvc::Store::Defaults d2;
+  d2.env_file = s2.env;
+  d2.bind = "10.255.0.9";
+  d2.port = "80";
+  d2.config = "config/nuc-board.toml";
+  d2.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store2(std::move(d2));
+  const fleet::Result r2 =
+      store2.config_set(Json::make_object({{"FLEET_PORT", Json::make_string("9")}}));
+  FLEET_CHECK(!r2.ok());
+}
+
+FLEET_CASE(configsvc, an_empty_body_is_a_no_op_that_leaves_the_file_alone) {
+  Scratch s;
+  {
+    std::ofstream o(s.env, std::ios::binary);
+    o << "FLEET_PORT=80\n";
+  }
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "80";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+
+  FLEET_CHECK(store.config_set(Json::make_object({})).ok());
+  std::ifstream in(s.env, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  FLEET_CHECK(text == "FLEET_PORT=80\n");
+}
+
+FLEET_CASE(configsvc, a_value_over_the_row_cap_is_refused_and_the_cap_stands) {
+  Scratch s;
+  fleet::configsvc::Store::Defaults d;
+  d.env_file = s.env;
+  d.bind = "10.255.0.9";
+  d.port = "80";
+  d.config = "config/nuc-board.toml";
+  d.token_file = "/home/you/.config/fleet/control.token";
+  fleet::configsvc::Store store(std::move(d));
+
+  const fleet::Result over = store.config_set(
+      Json::make_object({{"FLEET_PORT", Json::make_string(std::string(4097, 'x'))}}));
+  FLEET_CHECK(!over.ok());
+  FLEET_CHECK(over.message.find("longer than 4096") != std::string::npos);
+  const fleet::Result at = store.config_set(
+      Json::make_object({{"FLEET_PORT", Json::make_string(std::string(4096, 'x'))}}));
+  FLEET_CHECK(at.ok());
 }

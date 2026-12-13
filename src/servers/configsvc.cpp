@@ -1,78 +1,99 @@
-// configsvc.cpp — the settings doors the restored chrome asks (web/config.js):
-// the .env-style settings panel, the machine's own manager question, and the
-// page-source question. The service door answers the truth of a build that is
-// started from a shell: nothing is installed, and every hand under the rows is
-// a refusal in words, never a pretend success. The settings door keeps four
-// rows and no secrets: paths and addresses, never the token's bytes.
+// configsvc.cpp — the settings doors the config panel (web/config.js) asks:
+// GET/POST /api/config over the .env file, GET/POST /api/service, which a
+// shell-started build answers honestly (it installs nothing into the machine's
+// manager), and GET /api/webui/expand, which says where the served pages come
+// from. Every refusal is in words; nothing pretends a success it did not see.
 #include "servers/configsvc.hpp"
 
 #include "core/http.hpp"
 #include "core/http_server.hpp"
 #include "core/ops.hpp"
 
-#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fleet::configsvc {
 
 namespace {
 
-struct Row {
-  const char* name;
-  std::string* source; // where the boot's own fact lives
-  bool live;           // applies without a restart?
-};
+// The rows this server keeps, in the order the panel shows them: addresses and
+// paths only — never the token's bytes.
+constexpr const char* const kRowNames[] = {"FLEET_BIND", "FLEET_PORT", "FLEET_CONFIG",
+                                           "FLEET_TOKEN_FILE"};
 
-struct ParsedEnv {
-  std::vector<std::pair<std::string, std::string>> rows;
-};
+// The row cap: the panel's input stops at 4096 characters, so the door stops at
+// the same 4 KiB — a limit only the browser states is a decorative one.
+constexpr std::size_t kMaxRowValueBytes = 4096;
 
-ParsedEnv read_env(const std::filesystem::path& p) {
-  ParsedEnv out;
+using EnvRows = std::vector<std::pair<std::string, std::string>>;
+
+EnvRows read_env(const std::filesystem::path& p) {
+  EnvRows out;
   std::ifstream in(p, std::ios::binary);
   if (!in)
     return out;
   std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   std::string line;
-  for (char c : text) {
-    if (c == '\n') {
-      if (!line.empty() && line.back() == '\r')
-        line.pop_back();
-      const std::size_t eq = line.find('=');
-      if (eq != std::string::npos) {
-        out.rows.emplace_back(line.substr(0, eq), line.substr(eq + 1));
-      }
-      line.clear();
-    } else {
+  auto flush = [&out, &line] {
+    if (!line.empty() && line.back() == '\r')
+      line.pop_back();
+    const std::size_t eq = line.find('=');
+    if (eq != std::string::npos)
+      out.emplace_back(line.substr(0, eq), line.substr(eq + 1));
+    line.clear();
+  };
+  for (const char c : text) {
+    if (c == '\n')
+      flush();
+    else
       line.push_back(c);
-    }
   }
+  flush(); // a final line the file left unterminated
   return out;
 }
 
-void write_env(const std::filesystem::path& p,
-               const std::vector<std::pair<std::string, std::string>>& rows) {
-  std::ofstream out(p, std::ios::binary | std::ios::trunc);
-  for (const auto& [k, v] : rows)
-    out << k << "=" << v << "\n";
+// Writes through a sibling temp file and renames it over the target, so a failed
+// or interrupted write leaves the previous file intact instead of half-truncated.
+bool write_env(const std::filesystem::path& p, const EnvRows& rows) {
+  const std::filesystem::path tmp = p.parent_path() / (p.filename().string() + ".tmp");
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out)
+      return false;
+    for (const auto& [k, v] : rows)
+      out << k << "=" << v << "\n";
+    out.flush();
+    if (!out)
+      return false;
+  }
+  std::error_code ec;
+  std::filesystem::rename(tmp, p, ec);
+  if (ec) {
+    std::filesystem::remove(tmp);
+    return false;
+  }
+  return true;
 }
 
-std::string kept(const ParsedEnv& env, const std::string& name, const std::string& fallback) {
-  for (const auto& [k, v] : env.rows) {
+std::string kept(const EnvRows& rows, const std::string& name, const std::string& fallback) {
+  for (const auto& [k, v] : rows) {
     if (k == name)
       return v;
   }
   return fallback;
 }
 
-Json row_json(const std::string& name, const std::string& value, bool live) {
+Json row_json(const std::string& name, const std::string& value) {
   std::vector<Json::Pair> m;
   m.push_back({"name", Json::make_string(name)});
   m.push_back({"value", Json::make_string(value)});
-  m.push_back({"live", Json::make_bool(live)});
+  // Every row this server keeps applies at the next start, never mid-flight.
+  m.push_back({"live", Json::make_bool(false)});
   return Json::make_object(std::move(m));
 }
 
@@ -92,6 +113,8 @@ void answer_refusal(fleet::http::Response& res, const fleet::Result& r) {
   answer_json(res, Json::make_object(std::move(m)));
 }
 
+// A verb the path does not answer: 405 carrying the verbs it DOES take (Allow),
+// so the page learns the right one instead of guessing.
 void method_not_allowed(fleet::http::Response& res, const std::string& allow) {
   res.set_status(405);
   res.set_header("Allow", allow);
@@ -102,29 +125,33 @@ void method_not_allowed(fleet::http::Response& res, const std::string& allow) {
 }
 
 bool read_body_json(const fleet::http::Request& req, Json& out, std::string& why) {
-  std::string text(req.body);
   fleet::Json::ParseErr pe;
-  const std::optional<Json> parsed = Json::parse(text, &pe);
+  // Parsing straight off the body view is safe: the parsed Json owns its
+  // strings, and nothing borrows req.body past the handler (the lifetime rule
+  // in http_server.hpp bites only on retention, which this does not do).
+  const std::optional<Json> parsed = Json::parse(req.body, &pe);
   if (!parsed.has_value()) {
     why = "the body is not JSON: offset " + std::to_string(pe.offset) + ", " + pe.message;
     return false;
   }
-  out = *parsed;
+  out = std::move(*parsed);
   return true;
 }
 
-// The verb gate same as the other servers': the table's allow-list, comma-joined.
-bool allows(const std::string& allow, const std::string& method) {
+// The verb gate, same law as the other servers: the door's Allow list, comma-joined.
+bool allows(std::string_view allow, std::string_view method) {
   std::size_t at = 0;
   while (at <= allow.size()) {
     const std::size_t comma = allow.find(',', at);
-    std::string one = allow.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
-    const std::size_t b = one.find_first_not_of(" \t");
-    const std::size_t e = one.find_last_not_of(" \t");
-    one = b == std::string::npos ? std::string() : one.substr(b, e - b + 1);
+    const std::size_t end = comma == std::string_view::npos ? allow.size() : comma;
+    std::string_view one(allow.data() + at, end - at);
+    while (!one.empty() && (one.front() == ' ' || one.front() == '\t'))
+      one.remove_prefix(1);
+    while (!one.empty() && (one.back() == ' ' || one.back() == '\t'))
+      one.remove_suffix(1);
     if (one == method)
       return true;
-    if (comma == std::string::npos)
+    if (comma == std::string_view::npos)
       break;
     at = comma + 1;
   }
@@ -137,12 +164,13 @@ Store::Store(Defaults d) : d_(std::move(d)) {}
 
 Json Store::config_doc() {
   std::lock_guard<std::mutex> lk(mu_);
-  const ParsedEnv env = read_env(d_.env_file);
+  const EnvRows env = read_env(d_.env_file);
   std::vector<Json> rows;
-  rows.push_back(row_json("FLEET_BIND", kept(env, "FLEET_BIND", d_.bind), false));
-  rows.push_back(row_json("FLEET_PORT", kept(env, "FLEET_PORT", d_.port), false));
-  rows.push_back(row_json("FLEET_CONFIG", kept(env, "FLEET_CONFIG", d_.config), false));
-  rows.push_back(row_json("FLEET_TOKEN_FILE", kept(env, "FLEET_TOKEN_FILE", d_.token_file), false));
+  rows.reserve(std::size(kRowNames));
+  rows.push_back(row_json("FLEET_BIND", kept(env, "FLEET_BIND", d_.bind)));
+  rows.push_back(row_json("FLEET_PORT", kept(env, "FLEET_PORT", d_.port)));
+  rows.push_back(row_json("FLEET_CONFIG", kept(env, "FLEET_CONFIG", d_.config)));
+  rows.push_back(row_json("FLEET_TOKEN_FILE", kept(env, "FLEET_TOKEN_FILE", d_.token_file)));
   std::vector<Json::Pair> top;
   top.push_back({"options", Json::make_array(std::move(rows))});
   top.push_back({"env_file", Json::make_string(d_.env_file.string())});
@@ -159,10 +187,20 @@ fleet::Result Store::config_set(const Json& body) {
     return fleet::Result::fail(fleet::Code::BadArgs, "the body is not an object",
                                "send one row's name and its new value");
   }
-  const std::vector<std::string> known = {"FLEET_BIND", "FLEET_PORT", "FLEET_CONFIG",
-                                          "FLEET_TOKEN_FILE"};
+  // The whole read-modify-write is one critical section: two asks at once must
+  // not interleave into a lost update, and a reader must never see half a file.
+  std::lock_guard<std::mutex> lk(mu_);
+  if (body.members().empty())
+    return fleet::Result::success();
   for (const auto& member : body.members()) {
-    if (std::find(known.begin(), known.end(), member.key) == known.end()) {
+    bool known = false;
+    for (const char* name : kRowNames) {
+      if (member.key == name) {
+        known = true;
+        break;
+      }
+    }
+    if (!known) {
       return fleet::Result::fail(
           fleet::Code::BadArgs, "\"" + member.key + "\" is not a row this server keeps",
           "the rows are FLEET_BIND, FLEET_PORT, FLEET_CONFIG and FLEET_TOKEN_FILE");
@@ -171,11 +209,24 @@ fleet::Result Store::config_set(const Json& body) {
       return fleet::Result::fail(fleet::Code::BadArgs, "\"" + member.key + "\" is not a string",
                                  "send the row's new value as a string");
     }
+    const std::string& value = member.value.as_string();
+    if (value.find('\n') != std::string::npos || value.find('\r') != std::string::npos ||
+        value.find('\0') != std::string::npos) {
+      return fleet::Result::fail(
+          fleet::Code::BadArgs, "\"" + member.key + "\" must be a single line",
+          "a newline or NUL in a value would corrupt the env file");
+    }
+    if (value.size() > kMaxRowValueBytes) {
+      return fleet::Result::fail(
+          fleet::Code::BadArgs,
+          "\"" + member.key + "\" is longer than " + std::to_string(kMaxRowValueBytes) + " bytes",
+          "the row cap keeps a value a config row can carry");
+    }
   }
-  ParsedEnv env = read_env(d_.env_file);
+  EnvRows env = read_env(d_.env_file);
   for (const auto& member : body.members()) {
     bool found = false;
-    for (auto& row : env.rows) {
+    for (auto& row : env) {
       if (row.first == member.key) {
         row.second = member.value.as_string();
         found = true;
@@ -183,18 +234,24 @@ fleet::Result Store::config_set(const Json& body) {
       }
     }
     if (!found)
-      env.rows.emplace_back(member.key, member.value.as_string());
+      env.emplace_back(member.key, member.value.as_string());
   }
   std::error_code ec;
   if (d_.env_file.has_parent_path()) {
     std::filesystem::create_directories(d_.env_file.parent_path(), ec);
+    if (ec) {
+      return fleet::Result::fail(
+          fleet::Code::Internal,
+          "creating " + d_.env_file.parent_path().string() + ": " + ec.message(),
+          "the kept values stay as they were until the directory exists");
+    }
   }
-  write_env(d_.env_file, env.rows);
-  if (!ec)
-    return fleet::Result::success();
-  return fleet::Result::fail(fleet::Code::Internal,
-                             "writing " + d_.env_file.string() + ": " + ec.message(),
-                             "the kept values stay as they were until the file can be written");
+  if (!write_env(d_.env_file, env)) {
+    return fleet::Result::fail(
+        fleet::Code::Internal, "writing " + d_.env_file.string() + " failed",
+        "the kept values stay as they were until the file can be written");
+  }
+  return fleet::Result::success();
 }
 
 Json Store::service_doc() {
@@ -238,9 +295,7 @@ const std::vector<DoorSpec>& doors() {
 
 namespace {
 
-void serve_get(Store& store, const std::string& path, const fleet::http::Request& req,
-               fleet::http::Response& res) {
-  (void)req;
+void serve_get(Store& store, const std::string& path, fleet::http::Response& res) {
   if (path == "/api/config") {
     answer_json(res, store.config_doc());
     return;
@@ -286,20 +341,23 @@ void serve_post(Store& store, const std::string& path, const fleet::http::Reques
 } // namespace
 
 void register_doors(fleet::httpsrv::Server& srv, Store& store) {
-  std::vector<std::string> seen;
+  // One pass over the table: each path registers once, carrying every verb the
+  // table lists for it — the same list the 405 answer shows in its Allow header.
+  std::vector<std::pair<std::string, std::string>> registered; // path -> allow list
   for (const DoorSpec& d : doors()) {
-    if (std::find(seen.begin(), seen.end(), d.path) != seen.end())
-      continue;
-    seen.push_back(d.path);
-    const std::string path = d.path;
-    std::string allow;
-    for (const DoorSpec& e : doors()) {
-      if (e.path != path)
-        continue;
-      if (!allow.empty())
-        allow += ", ";
-      allow += e.method;
+    bool listed = false;
+    for (auto& entry : registered) {
+      if (entry.first == d.path) {
+        entry.second += ", ";
+        entry.second += d.method;
+        listed = true;
+        break;
+      }
     }
+    if (!listed)
+      registered.emplace_back(d.path, d.method);
+  }
+  for (const auto& [path, allow] : registered) {
     srv.route(path,
               [&store, path, allow](const fleet::http::Request& req, fleet::http::Response& res) {
                 if (!allows(allow, req.method)) {
@@ -307,7 +365,7 @@ void register_doors(fleet::httpsrv::Server& srv, Store& store) {
                   return;
                 }
                 if (req.method == "GET")
-                  serve_get(store, path, req, res);
+                  serve_get(store, path, res);
                 else
                   serve_post(store, path, req, res);
               });

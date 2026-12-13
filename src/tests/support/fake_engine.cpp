@@ -3,7 +3,7 @@
 // WHY THIS EXISTS. The image engine stands behind a dlopen seam (engine_api.h:7-13),
 // and the real body (src/seam/sd_backend.cpp) is built by `make engine` over the
 // vendored stable-diffusion.cpp — a 600-TU build that cannot run on X1. The server's
-// law under test (SPEC.md:431-436, run-inherits-page-switch) is about what the SERVER
+// law under test (SPEC#run-inherits-page-switch) is about what the SERVER
 // hands the engine: the load options (iea_load's opts_json) composed from the three
 // standing switches. To observe that hand-off WITHOUT the real engine, this fake
 // stands in its place: it exports the same iea_* ABI, and its iea_load RECORDS the

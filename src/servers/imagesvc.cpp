@@ -476,7 +476,7 @@ struct StoreResidency {
   std::map<std::string, void*> handles;          // card id -> live engine handle
   // card id -> the opts_json its resident handle was loaded with, so the run-build
   // path (enqueue) can refuse in words a run whose resident context was made under a
-  // different LOAD-TIME switch than the page now leaves standing (SPEC.md:431-436).
+  // different LOAD-TIME switch than the page now leaves standing (SPEC#run-inherits-page-switch).
   // "Load-time" is the whole point and it is not uniform across the three switches:
   // see kContextSwitchKeys below for the vendored scopes. Recording the WHOLE object
   // and comparing only its load-scope projection keeps one stored fact and no second
@@ -638,7 +638,7 @@ std::optional<std::vector<std::string>> context_switch_conflicts(
 }
 
 // The three switches the page left standing, composed as the engine's load
-// options (SPEC.md:431-436, run-inherits-page-switch; the channel is iea_load's
+// options (SPEC#run-inherits-page-switch; the channel is iea_load's
 // opts_json, engine_api.h:134-138). The WHOLE set is handed over even though the
 // scopes differ (kContextSwitchKeys above): the run's inheritance is one fact, and an
 // engine that reads generation scope from the same object is the point.
@@ -1342,7 +1342,7 @@ fleet::Result Store::load(const std::string& id, const std::optional<std::string
                                "read /api/image/models first");
   }
   StoreResidency& res = store_residency_ref(this);
-  // run-inherits-page-switch (SPEC.md:431-436): the load options are composed from
+  // run-inherits-page-switch (SPEC.md): the load options are composed from
   // the switches the page left standing — never "{}". The run-build path (enqueue)
   // reads the same standing set and refuses a run the resident context cannot
   // honour, so a load and a run built under one standing always answer with one
@@ -1365,7 +1365,7 @@ fleet::Result Store::load(const std::string& id, const std::optional<std::string
   // Whether the resident context was made under the switches standing NOW is not
   // this door's question: the load options are recorded beside the handle
   // (res.load_opts), and the run-build path (enqueue) refuses a run the resident
-  // context cannot honour (SPEC.md:431-436) — honourably, only for the LOAD-scope
+  // context cannot honour (SPEC#run-inherits-page-switch) — honourably, only for the LOAD-scope
   // ones (kContextSwitchKeys): a generation-scope switch such as `tiling` rides the
   // run and needs no reload. Re-making a context here would be the reload the
   // standing switches do not need — for the load-scope ones the cure is this door's
@@ -1568,7 +1568,7 @@ fleet::Result Store::enqueue(Json request, std::string& out_job_id) {
     return fleet::Result::fail(fleet::Code::BadArgs, "no card is named \"" + mid + "\"",
                                "read /api/image/models first");
   }
-  // run-inherits-page-switch (SPEC.md:431-436): the run takes the switches the
+  // run-inherits-page-switch (SPEC.md): the run takes the switches the
   // page left standing. They are read HERE — when the run is built.
   //
   // What invalidates a resident card is the LOAD-scope subset only, and the scopes are

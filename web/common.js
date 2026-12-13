@@ -895,7 +895,10 @@
       if (!res.ok) {
         try {
           const bad = await res.json();
-          UI.apiError = bad && bad.error ? String(bad.error) : "";
+          // the door's words first: an error word when there is one, else the
+          // honesty quartet's message — never a refusal that says nothing
+          const words = bad && (bad.error || bad.message);
+          UI.apiError = words ? String(words) : "";
         } catch (badBody) {}
         return null;
       }
@@ -925,7 +928,8 @@
       let words = "";
       try {
         const bad = await res.json();
-        words = bad && bad.error ? String(bad.error) : "";
+        words =
+          bad && (bad.error || bad.message) ? String(bad.error || bad.message) : "";
       } catch (badBody) {}
       return { ok: false, error: words, status: res.status };
     })();
@@ -949,7 +953,10 @@
       if (res.ok && parsed && parsed.job_id) return { job: parsed.job_id };
       return {
         status: res.status,
-        error: parsed && parsed.error ? String(parsed.error) : "",
+        error:
+          parsed && (parsed.error || parsed.message)
+            ? String(parsed.error || parsed.message)
+            : "",
       };
     })();
   };

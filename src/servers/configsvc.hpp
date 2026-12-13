@@ -1,9 +1,7 @@
-// configsvc.hpp — the settings doors the restored chrome (web/config.js) asks:
-// GET/POST /api/config over a small env file, GET/POST /api/service which this
-// build ANSWERS HONESTLY (it is started from a shell and installs nothing into
-// the machine's manager), and GET /api/webui/expand which states where the pages
-// served come from. Same law as every other server here: a table of names, one
-// wiring pass, and a refusal in words wherever the machine cannot do the thing.
+// configsvc.hpp — the settings doors the config panel (web/config.js) asks:
+// GET/POST /api/config over the .env file, GET/POST /api/service (a build
+// started from a shell answers the machine-manager question honestly), and
+// GET /api/webui/expand, which says where the served pages come from.
 #ifndef FLEET_CONFIGSVC_HPP
 #define FLEET_CONFIGSVC_HPP
 
@@ -34,9 +32,10 @@ struct Store {
   explicit Store(Defaults d);
 
   // The whole document GET answers and POST returns: kept values over the
-  // boot's own facts. `options` rows carry name/value/secret/live.
+  // boot's own facts. Every row carries name/value/live; a row changed here
+  // applies at the next start, never mid-flight.
   Json config_doc();
-  // Apply one row's new value to the env file; the document after the write is
+  // Apply the body's rows to the env file; the document after the write is
   // what GET (and the POST answer) carry.
   fleet::Result config_set(const Json& body);
   // The machine's own-doing document: installed=false is the truth of a build
@@ -51,7 +50,12 @@ struct Store {
 
 private:
   Defaults d_;
-  mutable std::mutex mu_;
+  // mu_ serializes asks inside THIS process only. The env file assumes a single
+  // writer: two fleet-control daemons sharing one studio root would race on it
+  // (each writing rows it read before the other's write landed). The deployment
+  // shape is one daemon per studio root; if shared roots ever become real, the
+  // file needs a lock, not a bigger mutex.
+  std::mutex mu_;
 };
 
 struct DoorSpec {

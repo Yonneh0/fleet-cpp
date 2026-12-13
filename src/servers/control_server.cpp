@@ -686,9 +686,11 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  fleet::httpsrv::Server srv;
-  // The settings doors' store outlives srv the same way the studio Stores do.
+  // The settings doors' store is declared BEFORE srv so it really does outlive
+  // it — the same law the studio Stores live by, and the one register_doors'
+  // by-reference capture needs.
   std::optional<fleet::configsvc::Store> configsvc;
+  fleet::httpsrv::Server srv;
   srv.route("/api/board", [&](const fleet::http::Request& rq, fleet::http::Response& rs) {
     route_board(coll, rq, rs);
   });
