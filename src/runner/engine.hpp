@@ -28,6 +28,11 @@ struct GenStats {
 
 class Engine {
 public:
+  Engine() = default;
+  ~Engine(); // route.cpp: llama_free(ctx), then llama_model_free(model)
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
+
   bool load(const std::string& path, int ngl, std::uint32_t nctx, std::string& err);
   bool vocabAddsBos() const;
   // rc: 0 ok | 1 wall or decode error | 2 prompt/context invalid | 3 watchdog.

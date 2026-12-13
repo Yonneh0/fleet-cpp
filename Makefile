@@ -718,3 +718,15 @@ SD_GGML_SRCS := $(shell find $(SD_ROOT)/ggml/src \( -name '*.cpp' -o -name '*.c'
 build/libfleet-engine.so: src/seam/sd_backend.cpp $(SD_SRCS) $(SD_GGML_SRCS)
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -fPIC -shared -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src src/seam/sd_backend.cpp $(SD_SRCS) $(SD_GGML_SRCS) -o $@ $(LIBS) -lpthread -ldl
+
+# ============================================================================
+# APPEND-ONLY (the law at :266-269 — new blocks land at file end) — runner
+# prerequisite union. The rule at :296-298 lists route.hpp/window.hpp plus
+# scrub/extract/job/ingest.hpp, but NOT the headers main.cpp and window.cpp
+# also include: engine.hpp, honesty.hpp, store.hpp (and json.hpp under it),
+# and the win_posix.hpp seam both TUs take fleet::net from. Without this, an
+# edit to any of those left build/runner "up to date" with a stale binary.
+# Make unions prerequisites across rules for one target (only the original
+# rule carries the recipe), so the gap closes without touching the frozen line.
+$(BUILD)/runner: src/runner/engine.hpp src/core/honesty.hpp src/core/store.hpp \
+        src/core/json.hpp src/core/compat/win_posix.hpp

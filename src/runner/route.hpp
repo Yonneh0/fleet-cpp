@@ -163,8 +163,9 @@ inline bool parseStr(std::string_view s, std::size_t& i, std::string& val) {
 }
 } // namespace detail
 
-// Parse one flat claim object line. Keys claim and quote are required
-// non-... validated by the caller; scope optional. String values only.
+// Parse one flat claim object line. Keys claim and quote must be present
+// (present-but-empty is counted by the caller as missing_field); scope
+// optional. String values only.
 inline bool parseClaimLine(std::string_view line, Claim& out) {
   Claim tmp;
   std::size_t i = 0;
@@ -198,7 +199,7 @@ inline bool parseClaimLine(std::string_view line, Claim& out) {
       tmp.scope = std::move(val);
     }
     if (!detail::skipWs(line, i))
-      break;
+      return false; // ran out of input before ',' or '}': the object never closed
     if (line[i] == ',') {
       ++i;
       continue;

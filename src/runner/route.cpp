@@ -8,6 +8,7 @@
 
 #include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Measured at the pinned commit: llama_batch_get_one/llama_decode are
@@ -23,8 +24,8 @@ namespace fleet {
 namespace runner {
 
 namespace {
-// Hex-built marker bytes (spec 4:5 - assembled from bytes exactly as the
-// scrub.hpp transcript-hygiene law requires).
+// Hex-built marker bytes: assembled from bytes as the scrub.hpp
+// transcript-hygiene law requires (G16: never spelled, never from fuel).
 std::string mk(std::initializer_list<int> bs) {
   std::string s;
   for (const int b : bs)
@@ -47,11 +48,8 @@ common_chat_templates_inputs makeInputs(const std::string& body) {
   in.messages.push_back(std::move(msg));
   in.add_generation_prompt = true;
   in.use_jinja = true;
-  in.enable_thinking = false; // extraction route never thinks; template
-                              // support measured separately (probe/flag),
-                              // and the disabled form is what the model
-                              // was trained on (bank finding: empty think
-                              // block before answering).
+  // Extraction route never thinks; the disabled form is what the model was
+  // trained on (bank finding: empty think block before answering).
   return in;
 }
 } // namespace
@@ -95,6 +93,13 @@ bool Engine::load(const std::string& path, int ngl, std::uint32_t nctx, std::str
   return true;
 }
 
+Engine::~Engine() {
+  if (ctx_ != nullptr)
+    llama_free(ctx_); // context only; the model is owned separately
+  if (model_ != nullptr)
+    llama_model_free(model_);
+}
+
 bool Engine::vocabAddsBos() const { return llama_vocab_get_add_bos(vocab_); }
 
 std::string Engine::templatedPrompt(const std::string& body, std::string& err) {
@@ -119,9 +124,9 @@ int Engine::generate(const std::string& body, int max_tokens, const Deadline& dl
   }
 
   // Fixed non-fuel stop list: hex-built markers + template-declared stops.
-  std::vector<std::string> stops;
-  stops.push_back(kImEnd());
-  stops.push_back(kImSep());
+  const std::string im_end = kImEnd();
+  const std::string im_sep = kImSep();
+  std::vector<std::string> stops{im_end, im_sep};
   for (const auto& s : p.additional_stops)
     stops.push_back(s);
 
@@ -153,21 +158,34 @@ int Engine::generate(const std::string& body, int max_tokens, const Deadline& dl
     for (int i = 0; i < max_tokens; ++i) {
       const llama_token t = llama_sampler_sample(smpl, ctx_, -1);
       llama_sampler_accept(smpl, t);
-      char buf[256];
-      const int32_t pn = llama_token_to_piece(vocab_, t, buf, sizeof(buf), 0, true);
-      if (pn > 0)
-        text.append(buf, static_cast<std::size_t>(pn));
       ++st.tokens;
+      // Stop decided BEFORE the piece lands in the output: a stop marker is
+      // template chrome, not content, and marker bytes inside the text make
+      // the final JSONL line unparseable (claims lost).
       bool stop_hit = llama_vocab_is_eog(vocab_, t);
-      for (std::size_t j = 0; !stop_hit && j < stops.size(); ++j) {
-        if (pn > 0 && stops[j].size() == static_cast<std::size_t>(pn) &&
-            std::string(buf, static_cast<std::size_t>(pn)) == stops[j]) {
-          stop_hit = true;
+      char buf[256];
+      const int32_t pn =
+          stop_hit ? 0 : llama_token_to_piece(vocab_, t, buf, sizeof(buf), 0, true);
+      if (!stop_hit && pn > 0) {
+        const std::string_view piece(buf, static_cast<std::size_t>(pn));
+        for (const std::string& s : stops) {
+          if (s.size() == piece.size() && s == piece) {
+            stop_hit = true;
+            break;
+          }
         }
       }
-      if (!stop_hit &&
-          (text.find(kImEnd()) != std::string::npos || text.find(kImSep()) != std::string::npos)) {
-        stop_hit = true;
+      if (!stop_hit) {
+        text.append(buf, static_cast<std::size_t>(pn));
+        // A marker can span pieces; cut the text at its first occurrence.
+        std::size_t cut = text.find(im_end);
+        const std::size_t cut_sep = text.find(im_sep);
+        if (cut_sep != std::string::npos && (cut == std::string::npos || cut_sep < cut))
+          cut = cut_sep;
+        if (cut != std::string::npos) {
+          text.resize(cut);
+          stop_hit = true;
+        }
       }
       if (stop_hit) {
         st.stop = true;

@@ -1,4 +1,4 @@
-﻿// p4gold2 ck-3a - route PURE-surface cases (10). Suite law: these test the
+// p4gold2 ck-3a - route PURE-surface cases (11). Suite law: these test the
 // header-only invariants (fuelBlock/routeBlock/parse/claimLine/routeKeeps);
 // the templated-prompt shape is certified by --print-prompt-hex + the ck-3b
 // gold gate, NOT here (fleet-test links zero llama; wrapChat cases are dead).
@@ -73,6 +73,18 @@ FLEET_CASE(runner_route, parseclaims_empty_output_honest_zero) {
   FLEET_CHECK_EQ(rep.claims.size(), 0u);
   FLEET_CHECK_EQ(rep.malformed, 0u);
   FLEET_CHECK_EQ(rep.rejected_quote, 0u);
+}
+
+FLEET_CASE(runner_route, parseclaims_rejects_unterminated_object) {
+  // The line runs out after the last value: the object never closed with '}'.
+  // That is a malformed line, not a claim — the codec must refuse it rather
+  // than wave the missing brace through.
+  const std::string out =
+      "{\"claim\":\"Acme revenue was 4.2 million USD\",\"quote\":\"revenue of 4.2 million USD\"\n";
+  const auto rep = fleet::runner::parseClaims(out, kChunk);
+  FLEET_CHECK_EQ(rep.lines, 1u);
+  FLEET_CHECK_EQ(rep.malformed, 1u);
+  FLEET_CHECK_EQ(rep.claims.size(), 0u);
 }
 
 FLEET_CASE(runner_route, claimline_roundtrip_escapes) {

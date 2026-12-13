@@ -1,11 +1,12 @@
-﻿// p4gold2 ck-3a - runner window POSIX side: monotonic clock, pgid ownership,
+// p4gold2 ck-3a - runner window POSIX side: monotonic clock, pgid ownership,
 // reaper, census. NEVER a fleet-test input (spec 4: suite mirrors the pure
 // functions from window.hpp only). Spec 4.7 kill-drill uses these primitives;
 // honest partial law: a SIGKILL leaves no runner exit - the caller observes.
 #include "runner/window.hpp"
 
+#include "core/compat/win_posix.hpp" // fleet::net::clock_gettime — the seam; UCRT has no CLOCK_MONOTONIC
+
 #include <cerrno>
-#include <csignal>
 #include <ctime>
 #include <sys/types.h>
 #include <sys/wait.h>
