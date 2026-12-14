@@ -772,6 +772,13 @@ SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/src/core/vulkan/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/src/core/cuda/*)
 
 SD_ENGINE_SRCS   := $(filter-out $(SD_ENGINE_SKIP),$(SD_SRCS) $(SD_GGML_SRCS)) src/seam/sd_backend.cpp
+# The vendored oniguruma: src/core/regex.cpp - the tree's only onig_* consumer -
+# includes <oniguruma.h>, and upstream's CMake links an onig target built from
+# these very sources (CMakeLists.txt:400). The Makefile door compiles them the
+# same way the ggml .c files are compiled here, and puts the header's directory
+# on the include path.
+SD_ONIG_DIR      := $(SD_ROOT)/thirdparty/oniguruma
+SD_ENGINE_SRCS   += $(wildcard $(SD_ONIG_DIR)/*.c)
 SD_ENGINE_CPP_OBJS := $(patsubst %.cpp,$(BUILD)/obj/engine/%.o,$(filter %.cpp,$(SD_ENGINE_SRCS)))
 # The .c objects keep their extension in the name: the tree carries a
 # same-basename .c/.cpp pair (ggml/src/ggml-cpu/ggml-cpu.c AND .cpp -
@@ -784,6 +791,7 @@ SD_ENGINE_OBJS     := $(SD_ENGINE_CPP_OBJS) $(SD_ENGINE_C_OBJS)
 
 SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty \
                       -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src \
+                      -I$(SD_ONIG_DIR) \
                       -I$(BUILD)/generated
 
 # The vendored ggml defaults GGML_MAX_NAME to 64 under #ifndef (ggml.h:55-56);
