@@ -38,10 +38,14 @@ if (-not $compiler) {
 }
 
 Write-Host "building the recording fake with $compiler"
+# /std:c++latest, not /std:c++23: clang-cl does not know /std:c++23 (it warns
+# "argument unused" and falls back to C++14, where std::filesystem does not
+# exist - measured), and MSVC cl knows /std:c++latest, not /std:c++23. The
+# fake needs C++17 library features; latest carries them on both doors.
 if ($compiler -eq 'clang-cl') {
-  & clang-cl /std:c++23 /O2 /LD /I (Join-Path $repoRoot 'src') $src /Fe:$dll /Fo:$obj
+  & clang-cl /std:c++latest /O2 /LD /I (Join-Path $repoRoot 'src') $src /Fe:$dll /Fo:$obj
 } else {
-  & cl /std:c++23 /O2 /LD /I (Join-Path $repoRoot 'src') $src /Fe:$dll /Fo:$obj
+  & cl /std:c++latest /O2 /LD /I (Join-Path $repoRoot 'src') $src /Fe:$dll /Fo:$obj
 }
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $dll)) {
   Write-Error "the fake did not build (compiler exit $LASTEXITCODE)"
