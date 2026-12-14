@@ -1101,3 +1101,78 @@ install: control memoryd sessionweb memoryctl sessioncat zstdcat probe fleet-pus
 	    $(BUILD)/fleet-probe $(BUILD)/fleet-push $(BINDIR)/
 	rm -rf $(DATADIR)/web
 	cp -a web/. $(DATADIR)/web/
+
+# ============================================================================
+# APPEND-ONLY (same law) — the engine's vulkan lane. SD_VULKAN=1 compiles the
+# sd tree's own ggml-vulkan backend (four TUs plus the generated shader TUs)
+# into libfleet-engine.so and defines GGML_USE_VULKAN across EVERY engine TU,
+# so ggml-backend-reg.cpp:129 registers the backend at runtime. Mirrors the
+# llama-ggml door at :492-588 against $(SD_ROOT): same gen CLI, measured at
+# vulkan-shaders-gen.cpp:1439-1452 of THIS tree's gen (--glslc/--source/
+# --output-dir/--target-hpp/--target-cpp), same .NOTPARALLEL shape because
+# every per-shader invocation appends to the one --target-hpp.
+#
+# DOOR LAW: SD_VULKAN flips SD_ENGINE_DEFS, and defs are not prerequisites -
+# a flag flip recompiles nothing by itself, and a half-defined .so links TUs
+# at one setting against TUs at the other. Before flipping either way:
+#   find build/obj/engine build/obj/engine-vk -name '*.o' -delete
+#
+# X1 refusal law rides along: glslc is not on X1's PATH, so the door refuses
+# SD_VULKAN=1 there by the guard below, exactly as the llama door does.
+SD_VULKAN ?= 0
+SD_VK_DIR  := $(SD_ROOT)/ggml/src/ggml-vulkan
+SD_VK_GEN  := $(SD_VK_DIR)/vulkan-shaders/vulkan-shaders-gen.cpp
+SD_VK_SHAD := $(basename $(notdir $(wildcard $(SD_VK_DIR)/vulkan-shaders/*.comp)))
+SD_VK_BLD  := $(BUILD)/sdggml-vulkan
+SD_VK_HPP  := $(SD_VK_BLD)/ggml-vulkan-shaders.hpp
+SD_VK_SPVD := $(SD_VK_BLD)/vulkan-shaders.spv
+SD_VK_GENCP := $(patsubst %,$(SD_VK_BLD)/gen/%.comp.cpp,$(SD_VK_SHAD))
+
+ifeq ($(SD_VULKAN),1)
+ifeq ($(shell $(GLSLC) --version 2>/dev/null),)
+$(error SD_VULKAN=1 needs glslc and none answers as "$(GLSLC)". Install a Vulkan SDK or pass GLSLC=/path/to/glslc.)
+endif
+endif
+
+$(SD_VK_BLD)/vulkan-shaders-gen: $(SD_VK_GEN)
+	@mkdir -p $(@D)
+	$(CXX) -std=c++23 -O2 -Wall -pthread $< -o $@ -pthread
+
+# First pass creates the shared header; upstream runs it with only
+# --output-dir and --target-hpp (the llama door's precedent, :537-541).
+$(SD_VK_HPP): $(SD_VK_BLD)/vulkan-shaders-gen
+	@mkdir -p $(@D)
+	$(SD_VK_BLD)/vulkan-shaders-gen --output-dir $(SD_VK_SPVD) --target-hpp $@
+
+# One invocation per .comp; they all append to the same --target-hpp, so
+# .NOTPARALLEL below keeps that honest instead of a truncated header.
+$(SD_VK_BLD)/gen/%.comp.cpp: $(SD_VK_DIR)/vulkan-shaders/%.comp $(SD_VK_HPP) $(SD_VK_BLD)/vulkan-shaders-gen
+	@mkdir -p $(@D)
+	$(SD_VK_BLD)/vulkan-shaders-gen --glslc $(GLSLC) --source $< --output-dir $(SD_VK_SPVD) --target-hpp $(SD_VK_HPP) --target-cpp $@
+
+.NOTPARALLEL: $(SD_VK_GENCP)
+
+SD_VK_SRCS := $(wildcard $(SD_VK_DIR)/*.cpp)
+SD_VK_OBJS := $(patsubst $(SD_VK_DIR)/%.cpp,$(BUILD)/obj/engine-vk/%.o,$(SD_VK_SRCS)) \
+              $(patsubst $(SD_VK_BLD)/gen/%.comp.cpp,$(BUILD)/obj/engine-vk/gen/%.o,$(SD_VK_GENCP))
+
+# The backend TUs compile at the engine's own settings - c++17, the engine's
+# includes and defs, the forced <set> - because they link INTO the engine, not
+# beside it. -I$(SD_VK_BLD) is where the generated header lands; the backend
+# includes it by the name upstream gives it.
+$(BUILD)/obj/engine-vk/%.o: $(SD_VK_DIR)/%.cpp $(SD_VK_HPP)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -I$(SD_VK_BLD) -MMD -MP -c $< -o $@
+
+$(BUILD)/obj/engine-vk/gen/%.o: $(SD_VK_BLD)/gen/%.comp.cpp $(SD_VK_HPP)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -I$(SD_VK_BLD) -MMD -MP -c $< -o $@
+
+ifeq ($(SD_VULKAN),1)
+SD_ENGINE_DEFS += -DGGML_USE_VULKAN
+SD_ENGINE_OBJS += $(SD_VK_OBJS)
+LIBS += -lvulkan
+endif
+
+# Recipe-less prereq union so the engine .so waits on the lane's objects.
+$(BUILD)/libfleet-engine.so: $(SD_VK_OBJS)
