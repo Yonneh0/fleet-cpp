@@ -421,14 +421,25 @@ void* iea_load(const char* gguf_path, const char* quant, const char* opts_json, 
     sd_opt_free(opt);
     return nullptr;
   }
-  if (quant != nullptr && quant[0] != '\0' && std::strcmp(quant, "native") != 0) {
-    // A named rung other than native is conversion work this load does not fake:
-    // refuse by name rather than load the wrong dtype silently.
+  if (quant != nullptr && quant[0] != '\0' && std::strcmp(quant, "native") != 0 &&
+      std::strcmp(quant, "q2") != 0) {
+    // A rung this engine does not implement is refused by name rather than
+    // silently loaded at the wrong dtype.
     write_err(err, err_bytes,
               std::string("the rung \"") + quant +
-                  "\" is not native to this file; native is the only rung this load honours");
+                  "\" is not one this engine honours; native and q2 are");
     sd_opt_free(opt);
     return nullptr;
+  }
+  if (quant != nullptr && std::strcmp(quant, "q2") == 0) {
+    // The q2 rung asks the context for Q2_K weights; the vendored ggml performs
+    // the conversion at load, so the resident model really is 2-bit. The type
+    // name is ggml's own ("q2_K"), resolved by str_to_sd_type at options.cpp:336.
+    if (sd_opt_set_string(opt, "wtype", "q2_K") != SD_STATUS_OK) {
+      write_err(err, err_bytes, "the q2 rung could not be set on the load options");
+      sd_opt_free(opt);
+      return nullptr;
+    }
   }
   // cpu is placement, and placement is context scope: the library carries no
   // literal cpu key - placement is backend (options.cpp:346) and params_backend
@@ -478,11 +489,13 @@ void* iea_load(const char* gguf_path, const char* quant, const char* opts_json, 
   }
   h->ctx = ctx;
   h->path = gguf_path;
+  if (quant != nullptr && quant[0] != '\0')
+    h->quant = quant;
   const sd_status_t pst = sd_ctx_set_progress_callback(ctx, sd_progress_tramp, h, nullptr);
   if (pst != SD_STATUS_OK) {
     // The run still works without progress; say so in the handle's own words
     // rather than failing a load over a event stream.
-    h->quant = "native (no progress stream: " + sd_sentence(pst) + ")";
+    h->quant = h->quant + " (no progress stream: " + sd_sentence(pst) + ")";
   }
   h->tiling = sw.tiling;
   return h;
