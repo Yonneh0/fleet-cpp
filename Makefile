@@ -3,6 +3,15 @@ CXXFLAGS := -std=c++23 -O2 -Wall -Wextra -pthread
 INCLUDES := -Isrc -Ithird_party/llama.cpp/ggml/src -Ithird_party/llama.cpp/ggml/include  # engine seam: ggml-quants.h and block structs in ggml/src, ggml.h in ggml/include
 BUILD    := build
 LIBS     := -lssh2 -lssl -lcrypto
+# The Windows link needs the system libs libssh2 and OpenSSL ride on
+# (measured 2026-12-14, X1: the fleet-control direct-invocation link closed
+# only with these named — ws2_32 sockets, crypt32 + bcrypt crypto backends,
+# normaliz IDN, iphlpapi adapter enumeration, userenv user/profile,
+# advapi32 security/config, user32 windowing). X1 itself has no make; this
+# branch is for a Windows box that does — the Linux door never sees it.
+ifeq ($(OS),Windows_NT)
+LIBS     += -lws2_32 -lcrypt32 -lbcrypt -lnormaliz -liphlpapi -luserenv -ladvapi32 -luser32
+endif
 
 # --- the version stamp (the version law lives in src/core/version.hpp) -------
 # The version a binary carries is the commit its code stands on, stamped with
