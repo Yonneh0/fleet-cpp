@@ -724,9 +724,59 @@ $(filter-out src/seam/sd_backend.cpp,$(ENGINE_SRCS))
 SD_ROOT := third_party/stable-diffusion.cpp
 SD_SRCS := $(shell find $(SD_ROOT)/src -name '*.cpp')
 SD_GGML_SRCS := $(shell find $(SD_ROOT)/ggml/src \( -name '*.cpp' -o -name '*.c' \))
-build/libfleet-engine.so: src/seam/sd_backend.cpp $(SD_SRCS) $(SD_GGML_SRCS)
+# Per-TU engine build, replacing the single-invocation shape (measured 2026-12-14:
+# one g++ over ~600 TUs is serial by construction, names no TU when it fails, and
+# redoes everything on every change). The object model above (operator order
+# 2026-12-09) applies here too: each TU compiles once to build/obj/engine/<path>.o,
+# make -j divides the tree, and a failing TU is named by its own object.
+#
+# The skip list is measured, not guessed (NUC, 2026-12-14):
+#   - ggml-vulkan*: the vendored tree carries no ggml-vulkan.h, so the vulkan TUs
+#     cannot compile here; nothing references them at link time - the registry's
+#     vulkan edge is ggml_backend_load_best("vulkan",...) (ggml-backend-reg.cpp:587),
+#     a runtime plugin load, and its include sits under GGML_USE_VULKAN
+#     (ggml-backend-reg.cpp:45), which this build does not define.
+#   - ggml-cpu/arch/{arm,arm64,riscv,s390,powerpc,loongarch,wasm}: foreign-arch
+#     kernels; x86 is the box arch and stays.
+#   - ggml-cpu/amx: the standing ruling at :438-442 names amx's per-file -m flags
+#     as upstream's business; this build does not litigate them.
+#   - ggml-cann: the Ascend headers are not on this box; an alternative backend
+#     the seam does not run.
+#   - ggml-blas: falls through to #include <cblas.h> (ggml-blas.cpp:19-21) and no
+#     cblas.h exists on this box; same standing as cann.
+# sd's own src/core/vulkan/*.cpp stay IN: they include ggml-ext-vulkan.h, which
+# the tree carries (ggml/include/), and compile as host code.
+SD_ENGINE_SKIP := $(SD_ROOT)/ggml/src/ggml-vulkan%
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/arm/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/arm64/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/riscv/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/s390/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/powerpc/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/loongarch/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/wasm/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/amx/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cann/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-blas/*)
+
+SD_ENGINE_SRCS   := $(filter-out $(SD_ENGINE_SKIP),$(SD_SRCS) $(SD_GGML_SRCS)) src/seam/sd_backend.cpp
+SD_ENGINE_CPP_OBJS := $(patsubst %.cpp,$(BUILD)/obj/engine/%.o,$(filter %.cpp,$(SD_ENGINE_SRCS)))
+SD_ENGINE_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.o,$(filter %.c,$(SD_ENGINE_SRCS)))
+SD_ENGINE_OBJS     := $(SD_ENGINE_CPP_OBJS) $(SD_ENGINE_C_OBJS)
+
+SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty \
+                      -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src
+
+$(SD_ENGINE_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC -shared -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src src/seam/sd_backend.cpp $(SD_SRCS) $(SD_GGML_SRCS) -o $@ $(LIBS) -lpthread -ldl
+	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) -MMD -MP -c $< -o $@
+
+$(SD_ENGINE_C_OBJS): $(BUILD)/obj/engine/%.o: %.c
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) -MMD -MP -c $< -o $@
+
+$(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fPIC -shared $(SD_ENGINE_OBJS) -o $@ $(LIBS) -lpthread -ldl
 
 # ============================================================================
 # APPEND-ONLY (the law at :266-269 — new blocks land at file end) — runner
