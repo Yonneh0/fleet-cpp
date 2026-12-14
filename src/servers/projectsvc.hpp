@@ -232,6 +232,12 @@ public:
   // one `ols/` exclude rider; a bare project refuses, for there is no worktree.
   Json settings_json(const std::string& id, std::string& err) const;
   fleet::Result settings_write(const std::string& id, const Json& body);
+  // The settings tab's two facts and its one action (SPEC.md#project-studio,
+  // settings-fields): the stats door answers what the objects directory holds;
+  // the gc door packs the project's loose objects into one verified pack. Both
+  // name their distance: no unreachable-object pruning, no reflog expiry.
+  Json stats_json(const std::string& id, std::string& err) const;
+  fleet::Result gc_run(const std::string& id);
   // Bundle export/import (SPEC.md#project-studio, studio-bundles): the portable
   // git bundle road. Export states every ref of the project's repo as one git
   // bundle; import lands one through the receive road — the same pack road a

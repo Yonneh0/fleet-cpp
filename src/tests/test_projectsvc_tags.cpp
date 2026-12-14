@@ -423,6 +423,8 @@ FLEET_CASE(tags, every_tag_door_row_answers_the_quartet_and_the_table_counts_the
   // /api/project/file/set, the editor's save road (SPEC.md#studio-editor editor-save-door).
   // the doors census row (2026-12-14) added one GET row on one new path -
   // /api/project/doors, the table answering for itself.
+  // the settings-tab rows (2026-12-14) added one GET and one POST on two new
+  // paths - /api/project/stats and /api/project/gc, SPEC.md settings-fields.
   int gets = 0, posts = 0, rows = 0;
   std::set<std::string> paths;
   for (const projsvc::DoorSpec& d : projsvc::doors()) {
@@ -433,8 +435,8 @@ FLEET_CASE(tags, every_tag_door_row_answers_the_quartet_and_the_table_counts_the
     else
       ++posts;
   }
-  FLEET_CHECK_EQ(rows, 64);
-  FLEET_CHECK_EQ(gets, 27);
-  FLEET_CHECK_EQ(posts, 37);
-  FLEET_CHECK_EQ(paths.size(), 56u);
+  FLEET_CHECK_EQ(rows, 66);
+  FLEET_CHECK_EQ(gets, 28);
+  FLEET_CHECK_EQ(posts, 38);
+  FLEET_CHECK_EQ(paths.size(), 58u);
 }

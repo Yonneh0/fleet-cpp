@@ -2584,8 +2584,9 @@ fleet::Result pulls_home_for(const RepoLayout& L, fs::path& dir) {
 }
 
 // The per-project settings the pulls and the branch list read: the default
-// branch, the protected list, the merge-style policy and the approval
-// threshold (spec §5.8). <repo>/ols/studio.json, and NOTHING writes it yet —
+// branch, the protected list, the merge-style policy, the approval threshold
+// and the issue-label vocabulary (spec §5.8, SPEC.md#project-studio
+// settings-fields). <repo>/ols/studio.json, and NOTHING writes it yet —
 // the settings tab is the writer, and until it stands the file is the
 // operator's to place by hand. Absent is a fact with defaults; corrupt is
 // named and fell back on, never silently ignored.
@@ -2594,6 +2595,7 @@ struct StudioSettings {
   std::vector<std::string> protected_branches;
   std::vector<std::string> merge_styles; // empty = every style the engine knows
   int approval_threshold = 1;
+  std::vector<std::string> labels; // the issue-label vocabulary (SPEC.md:910)
 };
 
 bool read_studio(const RepoLayout& L, StudioSettings& out, std::string& words) {
@@ -2657,6 +2659,19 @@ bool read_studio(const RepoLayout& L, StudioSettings& out, std::string& words) {
         return false;
       }
       out.merge_styles.push_back(e.as_string());
+    }
+  }
+  if (const Json* jl = root.find("labels"); jl != nullptr) {
+    if (!jl->is_array()) {
+      words = "the studio settings' labels is not an array";
+      return false;
+    }
+    for (const Json& e : jl->as_array()) {
+      if (!e.is_string()) {
+        words = "the studio settings' labels carries a non-string";
+        return false;
+      }
+      out.labels.push_back(e.as_string());
     }
   }
   if (const Json* jt = root.find("approval_threshold"); jt != nullptr) {
@@ -7376,10 +7391,14 @@ Json Store::settings_json(const std::string& id, std::string& err) const {
   std::vector<Json> styles;
   for (const std::string& s : st.merge_styles)
     styles.push_back(Json::make_string(s));
+  std::vector<Json> labels;
+  for (const std::string& l : st.labels)
+    labels.push_back(Json::make_string(l));
   return Json::make_object(std::vector<Json::Pair>{
       {"default_branch", Json::make_string(st.default_branch)},
       {"protected", Json::make_array(std::move(prot))},
       {"merge_styles", Json::make_array(std::move(styles))},
+      {"labels", Json::make_array(std::move(labels))},
       {"approval_threshold", Json::make_int(st.approval_threshold)},
       {"words", Json::make_string(words)},
   });
@@ -7405,13 +7424,13 @@ fleet::Result Store::settings_write(const std::string& id, const Json& body) {
   for (const Json::Pair& kv : body.members()) {
     const std::string& k = kv.key;
     if (k == "default_branch" || k == "protected" || k == "merge_styles" ||
-        k == "approval_threshold")
+        k == "labels" || k == "approval_threshold")
       continue;
     return fleet::Result::fail(
         Code::BadArgs,
         "the settings ask carries a key (" + k +
-            ") this door does not read; it reads default_branch, protected, merge_styles and "
-            "approval_threshold",
+            ") this door does not read; it reads default_branch, protected, merge_styles, "
+            "labels and approval_threshold",
         "send the shape /api/project/settings answers");
   }
   // Start from what stands (the defaults when nothing does), overlay the ask.
@@ -7457,6 +7476,19 @@ fleet::Result Store::settings_write(const std::string& id, const Json& body) {
     }
     st.merge_styles = std::move(styles);
   }
+  if (const Json* jl = body.find("labels"); jl != nullptr) {
+    if (!jl->is_array())
+      return fleet::Result::fail(Code::BadArgs, "the settings' labels is not an array",
+                                 "send the shape /api/project/settings answers");
+    std::vector<std::string> labs;
+    for (const Json& e : jl->as_array()) {
+      if (!e.is_string())
+        return fleet::Result::fail(Code::BadArgs, "the settings' labels carries a non-string",
+                                   "send the shape /api/project/settings answers");
+      labs.push_back(e.as_string());
+    }
+    st.labels = std::move(labs);
+  }
   if (const Json* jt = body.find("approval_threshold"); jt != nullptr) {
     if (!jt->is_number())
       return fleet::Result::fail(Code::BadArgs, "the settings' approval_threshold is not a number",
@@ -7478,10 +7510,14 @@ fleet::Result Store::settings_write(const std::string& id, const Json& body) {
   std::vector<Json> styles;
   for (const std::string& s : st.merge_styles)
     styles.push_back(Json::make_string(s));
+  std::vector<Json> labels;
+  for (const std::string& l : st.labels)
+    labels.push_back(Json::make_string(l));
   const Json doc = Json::make_object(std::vector<Json::Pair>{
       {"default_branch", Json::make_string(st.default_branch)},
       {"protected", Json::make_array(std::move(prot))},
       {"merge_styles", Json::make_array(std::move(styles))},
+      {"labels", Json::make_array(std::move(labels))},
       {"approval_threshold", Json::make_int(st.approval_threshold)},
   });
   const fs::path file = L.worktree / "ols" / "studio.json";
@@ -7499,6 +7535,269 @@ fleet::Result Store::settings_write(const std::string& id, const Json& body) {
                                kHintReadDoor);
   fleet::Result ok;
   ok.detail = "wrote the studio settings for " + id;
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// The settings tab's two facts and its one action (SPEC.md#project-studio,
+// settings-fields): repo size stats, and the packfile housekeeping door.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// The loose objects standing in the objects directory, as (oid hex, path).
+// Only well-formed loose ground is walked: a two-hex-named directory carrying
+// thirty-eight-hex files. info/, pack/ and any malformed neighbour are not
+// loose ground and are not walked as such.
+bool loose_ground(const std::string& objects_dir,
+                  std::vector<std::pair<std::string, fs::path>>& out, std::string& err) {
+  std::error_code ec;
+  if (!fs::is_directory(objects_dir, ec)) {
+    err = "the objects directory " + objects_dir + " does not stand";
+    return false;
+  }
+  const auto is_hex = [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+  };
+  for (const auto& e : fs::directory_iterator(objects_dir, ec)) {
+    if (ec) {
+      err = "the objects directory does not read: " + ec.message();
+      return false;
+    }
+    if (!e.is_directory())
+      continue;
+    const std::string d = e.path().filename().string();
+    if (d.size() != 2 || !is_hex(d[0]) || !is_hex(d[1]))
+      continue;
+    for (const auto& f : fs::directory_iterator(e.path(), ec)) {
+      if (ec) {
+        err = "the objects directory does not read: " + ec.message();
+        return false;
+      }
+      if (!f.is_regular_file())
+        continue;
+      const std::string n = f.path().filename().string();
+      if (n.size() != 38)
+        continue;
+      bool ok = true;
+      for (const char c : n)
+        ok = ok && is_hex(c);
+      if (!ok)
+        continue;
+      out.emplace_back(d + n, f.path());
+    }
+  }
+  return true;
+}
+
+std::uint64_t file_bytes(const fs::path& p) {
+  std::error_code ec;
+  const auto n = fs::file_size(p, ec);
+  return ec ? 0 : static_cast<std::uint64_t>(n);
+}
+
+} // namespace
+
+Json Store::stats_json(const std::string& id, std::string& err) const {
+  fleet::Result refusal;
+  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
+  if (!p.has_value())
+    return refused(refusal, err);
+  const RepoLayout L = layout_of(*p);
+  if (!L.readable)
+    return refused(
+        fleet::Result::fail(Code::StoreRejected,
+                            "the project " + id + " does not stand: " + L.why, kHintReadDoor),
+        err);
+  const std::string objects_dir = L.gitdir + "/objects";
+  std::vector<std::pair<std::string, fs::path>> loose;
+  std::string why;
+  if (!loose_ground(objects_dir, loose, why))
+    return refused(fleet::Result::fail(Code::StoreRejected, why, kHintReadDoor), err);
+  std::uint64_t loose_bytes = 0;
+  for (const auto& lp : loose)
+    loose_bytes += file_bytes(lp.second);
+  // The packs: every .pack the pack directory carries, its bytes, and its
+  // object count from the idx beside it when that idx stands and reads.
+  std::uint64_t pack_bytes = 0, pack_objects = 0;
+  std::size_t pack_count = 0;
+  std::size_t unreadable_idx = 0;
+  std::error_code ec;
+  const fs::path pack_dir = fs::path(objects_dir) / "pack";
+  if (fs::is_directory(pack_dir, ec)) {
+    for (const auto& e : fs::directory_iterator(pack_dir, ec)) {
+      if (ec)
+        break;
+      if (!e.is_regular_file())
+        continue;
+      const std::string n = e.path().filename().string();
+      if (n.size() < 5 || n.compare(n.size() - 5, 5, ".pack") != 0)
+        continue;
+      ++pack_count;
+      pack_bytes += file_bytes(e.path());
+      const std::string stem = n.substr(0, n.size() - 5);
+      std::string idx_bytes;
+      std::vector<gc::IndexEntry> entries;
+      std::string idx_why;
+      if (!read_file_bytes(e.path().parent_path() / (stem + ".idx"), idx_bytes, idx_why) ||
+          !gc::readIdx(std::vector<std::uint8_t>(idx_bytes.begin(), idx_bytes.end()), entries,
+                       idx_why)) {
+        ++unreadable_idx; // the pack stands; its count is not in this answer
+        continue;
+      }
+      pack_objects += entries.size();
+    }
+  }
+  std::string words = "the objects directory holds " + std::to_string(loose.size()) +
+                      " loose object(s) (" + std::to_string(loose_bytes) + " bytes) and " +
+                      std::to_string(pack_count) + " pack(s) (" + std::to_string(pack_objects) +
+                      " objects, " + std::to_string(pack_bytes) + " bytes)";
+  if (unreadable_idx > 0)
+    words += "; the idx beside " + std::to_string(unreadable_idx) +
+             " pack(s) does not read, so their object counts are not in this answer";
+  return Json::make_object(std::vector<Json::Pair>{
+      {"loose", Json::make_object(std::vector<Json::Pair>{
+                    {"count", Json::make_int(static_cast<std::int64_t>(loose.size()))},
+                    {"bytes", Json::make_int(static_cast<std::int64_t>(loose_bytes))},
+                })},
+      {"packed", Json::make_object(std::vector<Json::Pair>{
+                     {"packs", Json::make_int(static_cast<std::int64_t>(pack_count))},
+                     {"objects", Json::make_int(static_cast<std::int64_t>(pack_objects))},
+                     {"bytes", Json::make_int(static_cast<std::int64_t>(pack_bytes))},
+                 })},
+      {"total", Json::make_object(std::vector<Json::Pair>{
+                    {"objects", Json::make_int(
+                                     static_cast<std::int64_t>(loose.size() + pack_objects))},
+                    {"bytes", Json::make_int(
+                                     static_cast<std::int64_t>(loose_bytes + pack_bytes))},
+                })},
+      {"words", Json::make_string(words)},
+  });
+}
+
+fleet::Result Store::gc_run(const std::string& id) {
+  fleet::Result refusal;
+  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
+  if (!p.has_value())
+    return refusal;
+  const RepoLayout L = layout_of(*p);
+  if (!L.readable)
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the project " + id + " does not stand: " + L.why, kHintReadDoor);
+  const std::string objects_dir = L.gitdir + "/objects";
+  std::vector<std::pair<std::string, fs::path>> loose;
+  std::string why;
+  if (!loose_ground(objects_dir, loose, why))
+    return fleet::Result::fail(Code::StoreRejected, why, kHintReadDoor);
+  if (loose.empty()) {
+    fleet::Result ok;
+    ok.detail = "nothing loose stands in the project's objects directory; the housekeeping "
+                "had nothing to pack";
+    return ok;
+  }
+  // Read every loose object first: one that will not read refuses the whole
+  // ask by name, and no byte of the pack is stood until all of them stand.
+  std::vector<gc::LooseForPack> objects;
+  objects.reserve(loose.size());
+  std::vector<fs::path> packed;
+  for (const auto& lp : loose) {
+    std::string bytes, inflated;
+    if (!read_file_bytes(lp.second, bytes, why))
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the loose object " + lp.first + " does not read: " + why,
+                                 kHintReadDoor);
+    if (!gc::inflateZlib(bytes, inflated, why))
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the loose object " + lp.first + " does not inflate: " + why,
+                                 kHintReadDoor);
+    gc::ObjectKind kind;
+    std::uint64_t size = 0;
+    std::string content;
+    if (!gc::objectSplit(inflated, kind, size, content, why))
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the loose object " + lp.first + " does not split: " + why,
+                                 kHintReadDoor);
+    gc::LooseForPack lf;
+    switch (kind) {
+    case gc::ObjectKind::Blob:
+      lf.kind = gc::RecordKind::Blob;
+      break;
+    case gc::ObjectKind::Commit:
+      lf.kind = gc::RecordKind::Commit;
+      break;
+    case gc::ObjectKind::Tree:
+      lf.kind = gc::RecordKind::Tree;
+      break;
+    case gc::ObjectKind::Tag:
+      lf.kind = gc::RecordKind::Tag;
+      break;
+    }
+    lf.content.assign(content.begin(), content.end());
+    objects.push_back(std::move(lf));
+    packed.push_back(lp.second);
+  }
+  std::vector<std::uint8_t> pack;
+  std::vector<gc::IndexEntry> entries;
+  if (!gc::writePack(objects, pack, entries))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the pack would not write: the writer refused its own objects",
+                               kHintReadDoor);
+  std::sort(entries.begin(), entries.end(),
+            [](const gc::IndexEntry& a, const gc::IndexEntry& b) { return a.oid < b.oid; });
+  if (pack.size() < 20)
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the pack came back shorter than its own trailer", kHintReadDoor);
+  std::array<std::uint8_t, 20> pack_checksum{};
+  std::copy(pack.end() - 20, pack.end(), pack_checksum.begin());
+  std::vector<std::uint8_t> idx;
+  if (!gc::writeIdx(entries, pack_checksum, idx, why))
+    return fleet::Result::fail(Code::StoreRejected, "the index would not write: " + why,
+                               kHintReadDoor);
+  // The pair is verified before a byte lands: an open that reproduces the idx
+  // exactly, both checksums agreeing, every base present.
+  gc::Packfile pf;
+  if (!pf.open(pack, idx, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the pack and its index do not agree: " + why, kHintReadDoor);
+  if (pf.count() != entries.size())
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the pack holds " + std::to_string(pf.count()) + " objects and the index " +
+            std::to_string(entries.size()),
+        kHintReadDoor);
+  // The pair stands: name it the way git names it (the pack's own sha-1) and
+  // land it, then the loose copies go.
+  static const char* kHex = "0123456789abcdef";
+  std::string pack_hex(40, '0');
+  for (std::size_t i = 0; i < 20; ++i) {
+    pack_hex[2 * i] = kHex[pack_checksum[i] >> 4];
+    pack_hex[2 * i + 1] = kHex[pack_checksum[i] & 0x0fu];
+  }
+  const fs::path pack_dir = fs::path(objects_dir) / "pack";
+  std::error_code ec;
+  fs::create_directories(pack_dir, ec);
+  if (ec)
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the pack directory would not stand: " + ec.message(),
+                               kHintReadDoor);
+  const fs::path pack_file = pack_dir / ("pack-" + pack_hex + ".pack");
+  const fs::path idx_file = pack_dir / ("pack-" + pack_hex + ".idx");
+  std::string why2;
+  if (!atomic_write_bytes(pack_file, std::string(pack.begin(), pack.end()), why2))
+    return fleet::Result::fail(Code::StoreRejected, "the pack would not land: " + why2,
+                               kHintReadDoor);
+  if (!atomic_write_bytes(idx_file, std::string(idx.begin(), idx.end()), why2)) {
+    fs::remove(pack_file, ec); // the idx failed: the half-landed pack goes with it
+    return fleet::Result::fail(Code::StoreRejected, "the index would not land: " + why2,
+                               kHintReadDoor);
+  }
+  std::size_t removed = 0;
+  for (const auto& path : packed)
+    removed += fs::remove(path, ec);
+  fleet::Result ok;
+  ok.detail = "packed " + std::to_string(removed) + " loose objects into " +
+              pack_file.filename().string() +
+              "; unreachable-object pruning and reflog expiry are not this door's scope";
   return ok;
 }
 
@@ -11605,9 +11904,17 @@ const std::vector<DoorSpec>& doors() {
       // two rows below are its writer, <worktree>/ols/studio.json.
       {"/api/project/settings", "GET", false,
        "the project's studio settings: default branch, protected branches, merge styles, "
-       "approval threshold"},
+       "approval threshold, issue-label vocabulary"},
       {"/api/project/settings", "POST", false,
        "write the studio settings; unknown keys and bad values refused by name"},
+      // The settings tab's facts and its one action (SPEC.md#project-studio,
+      // settings-fields): repo size stats, and the packfile housekeeping door.
+      {"/api/project/stats", "GET", false,
+       "repo size stats: loose and packed object counts and bytes, as the objects "
+       "directory stands"},
+      {"/api/project/gc", "POST", false,
+       "packfile housekeeping: packs the project's loose objects into one verified "
+       "pack; unreachable-object pruning and reflog expiry are the door's named distance"},
       // The bundle road (SPEC.md#project-studio, studio-bundles): the project
       // out as one git bundle, one bundle into the project it names. The ols/
       // sidecar half of the requirement is not here — no zip unit stands in
@@ -11787,6 +12094,11 @@ void serve_get(Store& store, const std::string& path, const fleet::http::Request
   if (path == "/api/project/settings") {
     std::string err;
     answer_read(res, store.settings_json(id, err), err);
+    return;
+  }
+  if (path == "/api/project/stats") {
+    std::string err;
+    answer_read(res, store.stats_json(id, err), err);
     return;
   }
   if (path == "/api/project/bundle/export") {
@@ -12148,6 +12460,8 @@ void serve_post(Store& store, const std::string& path, const fleet::http::Reques
     r = store.meta_write(id, body);
   } else if (path == "/api/project/settings") {
     r = store.settings_write(id, body);
+  } else if (path == "/api/project/gc") {
+    r = store.gc_run(id);
   } else if (path == "/api/project/bundle/import") {
     std::string berr;
     answer_read(res, store.bundle_import_json(id, body, berr), berr);

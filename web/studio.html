@@ -410,11 +410,21 @@
             placeholder="main, release"
             autocomplete="off"
           />
-          <div>
-            comma-separated — the merge door will not fast-forward over them
-            without a pull
-          </div>
-          <label>merge-style policy</label>
+<div>
+  comma-separated — the merge door will not fast-forward over them
+  without a pull
+</div>
+<label for="set-labels">issue-label vocabulary</label>
+<input
+  type="text"
+  id="set-labels"
+  placeholder="bug, enhancement"
+  autocomplete="off"
+/>
+<div>
+  comma-separated — the labels an issue may carry
+</div>
+<label>merge-style policy</label>
           <div>
             <label
               ><input type="checkbox" id="set-ms-ff" value="ff" /> ff</label
@@ -437,13 +447,15 @@
             <button type="submit">save settings</button>
           </div>
         </form>
+        <div class="pill-row">
+          <button type="button" id="set-gc">gc now</button>
+        </div>
+        <div id="setstats"></div>
         <div id="setout"></div>
         <div>
-          not yet standing: issue-label vocabulary and repo size stats with
-          [gc now] — each waits on the door that writes it, named here so the
-          tab does not pretend the fields do not exist. bundle export/import
-          stands behind its doors, carrying the repo; the ols/ sidecar does not
-          travel in the bundle yet.
+          bundle export/import stands behind its doors, carrying the repo; the
+          ols/ sidecar does not travel in the bundle yet — named here so the
+          tab does not pretend it exists.
         </div>
         </section>
       </div>
@@ -4409,6 +4421,8 @@
           $("set-ms-mc").checked = false;
           $("set-ms-sq").checked = false;
           $("set-threshold").value = "1";
+          $("set-labels").value = "";
+          $("setstats").textContent = "";
           $("setrefuse").appendChild(
             el(
               "div",
@@ -4446,6 +4460,37 @@
                 ? b.approval_threshold
                 : 1;
             $("set-threshold").value = String(th);
+            var labs = b && Array.isArray(b.labels) ? b.labels : [];
+            $("set-labels").value = labs.join(", ");
+          });
+          setStatsLoad();
+        }
+
+        function setStatsLoad() {
+          var box = $("setstats");
+          box.textContent = "";
+          if (!cur()) return;
+          getJSON("/api/project/stats" + q(), function (st, b) {
+            if (st !== 200 || isRefusal(b)) return;
+            var l = b.loose || {};
+            var p = b.packed || {};
+            var t = b.total || {};
+            box.textContent =
+              "repo size: " +
+              t.objects +
+              " objects, " +
+              t.bytes +
+              " bytes — loose " +
+              l.count +
+              " (" +
+              l.bytes +
+              " B), packed " +
+              p.packs +
+              " pack(s) / " +
+              p.objects +
+              " (" +
+              p.bytes +
+              " B)";
           });
         }
 
@@ -4468,11 +4513,20 @@
           if ($("set-ms-ff").checked) styles.push("ff");
           if ($("set-ms-mc").checked) styles.push("merge-commit");
           if ($("set-ms-sq").checked) styles.push("squash");
+          var labs = $("set-labels")
+            .value.split(",")
+            .map(function (s) {
+              return s.trim();
+            })
+            .filter(function (s) {
+              return s.length > 0;
+            });
           var th = parseInt($("set-threshold").value, 10);
           var body = {
             default_branch: $("set-branch").value.trim(),
             protected: prot,
             merge_styles: styles,
+            labels: labs,
             approval_threshold: isNaN(th) ? 1 : th,
           };
           postJSON("/api/project/settings" + q(), body, function (st, b) {
@@ -4485,11 +4539,28 @@
           });
         }
 
+        function setGcNow() {
+          if (!cur()) {
+            toast("pick a project first");
+            return;
+          }
+          clear($("setout"));
+          postJSON("/api/project/gc" + q(), {}, function (st, b) {
+            if (st === 200 && b && b.code === "OK") {
+              toast(b.message || "housekeeping done");
+              setStatsLoad();
+            } else {
+              quartet($("setout"), b);
+            }
+          });
+        }
+
         function initSettings() {
           $("setrefresh").addEventListener("click", function () {
             if (cur()) setLoad();
           });
           $("setform").addEventListener("submit", setSave);
+          $("set-gc").addEventListener("click", setGcNow);
         }
 
         function initIssues() {

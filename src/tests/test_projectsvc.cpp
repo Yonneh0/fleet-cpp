@@ -546,7 +546,7 @@ const char kUuid[] = "the project registry is operator-side; no door adds projec
 FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   Harness h("doors");
   h.start();
-  FLEET_CHECK_EQ(projsvc::doors().size(), 64u);
+  FLEET_CHECK_EQ(projsvc::doors().size(), 66u);
   std::set<std::string> paths;
   int gets = 0, posts = 0;
   for (const projsvc::DoorSpec& d : projsvc::doors()) {
@@ -565,10 +565,12 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
       FLEET_CHECK(r.status != 405);
     }
   }
-  // 27 GET / 37 POST over 64 rows and 56 paths (the doors census row joined on
-  // 2026-12-14: GET /api/project/doors, the table answering for itself; the ssh
-  // identity doors joined on 2026-12-12: GET+POST /api/project/keys and
-  // GET+POST /api/project/trust-host,
+  // 28 GET / 38 POST over 66 rows and 58 paths (the settings-tab rows joined on
+  // 2026-12-14: GET /api/project/stats and POST /api/project/gc, SPEC.md
+  // settings-fields; the doors census row joined the same day: GET
+  // /api/project/doors, the table answering for itself; the ssh identity doors
+  // joined on 2026-12-12: GET+POST /api/project/keys and GET+POST
+  // /api/project/trust-host,
   // register §A row "keys GET / new / trust-host", SPEC.md#project-studio
   // remotes-credstore-ssh and remotes-known-hosts; the search door joined on
   // 2026-12-12: GET /api/project/search, register §A row "search (paths+issues)",
@@ -583,7 +585,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // 2026-12-09 and the settings rows on phase H before it.
   // COUNTING METHOD: one row per {path, method} pair in doors(); `paths` counts
   // DISTINCT paths, so a path carrying both a GET and a POST is one path and two
-  // rows. That is why gets + posts (64) equals the row count while paths (56)
+  // rows. That is why gets + posts (66) equals the row count while paths (58)
   // does not — the eight paths carrying both verbs are /api/project/pulls,
   // /api/project/issues, /api/project/meta, /api/project/builds, /api/project/settings,
   // /api/project/tags, /api/project/keys and /api/project/trust-host (measured,
@@ -592,8 +594,8 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // said 7/7; the old 9/5 expectation predated the door-shaping rulings. The hpp's
   // "9 LOCAL + 5 REMOTE" is a GROUPING census (remotes-GET rides with the remote
   // roads), not a verb census — the two numbers must never be conflated again.
-  FLEET_CHECK_EQ(gets, 27);
-  FLEET_CHECK_EQ(posts, 37);
+  FLEET_CHECK_EQ(gets, 28);
+  FLEET_CHECK_EQ(posts, 38);
   // exact-path routing: no sibling answers. The registry-write door landed with phase
   // D1a, honoring the flip this comment promised: POST /api/project/projects/adopt
   // answers now. `projects/new` landed with D1d: the probe below proves it answers
@@ -607,7 +609,73 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   FLEET_CHECK(new_probe.status != 405);
   FLEET_CHECK(api_get(h.port, "/api/project/listx").status == 404);
   FLEET_CHECK(api_get(h.port, "/api/project/statusx?id=none").status == 404);
-  FLEET_CHECK_EQ(paths.size(), 56u);
+  FLEET_CHECK_EQ(paths.size(), 58u);
+}
+
+// The settings tab's vocabulary and its housekeeping (SPEC.md#project-studio,
+// settings-fields): the label vocabulary round-trips through the settings door,
+// the stats door answers what the objects directory holds, the gc door packs
+// the loose objects — and the repo still reads through the pack afterwards.
+FLEET_CASE(projectsvc, the_settings_vocabulary_round_trips_and_the_housekeeping_packs) {
+  Harness h("setshk");
+  WorkRepo repo("setshk-repo");
+  FLEET_CHECK(h.store.add("Setshk", fs::path(repo.dir)).ok());
+  h.start();
+  // The label vocabulary round-trips.
+  const Resp set = api_post(h.port, "/api/project/settings?id=setshk",
+                            R"({"labels":["bug","enhancement"]})");
+  FLEET_CHECK_EQ(set.status, 200);
+  const Resp got = api_get(h.port, "/api/project/settings?id=setshk");
+  FLEET_CHECK_EQ(got.status, 200);
+  const fleet::Json* labels = got.body.find("labels");
+  FLEET_CHECK(labels != nullptr && labels->is_array() && labels->as_array().size() == 2);
+  if (labels != nullptr && labels->is_array() && labels->as_array().size() == 2) {
+    FLEET_CHECK(labels->as_array()[0].is_string() &&
+                labels->as_array()[0].as_string() == "bug");
+    FLEET_CHECK(labels->as_array()[1].is_string() &&
+                labels->as_array()[1].as_string() == "enhancement");
+  }
+  // A non-array labels refuses by name.
+  const Resp bad = api_post(h.port, "/api/project/settings?id=setshk", R"({"labels":"bug"})");
+  FLEET_CHECK_EQ(bad.status, 400);
+  // The stats door answers what the objects directory holds. The fixture's
+  // objects stand loose (make_commit writes them loose via looseObjectWrite);
+  // the count is measured, not assumed.
+  const Resp stats0 = api_get(h.port, "/api/project/stats?id=setshk");
+  FLEET_CHECK_EQ(stats0.status, 200);
+  const fleet::Json* loose0 = stats0.body.find("loose");
+  std::int64_t loose_count = 0;
+  if (loose0 != nullptr && loose0->is_object()) {
+    const fleet::Json* c = loose0->find("count");
+    if (c != nullptr && c->is_number())
+      loose_count = c->as_int64();
+  }
+  FLEET_CHECK(loose_count >= 3); // blob, tree, commit at minimum
+  // The housekeeping door packs them...
+  const Resp gc = api_post(h.port, "/api/project/gc?id=setshk", "{}");
+  FLEET_CHECK_EQ(gc.status, 200);
+  // ...and the stats answer moves with the objects.
+  const Resp stats1 = api_get(h.port, "/api/project/stats?id=setshk");
+  FLEET_CHECK_EQ(stats1.status, 200);
+  const fleet::Json* loose1 = stats1.body.find("loose");
+  const fleet::Json* packed1 = stats1.body.find("packed");
+  std::int64_t loose_after = -1;
+  std::int64_t packed_objects = -1;
+  if (loose1 != nullptr && loose1->is_object()) {
+    const fleet::Json* c = loose1->find("count");
+    if (c != nullptr && c->is_number())
+      loose_after = c->as_int64();
+  }
+  if (packed1 != nullptr && packed1->is_object()) {
+    const fleet::Json* o = packed1->find("objects");
+    if (o != nullptr && o->is_number())
+      packed_objects = o->as_int64();
+  }
+  FLEET_CHECK_EQ(loose_after, 0);
+  FLEET_CHECK(packed_objects >= 3);
+  // And the repo still reads: the file door answers through the pack.
+  const Resp file = api_get(h.port, "/api/project/file?id=setshk&rel=file.txt");
+  FLEET_CHECK_EQ(file.status, 200);
 }
 
 FLEET_CASE(projectsvc, a_wrong_verb_answers_405_carrying_the_verbs_the_door_takes) {
