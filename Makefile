@@ -822,6 +822,16 @@ SD_ONIG_OBJS     := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(SD_ONIG_SRCS))
 SD_UTF8PROC_DIR  := $(SD_ROOT)/thirdparty/utf8proc
 SD_UTF8PROC_OBJS := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(filter-out $(SD_UTF8PROC_DIR)/utf8proc_data.c,$(wildcard $(SD_UTF8PROC_DIR)/*.c)))
 
+# zip.c: the tree's zip reader - and the home of the miniz implementation.
+# sd's miniz.h is implementation-in-header (measured 2026-12-14: compiling
+# zip.c alone yields 125 mz_ functions, mz_uncompress among them), which is
+# why upstream's zip target lists zip.c and miniz.h and compiles the header
+# through zip.c (thirdparty/CMakeLists.txt:2). The engine .so stood missing
+# mz_uncompress - image_metadata.cpp declares it extern at :25 and calls it
+# at :320 - until this lane existed.
+SD_ZIP_DIR       := $(SD_ROOT)/thirdparty
+SD_ZIP_OBJS      := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(wildcard $(SD_ZIP_DIR)/zip.c))
+
 # The vendor tree is a C++17 tree upstream: its CMakeLists.txt:118-119 sets
 # CMAKE_CXX_STANDARD 17, REQUIRED. Measured 2026-12-14: compiling the vendor
 # TUs at this door's C++23 drifts - dgl/context.cpp indexes a json map with
@@ -983,9 +993,13 @@ $(SD_UTF8PROC_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(SD_ENGINE_C_FLAGS) -fPIC -I$(SD_UTF8PROC_DIR) -MMD -MP -c $< -o $@
 
-$(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) $(SD_UTF8PROC_OBJS)
+$(SD_ZIP_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC -shared $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) $(SD_UTF8PROC_OBJS) -o $@ $(LIBS) -lpthread -ldl
+	$(CC) $(SD_ENGINE_C_FLAGS) -fPIC -I$(SD_ZIP_DIR) -MMD -MP -c $< -o $@
+
+$(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) $(SD_UTF8PROC_OBJS) $(SD_ZIP_OBJS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fPIC -shared $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) $(SD_UTF8PROC_OBJS) $(SD_ZIP_OBJS) -o $@ $(LIBS) -lpthread -ldl
 
 # ============================================================================
 # APPEND-ONLY (the law at :266-269 — new blocks land at file end) — runner
