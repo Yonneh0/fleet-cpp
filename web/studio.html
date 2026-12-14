@@ -1090,6 +1090,10 @@
         }
 
         $("branchsel").addEventListener("change", function () {
+          if (!edRefuseSwitch("switching branch")) {
+            this.value = state.rev;
+            return;
+          }
           state.rev = this.value;
           state.tree = {};
           clear($("tree"));
@@ -1098,6 +1102,10 @@
         });
 
         $("psel").addEventListener("change", function () {
+          if (!edRefuseSwitch("switching project")) {
+            this.value = state.current || "";
+            return;
+          }
           selectProject(this.value || null);
         });
 
@@ -1510,6 +1518,7 @@
         // save, and a save is the file/set door followed by the commit door —
         // the record after the write, never the other way around.
         var editor = null; // { rel, mod, view }
+        var edOriginal = ""; // the buffer's text as it stood at open — the unsaved law's yardstick
 
         function edBtn() {
           return $("edit-hand");
@@ -1536,6 +1545,7 @@
           import("./ps-editor.js").then(
             function (comp) {
               editor = comp.open(body, { rel: rel, text: text });
+              edOriginal = text;
               edBtn().textContent = "save";
               edSay("editing");
             },
@@ -1552,21 +1562,43 @@
           edBtn().textContent = "edit";
         }
 
+        // The unsaved buffer refuses a project or branch switch in words naming
+        // the buffer, never dropping it (the save road's law). The buffer's own
+        // words ride the refusal: the file it stands on and what it holds.
+        function edUnsaved() {
+          return editor && editor.text() !== edOriginal;
+        }
+        function edRefuseSwitch(what) {
+          if (!edUnsaved()) return true;
+          edSay(
+            "the buffer of " + editor.rel + " is unsaved; " + what +
+              " is refused — save it first, or it stands here",
+          );
+          return false;
+        }
+
         function edSave() {
           if (!editor) return;
           var rel = editor.rel;
           var text = editor.text();
+          // The branch the viewer stands on rides the save (SPEC.md#branch-trees):
+          // on a bare project the tree door materializes that branch's tree.
+          var br = state.rev || "";
+          var setBody = { rel: rel, content: text };
+          if (br) setBody.branch = br;
           postJSON(
             "/api/project/file/set" + q(),
-            { rel: rel, content: text },
+            setBody,
             function (s, b) {
               if (edRefused(s, b)) {
                 edSay("the write door refused: " + ((b && b.message) || s));
                 return;
               }
+              var comBody = { message: "studio: edit " + rel };
+              if (br) comBody.branch = br;
               postJSON(
                 "/api/project/commit" + q(),
-                { message: "studio: edit " + rel },
+                comBody,
                 function (cs, cb) {
                   if (edRefused(cs, cb)) {
                     edSay("the file landed but the commit refused: " + ((cb && cb.message) || cs));

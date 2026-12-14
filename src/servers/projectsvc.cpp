@@ -1361,6 +1361,28 @@ std::string stands_words(const std::vector<std::string>& stands) {
   return w;
 }
 
+// The branch-name law the tree door and the save road share (SPEC.md#branch-trees):
+// a name git would carry as a ref, and one that stands as a directory of the
+// project — no climb, no backslash, no empty end. A branch with slashes nests
+// as directories (tree-shape), which the path law allows.
+bool tree_branch_name_ok(const std::string& branch, std::string& why) {
+  if (branch.empty()) {
+    why = "the branch is empty";
+    return false;
+  }
+  if (!gc::isValidRefName("refs/heads/" + branch)) {
+    why = "the branch " + branch + " is not a name git would carry as a ref";
+    return false;
+  }
+  if (branch.find("..") != std::string::npos || branch.find('\\') != std::string::npos ||
+      branch.front() == '/' || branch.back() == '/') {
+    why = "the branch " + branch +
+          " would not stand as a directory of the project; the tree door refuses it";
+    return false;
+  }
+  return true;
+}
+
 TreeAnswer tree_state_of(const RepoLayout& L, const std::string& branch,
                          const fs::path& tree_dir) {
   TreeAnswer A;
@@ -4134,19 +4156,15 @@ void tree_badges_when(const RepoLayout& L, const std::string& rev, const std::st
 // needs the counts before that, so the tally lives behind this declaration.
 void issue_counts_for(const RepoLayout& L, std::map<std::string, int>& out);
 
-fleet::Result Store::file_set(const std::string& id, const Json& body) {
-  fleet::Result refusal;
-  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
-  if (!p.has_value())
-    return refusal;
-  const RepoLayout L = layout_of(*p);
-  if (!L.readable)
-    return layout_checked(*p);
-  if (L.bare || L.worktree.empty())
-    return fleet::Result::fail(Code::StoreRejected,
-                               "project " + id +
-                                   " stands bare: there is no worktree for a file to land in",
-                               kHintReadDoor);
+// The branch's tree, standing or materialized on demand (tree-birth): the
+// save road's road. Defined with the tree door below; declared here because
+// the save road rides it (SPEC.md#branch-trees).
+fleet::Result branch_tree_dir(const RepoLayout& L, const std::string& branch,
+                              const std::string& head_branch, fs::path& out);
+
+// The write half of the file door, parameterized by the root it writes into:
+// the worktree for the no-branch ask, a branch's tree for the branch ask.
+fleet::Result file_set_into(const fs::path& root_in, const Json& body) {
   const Json* jr = body.find("rel");
   const Json* jc = body.find("content");
   if (jr == nullptr || !jr->is_string() || jr->as_string().empty())
@@ -4173,7 +4191,7 @@ fleet::Result Store::file_set(const std::string& id, const Json& body) {
       break;
     i = j + 1;
   }
-  const fs::path root = fs::weakly_canonical(fs::path(L.worktree));
+  const fs::path root = fs::weakly_canonical(root_in);
   const fs::path target = fs::weakly_canonical(root / rel);
   const std::string ts = target.string(), rs = root.string();
   if (ts.size() <= rs.size() || ts.compare(0, rs.size(), rs) != 0)
@@ -4195,6 +4213,45 @@ fleet::Result Store::file_set(const std::string& id, const Json& body) {
   fleet::Result ok;
   ok.detail = rel + " now carries " + std::to_string(jc->as_string().size()) + " bytes";
   return ok;
+}
+
+fleet::Result Store::file_set(const std::string& id, const Json& body) {
+  fleet::Result refusal;
+  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
+  if (!p.has_value())
+    return refusal;
+  const RepoLayout L = layout_of(*p);
+  if (!L.readable)
+    return layout_checked(*p);
+  // The branch ask (SPEC.md#branch-trees, tree-birth): a save against a branch
+  // lands in that branch's tree, materialized on demand — the editor never
+  // meets a bare refusal for want of a tree.
+  std::string branch;
+  const Json* jb = body.find("branch");
+  if (jb != nullptr) {
+    if (!jb->is_string())
+      return fleet::Result::fail(Code::BadArgs, "the branch ask is not a string", kHintTreeDoor);
+    branch = trim(jb->as_string());
+  }
+  if (!branch.empty()) {
+    std::string bwhy;
+    if (!tree_branch_name_ok(branch, bwhy))
+      return fleet::Result::fail(Code::BadArgs, bwhy, kHintTreeDoor);
+    // The per-tree lock: the save against the commit never interleave on one tree.
+    const std::unique_lock<std::mutex> lock = g_tree_locks.acquire(id, branch);
+    const HeadFacts H = head_facts(L.gitdir);
+    fs::path tree_dir;
+    fleet::Result ensured = branch_tree_dir(L, branch, H.branch, tree_dir);
+    if (!ensured.ok())
+      return ensured;
+    return file_set_into(tree_dir, body);
+  }
+  if (L.bare || L.worktree.empty())
+    return fleet::Result::fail(Code::StoreRejected,
+                               "project " + id +
+                                   " stands bare: there is no worktree for a file to land in",
+                               kHintReadDoor);
+  return file_set_into(L.worktree, body);
 }
 
 Json Store::tree_json(const std::string& id, const std::string& rev, const std::string& dir,
@@ -5476,6 +5533,227 @@ fleet::Result Store::commit(const std::string& id, const std::string& message) {
     le.when = std::to_string(now) + " +0000";
     le.msg = "commit";
     repo.reflogAppend(target, le);
+  }
+  fleet::Result ok;
+  ok.detail = commit_oid.to_hex();
+  return ok;
+}
+
+// The branch road of the save (SPEC.md#branch-trees, tree-birth): the commit
+// lands the branch's tree and moves that branch's ref; HEAD never moves. The
+// middle mirrors the HEAD door's commit road above — walk, blobs, trees, the
+// commit object, the ref move — kept side by side by law until a third road
+// appears, at which point the middle extracts to one place.
+fleet::Result Store::commit_branch(const std::string& id, const std::string& message,
+                                   const std::string& branch) {
+  fleet::Result refusal;
+  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
+  if (!p.has_value())
+    return refusal;
+  const RepoLayout L = layout_of(*p);
+  if (!L.readable)
+    return layout_checked(*p);
+  if (trim(message).empty()) {
+    return fleet::Result::fail(
+        Code::BadArgs,
+        "the commit ask carries no message; a commit without words is a commit "
+        "nobody can read back",
+        "POST /api/project/commit?id=<id> with {\"message\": \"...\"}");
+  }
+  std::string bwhy;
+  if (!tree_branch_name_ok(branch, bwhy))
+    return fleet::Result::fail(Code::BadArgs, bwhy, kHintTreeDoor);
+  // The per-tree lock: the write against the commit never interleave on one tree.
+  const std::unique_lock<std::mutex> lock = g_tree_locks.acquire(id, branch);
+  const HeadFacts H = head_facts(L.gitdir);
+  fs::path tree_dir;
+  fleet::Result ensured = branch_tree_dir(L, branch, H.branch, tree_dir);
+  if (!ensured.ok())
+    return ensured;
+
+  // The branch's own ref is the parent; HEAD never moves on this road.
+  gc::Repository repo(L.gitdir);
+  gc::ObjectId parent;
+  const bool unborn = repo.resolveRef("refs/heads/" + branch, parent) != gc::RefStatus::Ok;
+
+  std::map<std::string, std::string> work;
+  WalkState st;
+  std::string why;
+  if (!list_worktree(tree_dir, L.gitdir, work, st, why)) {
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree of project " + id + " does not read: " + why,
+                               kHintReadDoor);
+  }
+  if (st.truncated || st.too_big) {
+    return fleet::Result::fail(
+        Code::BadArgs,
+        "the commit stopped at the walk bound (" + std::to_string(kMaxWalkFiles) +
+            " files) or skipped an unreadable one; it will not commit from a partial walk",
+        "empty or trim the tree, then commit again");
+  }
+
+  // Every file becomes a blob, then the flat list is stitched into nested
+  // trees — the shape git stores, built from what stands. Deepest dirs first,
+  // so a parent always finds its children's oids already written.
+  const std::string objects = (L.gitdir + "/objects");
+  std::map<std::string, std::vector<gc::TreeEntry>> blobs_by_dir;
+  std::map<std::string, std::set<std::string>> child_dirs;
+  for (const auto& kv : work) {
+    const std::size_t slash = kv.first.rfind('/');
+    const std::string dir =
+        (slash == std::string::npos) ? std::string() : kv.first.substr(0, slash);
+    const std::string name = (slash == std::string::npos) ? kv.first : kv.first.substr(slash + 1);
+    // The walk's map holds blob OIDs; the commit needs the BYTES. Read each
+    // file back and prove the walk's oid still stands over it.
+    std::string bytes, rwhy;
+    if (!read_file_bytes(tree_dir / kv.first, bytes, rwhy)) {
+      return fleet::Result::fail(
+          Code::StoreRejected,
+          "the commit stopped: " + kv.first + " would not read back (" + rwhy + ")", kHintReadDoor);
+    }
+    if (bytes.size() > kMaxFileBytes) {
+      return fleet::Result::fail(
+          Code::BadArgs,
+          "the commit stopped: " + kv.first + " is past the read cap (" +
+              std::to_string(kMaxFileBytes) +
+              " bytes); it will not be carried",
+          "shrink or remove the file, then commit again");
+    }
+    const std::optional<std::string> again = hash_blob_hex(bytes);
+    if (!again.has_value() || *again != kv.second) {
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the commit stopped: the tree moved under " + kv.first +
+                                     " between the walk and the write; ask again on a still tree",
+                                 kHintReadDoor);
+    }
+    gc::ObjectId oid;
+    if (!gc::looseObjectWrite(objects, gc::ObjectKind::Blob, bytes, oid, why)) {
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the blob of " + kv.first + " would not write (" + why + ")",
+                                 kHintReadDoor);
+    }
+    blobs_by_dir[dir].push_back(gc::TreeEntry{"100644", name, oid});
+    // register every ancestor: parent -> child name
+    std::string parent_dir;
+    std::size_t at = 0;
+    while (at <= dir.size()) {
+      const std::size_t next = dir.find('/', at);
+      const std::string seg =
+          dir.substr(at, next == std::string::npos ? std::string::npos : next - at);
+      if (!seg.empty())
+        child_dirs[parent_dir].insert(seg);
+      parent_dir = parent_dir.empty() ? seg : parent_dir + "/" + seg;
+      if (next == std::string::npos)
+        break;
+      at = next + 1;
+    }
+  }
+
+  std::set<std::string> all_dirs;
+  all_dirs.insert("");
+  for (const auto& kv : blobs_by_dir)
+    all_dirs.insert(kv.first);
+  for (const auto& kv : child_dirs) {
+    all_dirs.insert(kv.first);
+    for (const std::string& child : kv.second) {
+      all_dirs.insert(kv.first.empty() ? child : kv.first + "/" + child);
+    }
+  }
+  std::vector<std::string> dirs(all_dirs.begin(), all_dirs.end());
+  const auto depth = [](const std::string& p) {
+    return static_cast<int>(std::count(p.begin(), p.end(), '/')) - (p.empty() ? 1 : 0);
+  };
+  std::stable_sort(dirs.begin(), dirs.end(),
+                   [&](const std::string& a, const std::string& b) { return depth(a) > depth(b); });
+  std::map<std::string, gc::ObjectId> dir_oid;
+  for (const std::string& d : dirs) { // deepest first; "" (the root) comes last
+    std::vector<gc::TreeEntry> entries;
+    const auto it = blobs_by_dir.find(d);
+    if (it != blobs_by_dir.end()) {
+      entries.insert(entries.end(), it->second.begin(), it->second.end());
+    }
+    const auto kids = child_dirs.find(d);
+    if (kids != child_dirs.end()) {
+      for (const std::string& child : kids->second) {
+        const auto sub = dir_oid.find(d.empty() ? child : d + "/" + child);
+        if (sub == dir_oid.end() || sub->second.is_null()) {
+          return fleet::Result::fail(Code::StoreRejected,
+                                     "the commit of project " + id + " stopped: the directory " +
+                                         (d.empty() ? std::string("the root") : d) +
+                                         " would not write: its child " +
+                                         (d.empty() ? child : d + "/" + child) + " has no tree yet",
+                                     kHintReadDoor);
+        }
+        entries.push_back(gc::TreeEntry{"40000", child, sub->second});
+      }
+    }
+    std::sort(entries.begin(), entries.end(), [](const gc::TreeEntry& a, const gc::TreeEntry& b) {
+      return gc::treeEntryCompare(a, b) < 0;
+    });
+    gc::TreeObject t;
+    t.entries = entries;
+    std::string content;
+    if (!gc::treeSerialize(t, content, why)) {
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the commit of project " + id +
+                                     " stopped: a tree would not serialize (" + why + ")",
+                                 kHintReadDoor);
+    }
+    gc::ObjectId oid;
+    if (!gc::looseObjectWrite(objects, gc::ObjectKind::Tree, content, oid, why)) {
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the commit of project " + id +
+                                     " stopped: a tree would not write (" + why + ")",
+                                 kHintReadDoor);
+    }
+    dir_oid[d] = oid;
+  }
+  const auto root = dir_oid.find("");
+  if (root == dir_oid.end() || root->second.is_null()) {
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the commit of project " + id + " stopped: the root tree is gone",
+                               kHintReadDoor);
+  }
+
+  gc::CommitObject com;
+  com.tree = root->second;
+  if (!unborn)
+    com.parents.push_back(parent);
+  const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+  com.author = {"Fleet Studio", "studio@fleet.local", now, "+0000"};
+  com.committer = com.author;
+  com.message = message;
+  gc::ObjectId commit_oid;
+  {
+    std::string content;
+    if (!gc::commitSerialize(com, content, why)) {
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the commit would not serialize (" + why + ")", kHintReadDoor);
+    }
+    if (!gc::looseObjectWrite(objects, gc::ObjectKind::Commit, content, commit_oid, why)) {
+      return fleet::Result::fail(Code::StoreRejected, "the commit would not write (" + why + ")",
+                                 kHintReadDoor);
+    }
+  }
+  {
+    const std::string ref_name = "refs/heads/" + branch;
+    gc::RefUpdate u;
+    u.name = ref_name;
+    u.newOid = commit_oid;
+    u.expectedOldOid = unborn ? gc::ObjectId(std::string(40, '0')) : parent;
+    if (!repo.commitRefs({u})) {
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the commit of project " + id + " stopped: the ref move to " +
+                                     ref_name + " was refused (the branch moved under us?)",
+                                 kHintReadDoor);
+    }
+    gc::ReflogEntry le;
+    le.oldOid = unborn ? std::string(40, '0') : parent.to_hex();
+    le.newOid = commit_oid.to_hex();
+    le.who = "Fleet Studio <studio@fleet.local>";
+    le.when = std::to_string(now) + " +0000";
+    le.msg = "commit";
+    repo.reflogAppend(ref_name, le);
   }
   fleet::Result ok;
   ok.detail = commit_oid.to_hex();
@@ -11594,6 +11872,26 @@ fleet::Result tree_materialize(const RepoLayout& L, const std::string& branch,
   return ok;
 }
 
+// The branch's tree, standing or materialized on demand (tree-birth): the
+// save road's road. Refuses in the tree door's words when the tree can not
+// stand — the refusal names the tree that could not stand.
+fleet::Result branch_tree_dir(const RepoLayout& L, const std::string& branch,
+                              const std::string& head_branch, fs::path& out) {
+  std::string why;
+  if (!tree_dir_of(L, branch, head_branch, out, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the project stands as a legacy non-bare shape: " + why +
+                                   " (SPEC.md#branch-trees, tree-legacy)",
+                               kHintTreeDoor);
+  std::error_code ec;
+  if (fs::is_directory(out, ec))
+    return fleet::Result::success();
+  fleet::Result m = tree_materialize(L, branch, out);
+  if (!m.ok())
+    return m;
+  return fleet::Result::success();
+}
+
 fleet::Result tree_refresh(const RepoLayout& L, const std::string& branch,
                            const fs::path& tree_dir) {
   std::error_code ec;
@@ -11722,20 +12020,9 @@ fleet::Result Store::tree_op(const std::string& id, const Json& body) {
   const std::string branch = trim(jb->as_string());
   if (branch.empty())
     return fleet::Result::fail(Code::BadArgs, "the tree door's branch is empty", kHintTreeDoor);
-  if (!gc::isValidRefName("refs/heads/" + branch))
-    return fleet::Result::fail(Code::BadArgs,
-                               "the branch " + branch + " is not a name git would carry as a ref",
-                               kHintTreeDoor);
-  // Path safety beyond git's own law: the tree stands at <root>/<branch>, so
-  // the name may not climb out and may not carry a backslash; a branch with
-  // slashes nests as directories (tree-shape), which the path law allows.
-  if (branch.find("..") != std::string::npos || branch.find('\\') != std::string::npos ||
-      branch.front() == '/' || branch.back() == '/')
-    return fleet::Result::fail(
-        Code::BadArgs,
-        "the branch " + branch + " would not stand as a directory of the project; the tree door "
-                          "refuses it",
-        kHintTreeDoor);
+  std::string bwhy;
+  if (!tree_branch_name_ok(branch, bwhy))
+    return fleet::Result::fail(Code::BadArgs, bwhy, kHintTreeDoor);
   bool discard = false;
   const Json* jd = body.find("discard");
   if (jd != nullptr) {
@@ -13127,25 +13414,32 @@ void serve_post(Store& store, const std::string& path, const fleet::http::Reques
     const std::string name = (jn != nullptr && jn->is_string()) ? jn->as_string() : "";
     r = store.rename(id, name);
   } else if (path == "/api/project/commit") {
-    // the ask reads exactly one key; anything else is named, not swallowed
+    // the ask reads message and the optional branch; anything else is named
     bool shape_ok = true;
     std::string shape_why;
     for (const Json::Pair& kv : body.members()) {
-      if (kv.key == "message")
+      if (kv.key == "message" || kv.key == "branch")
         continue;
       shape_ok = false;
-      shape_why =
-          "the commit ask carries a key (" + kv.key + ") this door does not read; it reads message";
+      shape_why = "the commit ask carries a key (" + kv.key +
+                  ") this door does not read; it reads message and branch";
       break;
     }
     if (!shape_ok) {
       r = fleet::Result::fail(Code::BadArgs, shape_why,
-                              "POST /api/project/commit?id=<id> with {\"message\": \"...\"}");
+                              "POST /api/project/commit?id=<id> with {\"message\": \"...\", "
+                              "\"branch\": \"...\"}");
     } else {
       const Json* jm = body.find("message");
       const std::string message =
           (jm != nullptr && jm->is_string()) ? jm->as_string() : std::string();
-      r = store.commit(id, message);
+      const Json* jb = body.find("branch");
+      const std::string branch =
+          (jb != nullptr && jb->is_string()) ? trim(jb->as_string()) : std::string();
+      if (!branch.empty())
+        r = store.commit_branch(id, message, branch);
+      else
+        r = store.commit(id, message);
     }
   } else if (path == "/api/project/meta") {
     r = store.meta_write(id, body);

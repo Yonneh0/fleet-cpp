@@ -390,6 +390,10 @@ public:
   // on HEAD's branch: this studio keeps no
   // index, so what stands is what commits
   // (phase D1f)
+  // The branch road of the save (SPEC.md#branch-trees, tree-birth): the commit
+  // lands the branch's tree and moves that branch's ref; HEAD never moves.
+  fleet::Result commit_branch(const std::string& id, const std::string& message,
+                              const std::string& branch);
   fleet::Result branch_op(const std::string& id, const Json& body);
   // The tag roads: a tag is a ref under refs/tags/, light or annotated. The
   // create door writes a tag object when the body carries a message and a

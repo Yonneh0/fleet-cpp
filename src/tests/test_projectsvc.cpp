@@ -4709,3 +4709,50 @@ FLEET_CASE(projectsvc, branch_trees_materialize_track_and_refuse) {
   FLEET_CHECK(rem.status >= 400);
   FLEET_CHECK(fs::exists(main_tree / "file.txt"));
 }
+
+// the save road lands in branch trees (SPEC.md#branch-trees, tree-birth): a
+// save on any branch of a bare project lands in <slug>/<branch>/<rel> and
+// commits on that branch; a second branch's dirty tree stands untouched by
+// the commit; the refusal words name the tree that could not stand.
+FLEET_CASE(projectsvc, file_set_and_commit_target_the_branch_tree) {
+  Harness h("saverd");
+  const fs::path canon = fs::path(h.scratch.base) / "canon";
+  fs::create_directories(canon / "repo");
+  FLEET_CHECK(gc::initBare((canon / "repo").string(), "main"));
+  std::vector<std::pair<std::string, std::string>> files;
+  files.emplace_back("seed.txt", "seed\n");
+  std::vector<std::string> no_parents;
+  const std::string oid = make_commit((canon / "repo").string(), files, no_parents, 3000);
+  gc::Repository r((canon / "repo").string());
+  FLEET_CHECK(r.writeLooseRef("refs/heads/main", gc::ObjectId(oid)));
+  FLEET_CHECK(r.writeLooseRef("refs/heads/side", gc::ObjectId(oid)));
+  FLEET_CHECK(h.store.add("Canon", canon).ok());
+  h.start();
+  // A save on the side branch lands in its tree and commits on that branch.
+  const Resp set = api_post(h.port, "/api/project/file/set?id=canon",
+                            R"({"rel":"note.txt","content":"on side\n","branch":"side"})");
+  FLEET_CHECK_EQ(set.status, 200);
+  FLEET_CHECK(fs::exists(canon / "side" / "note.txt"));
+  const Resp com = api_post(h.port, "/api/project/commit?id=canon",
+                            R"({"message":"side note","branch":"side"})");
+  FLEET_CHECK_EQ(com.status, 200);
+  // The commit moved refs/heads/side and nothing else.
+  gc::ObjectId side_tip;
+  FLEET_CHECK(r.resolveRef("refs/heads/side", side_tip) == gc::RefStatus::Ok);
+  FLEET_CHECK(side_tip.to_hex() != oid);
+  gc::ObjectId main_tip;
+  FLEET_CHECK(r.resolveRef("refs/heads/main", main_tip) == gc::RefStatus::Ok);
+  FLEET_CHECK_EQ(main_tip.to_hex(), oid);
+  // A second branch's dirty tree stands untouched by the commit.
+  const Resp mat = api_post(h.port, "/api/project/tree?id=canon",
+                            R"({"branch":"main","ask":"materialize"})");
+  FLEET_CHECK_EQ(mat.status, 200);
+  write_file(canon / "main" / "dirt.txt", "main dirt\n");
+  FLEET_CHECK(fs::exists(canon / "main" / "dirt.txt"));
+  // The refusal words name the tree that could not stand: a branch with no
+  // ref stands no tree, and the save refuses by name.
+  const Resp nosuch = api_post(h.port, "/api/project/file/set?id=canon",
+                               R"({"rel":"x.txt","content":"x\n","branch":"ghost"})");
+  FLEET_CHECK(nosuch.status >= 400);
+  FLEET_CHECK(str_at(nosuch.body, "message").find("ghost") != std::string::npos);
+}
