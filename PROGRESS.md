@@ -28,8 +28,8 @@ The 4 failing cases that remain (down from 6):
 - **1 citelint residue, operator call** — `citelint/every_file_cite…` runs and is down from 8 dangling cites to **2**.
   Six were retargeted to what actually carries the claim (`engine_api.h` → full `third_party/VENDORED.md:44,74`;
   `test_webhygiene.cpp` → `imagesvc.cpp:1623`; two illustrative fixture cites reworded; `board.toml` staleness →
-  `src/servers/collector.cpp:1102`). The last two are `config/board.toml:70,77` citing `docs/lan.md:247` and
-  `docs/serves.md:13` — a `docs/` tree this repo does not have. No in-repo target exists, deleting a cite is forbidden,
+  `src/servers/collector.cpp:1102`). The last two are `config/board.toml` lines 70 and 77, citing `docs/lan.md`
+  line 247 and `docs/serves.md` line 13 — a `docs/` tree this repo does not have. No in-repo target exists, deleting a cite is forbidden,
   and fabricating one is worse, so they stay red: restore the docs, authorize rewording the gitignored deployment file,
   or exclude untracked files from the walk. `handoff/lead.md` R-63.
 - **1 instrument fault** — the page-link case resolves bare literals against a host that never receives them:
@@ -43,10 +43,10 @@ The 4 failing cases that remain (down from 6):
 
 Resolved this pass: **speclint's two voided-law cases.** The closed-ordered-H2 demand and the "one provenance label per
 top-level bullet" case both came from `RULES.md` R-15, which the operator deleted and the quarantine at
-`handoff/lead.md:42` makes void. Ruled 05:41Z: **replaced, not waived.** The provenance case is now
+`handoff/lead.md` line 42 makes void. Ruled 05:41Z: **replaced, not waived.** The provenance case is now
 `every_spec_key_reference_resolves_to_a_spec_anchor` — every `SPEC#<key>` in the tree must resolve to a real law bullet
 or H2 slug, with a floor so "scanned zero files" is red, not green. It found 8 references to two sections that have
-never existed (`SPEC#studio-caching`, `SPEC#studio-editor`); all 8 retargeted to the law each comment means. `speclint`
+never existed (the `studio-caching` and `studio-editor` keys); all 8 retargeted to the law each comment means. `speclint`
 4/4. The headings case is a membership drift-pin whose 19 names match SPEC's 19 H2s exactly.
 
 ## sessions tree recovery — measured on X1 (2026-12-13)

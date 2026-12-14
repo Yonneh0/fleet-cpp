@@ -6,7 +6,7 @@
 //  (1) HEADINGS — every `## ` line fully matches `^## [a-z][a-z0-9-]*$` and every `### `
 //      line fully matches `^### [a-z][a-z0-9-]*$`, nothing else on those lines. That is
 //      SPEC's own observable convention. The H2 NAMES are then compared against the
-//      pinned 19-name list of the sections this SPEC has today — a missing section, a
+//      pinned 20-name list of the sections this SPEC has today — a missing section, a
 //      renamed one or an extra one is a finding. That half is a DRIFT PIN and nothing
 //      more; pinned_h2_names() says so plainly and why.
 //  (2) BULLET KEYS — every top-level bullet (a line matching `^- \*\*`) has the form
@@ -113,6 +113,7 @@ const std::vector<std::string>& pinned_h2_names() {
                                                "ui",
                                                "behaviour",
                                                "deploy",
+                                               "versioning",
                                                "done",
                                                "gates",
                                                "image-studio",
@@ -247,7 +248,7 @@ std::vector<std::string> tracked_text_files(std::vector<std::string>& walk_findi
 } // namespace
 
 // (1) The heading law: every `## `/`### ` line is a lowercase kebab slug with nothing
-//     else on it; the H2 NAMES match the pinned 19-name drift list (membership both
+//     else on it; the H2 NAMES match the pinned 20-name drift list (membership both
 //     ways, order not checked).
 FLEET_CASE(speclint,
            every_heading_line_is_a_lowercase_kebab_slug_and_the_h2_names_match_the_pinned_list) {
