@@ -757,6 +757,14 @@ SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/wasm/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/amx/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cann/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-blas/*)
+# sd's vulkan kernels include generated shader headers (rms_modulate.h and
+# kin) that upstream's CMake writes at configure time
+# (src/core/vulkan/CMakeLists.txt:43); the flat tree carries none of them,
+# and the kernels are unreachable in this build - no Vulkan backend, and the
+# backend-extension registry is empty (sd_backend_extensions.h, generated
+# with no registrations). Measured 2026-12-14: the first build that included
+# them died on rms_modulate.h.
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/src/core/vulkan/*)
 
 SD_ENGINE_SRCS   := $(filter-out $(SD_ENGINE_SKIP),$(SD_SRCS) $(SD_GGML_SRCS)) src/seam/sd_backend.cpp
 SD_ENGINE_CPP_OBJS := $(patsubst %.cpp,$(BUILD)/obj/engine/%.o,$(filter %.cpp,$(SD_ENGINE_SRCS)))

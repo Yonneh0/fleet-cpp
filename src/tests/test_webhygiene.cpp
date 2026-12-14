@@ -1238,7 +1238,10 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
   // follows the measurement, not the other way round.
   // The favicon cite's line moves with the global hidden rule of
   // dev-x1-hidden-1 (172 -> 181): that rule landed at the head of the
-  // sheet and shifted the watermark down nine lines.
+  // sheet and shifted the watermark down nine lines. And again with the
+  // .mono rule of 2026-12-14 (181 -> 188): that rule landed above it and
+  // shifted the watermark down seven more. The ledger follows the
+  // measurement, every time.
   constexpr std::size_t kPageLinkExceptionCount = 5;
   static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
       {"served-page", "web/sessions.html", 0, "", "fleet-control",
@@ -1278,7 +1281,7 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "the per-host check by construction",
        "retires with the served-page entry: the board refuses the page it cannot "
        "serve, or the board carries the five doors (operator's decision, matrix §D)"},
-      {"link", "web/style.css", 181, "/favicon.ico", "sessionweb",
+      {"link", "web/style.css", 188, "/favicon.ico", "sessionweb",
        "style.css enters the tool's reachable set only through the "
        "sessions page's stylesheet link; the sheet's own brand watermark "
        "(style.css:181, url(/favicon.ico)) is then a reference the tool "
