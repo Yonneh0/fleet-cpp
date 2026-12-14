@@ -850,6 +850,15 @@ SD_ENGINE_DEFS := -DGGML_MAX_NAME=160
 # is forced here, build-side, where the measurement lives.
 SD_ENGINE_FORCED := -include set
 
+# The .c files compile as C - the way upstream's CMake compiles them - and
+# that is measured, not preferred: ggml-cpu.c stands on C11 atomics
+# (<stdatomic.h>'s atomic_int) and a designated-initializer struct table,
+# and g++ answers both with a wall of errors (measured 2026-12-14: 219 of
+# them on that one TU). The C objects take the engine's include path and
+# GGML_MAX_NAME, but NOT the C++-only forced include above: -include set is
+# a C++ header fix, and a C compiler cannot read <set>.
+SD_ENGINE_C_FLAGS := $(filter-out -std=%,$(CXXFLAGS)) -std=gnu11
+
 # Two headers upstream generates at CMake-configure time, reproduced here so the
 # make door needs no CMake (measured 2026-12-14: the first per-TU build died on
 # the first of them, generation_template.cpp's include of api_templates.h).
@@ -895,7 +904,7 @@ $(SD_ENGINE_TP_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 
 $(SD_ENGINE_TP_C_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -std=c++17 -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
+	$(CC) $(SD_ENGINE_C_FLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) -MMD -MP -c $< -o $@
 
 $(SD_ENGINE_OURS_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 	@mkdir -p $(@D)
@@ -903,7 +912,7 @@ $(SD_ENGINE_OURS_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 
 $(SD_ENGINE_OURS_C_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
+	$(CC) $(SD_ENGINE_C_FLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) -MMD -MP -c $< -o $@
 
 $(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS)
 	@mkdir -p $(@D)
