@@ -1584,17 +1584,35 @@
       chips +=
         '  <span class="chip" id="' + chip[0] + '">' + rows + "</span>\n";
     }
+    const origin = String(window.OLS_FLEET_ORIGIN || "");
     let links = "";
     for (const link of NAV) {
-      const current = link[0] === served;
+      // The current-page mark compares the page name, not the whole href:
+      // an entry that names its own origin (sessions) is still this page
+      // when the browser stands at that page.
+      const at = link[0].lastIndexOf("/");
+      const current =
+        link[0] === served ||
+        (link[0].indexOf("://") >= 0 &&
+          at >= 0 &&
+          link[0].slice(at + 1) === served);
+      // The fleet origin carries only entries that stand on its host: a
+      // relative entry joins it with exactly one "/", and an entry that
+      // names its own origin rides untouched. Measured on a forensics page
+      // before this rule existed: "http://127.0.0.1:9120index.html" and
+      // "http://127.0.0.1:9120http://127.0.0.1:9333/sessions.html" — URLs
+      // no door can answer, and every tab of that nav was dead.
+      const href =
+        origin && link[0].indexOf("://") < 0
+          ? origin + "/" + link[0]
+          : link[0];
       links +=
         "    <a" +
         (current
           ? ' class="on" title="You are here."'
           : ' title="' + link[2] + '"') +
         ' href="' +
-        (window.OLS_FLEET_ORIGIN || "") +
-        link[0] +
+        href +
         '">' +
         link[1] +
         "</a>\n";
@@ -1828,8 +1846,17 @@
       // dead server is not entitled to hold an orange clock up forever.
     }
   };
-  askQueue();
-  setInterval(askQueue, 4000);
+  // /api/monitor is a gated door, and the auth law is that a locked page
+  // asks nothing: the first reading and its beat wait for the credential.
+  // Measured on a locked studio page before this gate: repeated 401s
+  // against /api/monitor alone, the spray the gate exists to stop.
+  const startQueueBeat = function () {
+    askQueue();
+    setInterval(askQueue, 4000);
+  };
+  if (window.fleetAuth && fleetAuth.status() !== "ok")
+    fleetAuth.ready(startQueueBeat);
+  else startQueueBeat();
   const drainWords = function () {
     if (drain.left === null)
       return (
@@ -2021,11 +2048,18 @@
       ".";
     paint();
   };
-  ask();
-  // One minute is the grain of everything shown here: the count is re-asked on
-  // that beat, so a fresh build or an edited page joins the rows within a
-  // minute of the server learning of it, and nothing stirs between minutes.
-  setInterval(ask, 60000);
+  // Same gate as the clock: a locked page asks no gated door. Measured on
+  // the same locked page: repeated 401s against /api/system.
+  const startAgeBeat = function () {
+    ask();
+    // One minute is the grain of everything shown here: the count is re-asked on
+    // that beat, so a fresh build or an edited page joins the rows within a
+    // minute of the server learning of it, and nothing stirs between minutes.
+    setInterval(ask, 60000);
+  };
+  if (window.fleetAuth && fleetAuth.status() !== "ok")
+    fleetAuth.ready(startAgeBeat);
+  else startAgeBeat();
 })();
 
 // The browser's tab names the machine, not the program: with three machines
@@ -2054,7 +2088,11 @@
     document.title =
       (host || "fleet-cpp") + (shape ? " (" + shape + ")" : "");
   };
-  ask();
+  // The tab's name is a fact the gated door states; while locked the tab
+  // keeps the plain program name it was written with and asks nothing.
+  if (window.fleetAuth && fleetAuth.status() !== "ok")
+    fleetAuth.ready(ask);
+  else ask();
 })();
 
 // the one alias every page script uses
