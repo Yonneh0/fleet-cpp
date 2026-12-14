@@ -2,6 +2,8 @@
 
 - board — ● COMPLETE
 - project studio doors — ● COMPLETE
+- branch trees — ● COMPLETE
+- parallel studio — ● COMPLETE
 - project studio git wire — ● COMPLETE
 - image studio doors — ● COMPLETE
 - image engine seam — ● COMPLETE
