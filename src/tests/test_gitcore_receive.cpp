@@ -290,6 +290,74 @@ FLEET_CASE(gitcore, gc_a_pack_over_the_bound_is_refused_before_it_is_read) {
   FLEET_CHECK_EQ(other.writes(), 0u);
 }
 
+FLEET_CASE(gitcore, gc_a_tree_naming_a_banned_path_is_refused_by_name) {
+  // pathBanned's law (receive.cpp:872-891): a segment that is "..", or a path
+  // that starts with "/", is a path no repository may carry. This pack carries
+  // one - in the tree of the very commit the ref names - and the refusal must
+  // name the path, not merely fail: the ban is judged on the content the pack
+  // brings (receive.cpp:1405-1413) and answered per command (receive.cpp:1471-1476).
+  std::vector<LooseForPack> objects;
+  const std::string blob = packRecord(objects, RecordKind::Blob, "the bytes\n");
+  TreeEntry evil;
+  evil.mode = "100644";
+  evil.name = "..";
+  evil.id = ols::gitcore::ObjectId(blob);
+  const std::string tree = makeTree(objects, {evil});
+  const std::string commit = makeCommit(objects, tree, std::vector<std::string>());
+
+  std::vector<std::uint8_t> pack;
+  std::vector<ols::gitcore::IndexEntry> entries;
+  std::string error;
+  FLEET_CHECK(writePack(objects, pack, entries));
+
+  std::vector<ReceiveCommand> cmds;
+  ReceiveCommand command;
+  command.name = "refs/heads/new";
+  command.oldOid = kNull;
+  command.newOid = commit;
+  cmds.push_back(command);
+
+  gcfake::FakeRepo repo;
+  ReceivePolicy policy;
+  std::vector<std::pair<std::string, std::string>> results;
+  const bool pushed = receive(repo, pack, cmds, policy, results, error);
+  FLEET_CHECK(pushed);                    // the door answered; the command refused
+  FLEET_CHECK_EQ(error, std::string());  // the refusal is the row's, not the door's
+  FLEET_CHECK_EQ(results.size(), 1u);
+  FLEET_CHECK(results[0].second.find("no repository may carry") != std::string::npos);
+  FLEET_CHECK(results[0].second.find("'..'") != std::string::npos); // the path, named
+  // The ref did not move: the ban stands before the write, not after it.
+  std::string held;
+  FLEET_CHECK(!repo.refValue("refs/heads/new", held));
+}
+
+FLEET_CASE(gitcore, gc_a_pack_over_the_default_cap_is_refused_with_the_cap_named) {
+  // The shipped cap (receive.h:110: 64 MiB) gates the bytes AS HANDED, before
+  // any of them is read (receive.cpp:1140-1146). A junk buffer one byte over
+  // the cap is the cheapest honest traveler: if the door reads before it
+  // measures, this case dies on a parse error instead - and that death is the
+  // finding. The refusal must name the cap in bytes, so a widened cap cannot
+  // pass silently.
+  std::vector<std::uint8_t> over(64ull * 1024ull * 1024ull + 1u, 0x5au);
+  std::vector<ReceiveCommand> cmds;
+  ReceiveCommand command;
+  command.name = "refs/heads/new";
+  command.oldOid = kNull;
+  command.newOid = std::string(40, 'a');
+  cmds.push_back(command);
+
+  gcfake::FakeRepo repo;
+  ReceivePolicy policy; // the shipped default - the cap under test is ITS cap
+  std::vector<std::pair<std::string, std::string>> results;
+  bool packFailed = false;
+  std::string error;
+  FLEET_CHECK(!receive(repo, over, cmds, policy, results, packFailed, error));
+  FLEET_CHECK(packFailed);
+  FLEET_CHECK_EQ(repo.writes(), 0u);
+  FLEET_CHECK(error.find("the pack is over the accepted size") != std::string::npos);
+  FLEET_CHECK(error.find("67108864") != std::string::npos); // the cap, in bytes, named
+}
+
 FLEET_CASE(gitcore, gc_a_delete_lands_as_a_removal) {
   gcfake::FakeRepo repo;
   repo.setRef("refs/heads/gone", std::string(40, 'b'));
