@@ -765,10 +765,21 @@ SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-blas/*)
 # with no registrations). Measured 2026-12-14: the first build that included
 # them died on rms_modulate.h.
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/src/core/vulkan/*)
+# sd's CUDA/HIP kernels: self-contained - no .cpp outside src/core/cuda
+# references them (measured 2026-12-14: zero hits) - and their headers want
+# the HIP SDK (hip/hip_runtime_api.h), which this box does not carry. Same
+# standing as the ggml backend skips above.
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/src/core/cuda/*)
 
 SD_ENGINE_SRCS   := $(filter-out $(SD_ENGINE_SKIP),$(SD_SRCS) $(SD_GGML_SRCS)) src/seam/sd_backend.cpp
 SD_ENGINE_CPP_OBJS := $(patsubst %.cpp,$(BUILD)/obj/engine/%.o,$(filter %.cpp,$(SD_ENGINE_SRCS)))
-SD_ENGINE_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.o,$(filter %.c,$(SD_ENGINE_SRCS)))
+# The .c objects keep their extension in the name: the tree carries a
+# same-basename .c/.cpp pair (ggml/src/ggml-cpu/ggml-cpu.c AND .cpp -
+# measured 2026-12-14), and the extension-less model collapses both onto
+# one object name, which make answers with "overriding recipe" and one
+# TU silently losing its slot. CMake keeps the language in the object
+# name; so does this.
+SD_ENGINE_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(filter %.c,$(SD_ENGINE_SRCS)))
 SD_ENGINE_OBJS     := $(SD_ENGINE_CPP_OBJS) $(SD_ENGINE_C_OBJS)
 
 SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty \
@@ -833,7 +844,7 @@ $(SD_ENGINE_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
 
-$(SD_ENGINE_C_OBJS): $(BUILD)/obj/engine/%.o: %.c
+$(SD_ENGINE_C_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
 
