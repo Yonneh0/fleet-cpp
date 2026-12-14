@@ -17,6 +17,7 @@ Release/
 # The .example files next to them are tracked; the live files are not.
 config/board.toml
 config/memoryd.toml
+config/webd.toml
 
 # Vendored upstream trees that are reproduced by recipe — see third_party/VENDORED.md for the
 # exact revisions, fetch commands and licences. `third_party/zstd/` stays TRACKED on purpose:

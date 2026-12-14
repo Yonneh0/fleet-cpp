@@ -1,4 +1,7 @@
-# webd.toml — fleet-cpp fleet-webd config (the browser-facing daemon).
+# webd.example.toml — fleet-cpp fleet-webd config shape (the browser-facing daemon).
+# Copy to config/webd.toml and fill the paths: the live file carries real
+# usernames, token paths and registry locations, and is gitignored like
+# board.toml / memoryd.toml (the example is tracked; the live file is not).
 #
 # RATIFIED PATHS (lead, 2026-12-04):
 #   * port default 9122 — the third of the series: fleet-control 9120
@@ -15,8 +18,8 @@
 #                 `fleet::projsvc::Store` is built from (projectsvc.hpp:170-172,
 #                 `Store::Paths{ registry }`). Shape when it exists:
 #                   {"projects":[{"id":"<id>","dir":"<abs path>","name":"<shown>"}]}
-#                 A MISSING file is not an error: it is the empty registry, stated as a
-#                 fact (projectsvc.cpp:699, "no file yet: the registry is empty"), which
+#                 A MISSING file is not an error: it is the empty registry, stated as
+#                 a fact (projectsvc.cpp:699, "no file yet: the registry is empty"), which
 #                 is what the empty-vs-broken law needs on a first boot.
 #                 Every read re-loads it (list_json at projectsvc.cpp:1134-1137), so a
 #                 row the operator adds by hand appears on the next page refresh with no
@@ -45,9 +48,9 @@
 # The name-the-missing-door law is projectsvc.hpp:112-118. The image half
 # joins when its Store AND Engine wiring are real, not before.
 
-registry   = "/home/yonneh/.fleet/projects.json"
+registry   = "/srv/fleet/projects.json"
 static_dir = "web"
-token_file = "/home/yonneh/.config/fleet/webd.token"
+token_file = "/srv/fleet/.secrets/webd.token"
 
 # FIRST BOOT, STATED BECAUSE FAIL-CLOSED HAS A COST: the token_file path above does
 # not exist in a fresh checkout, and `load_token` refusing is the CORRECT behavior —
