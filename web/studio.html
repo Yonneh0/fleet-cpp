@@ -614,8 +614,16 @@
         // invalidates the project's entries so the next read is the truth.
         // Quota discipline per house style: every setItem wrapped, failure
         // degrades to memory-only and says so once in the console.
-        var OLS_CACHE_KEY = "ols-project-cache-v1";
-        var OLS_REV_KEY = "ols-studio-revs-v1";
+        // Per-slug containers and the one shared store (the parallel-studio unit):
+        // a project's metadata cache and rev stamp live under its own key; the
+        // oid-keyed blob store is content-addressed and shared by every project
+        // (the same bytes are the same bytes). No mutable key is shared between
+        // two projects.
+        var OLS_CACHE_PREFIX = "ols-project-cache-v1:";
+        var OLS_BLOBS_KEY = "ols-project-blobs-v1";
+        var OLS_REV_PREFIX = "ols-studio-revs-v1:";
+        var OLS_TAB_PREFIX = "ols-project-tab:";
+        var OLS_BRANCH_PREFIX = "ols-project-branch:";
         var OLS_CACHE_BUDGET = 4 * 1024 * 1024; // localStorage's honest ceiling
         var OLS_ENTRY_CAP = 2 * 1024 * 1024; // per-entry "too big to cache"
         var olsCacheWarned = false;
@@ -642,23 +650,33 @@
           }
         }
 
-        function olsRevs() {
-          return olsCacheRead(OLS_REV_KEY, {});
+        // The project a door path names, and its cache container. A path with no
+        // id (the list door, the table mirror) rides the "_" container: those
+        // reads belong to no project, and they stay out of every project's.
+        function olsIdOf(path) {
+          var m = /[?&]id=([^&]+)/.exec(path);
+          return m ? decodeURIComponent(m[1]) : "";
+        }
+        function olsContainerFor(path) {
+          var id = olsIdOf(path);
+          return OLS_CACHE_PREFIX + (id || "_");
         }
 
         function olsRevSet(id, rev) {
-          var revs = olsRevs();
-          if (revs[id] === rev) return;
-          revs[id] = rev;
-          olsCacheWrite(OLS_REV_KEY, revs);
+          try {
+            if (window.localStorage) localStorage.setItem(OLS_REV_PREFIX + id, String(rev));
+          } catch (e) {}
         }
 
         function olsRevOf(path) {
-          var m = /[?&]id=([^&]+)/.exec(path);
-          if (!m) return null;
-          var revs = olsRevs();
-          var id = decodeURIComponent(m[1]);
-          return Object.prototype.hasOwnProperty.call(revs, id) ? revs[id] : null;
+          var id = olsIdOf(path);
+          if (!id) return null;
+          try {
+            var v = window.localStorage && localStorage.getItem(OLS_REV_PREFIX + id);
+            return typeof v === "string" && v ? v : null;
+          } catch (e) {
+            return null;
+          }
         }
 
         // Liveness: stored stamps only move when a response arrives, and a
@@ -677,12 +695,11 @@
             })
             .then(function (body) {
               if (!body || typeof body.proj_rev !== "number") return;
-              var revs = olsRevs();
-              if (
-                Object.prototype.hasOwnProperty.call(revs, id) &&
-                revs[id] === body.proj_rev
-              )
-                return;
+              var held = null;
+              try {
+                held = window.localStorage && localStorage.getItem(OLS_REV_PREFIX + id);
+              } catch (e) {}
+              if (held === String(body.proj_rev)) return;
               olsRevSet(id, body.proj_rev);
               olsCacheInvalidate(id);
             })
@@ -705,7 +722,7 @@
           // are keyed by the oid and can never serve a different revision.
           if (/[?&]rev=[0-9a-f]{40}/.test(path)) return undefined;
           var rev = olsRevOf(path);
-          var c = olsCacheRead(OLS_CACHE_KEY, { m: {}, seq: 0 });
+          var c = olsCacheRead(olsContainerFor(path), { m: {}, seq: 0 });
           if (rev === null) {
             // The global entry (the list door: no id to key on) is the change
             // detector — it stays fresh for the dropdown's 2 s, then answers
@@ -720,7 +737,7 @@
         }
 
         function olsCacheGetBlob(oid) {
-          var c = olsCacheRead(OLS_CACHE_KEY, { m: {}, seq: 0 });
+          var c = olsCacheRead(OLS_BLOBS_KEY, { b: {}, seq: 0 });
           var e = c.b && c.b[oid];
           return e ? e.body : undefined;
         }
@@ -737,27 +754,25 @@
           return decodeURIComponent(relM[1]) + "|" + kind + "|" + revM[1];
         }
 
-        function olsDerivedGet(key) {
-          var c = olsCacheRead(OLS_CACHE_KEY, { m: {}, seq: 0 });
+        function olsDerivedGet(container, key) {
+          var c = olsCacheRead(container, { m: {}, seq: 0 });
           return c.d && c.d[key] ? c.d[key].body : undefined;
         }
 
-        function olsDerivedStore(key, body) {
+        function olsDerivedStore(container, key, body) {
           var size = JSON.stringify(body).length;
           if (size > OLS_ENTRY_CAP) {
             console.log("studio cache: derived view " + key + " answered " + size + " bytes; too big to cache");
             return;
           }
-          var c = olsCacheRead(OLS_CACHE_KEY, { m: {}, seq: 0 });
+          var c = olsCacheRead(container, { m: {}, seq: 0 });
           c.seq = (c.seq || 0) + 1;
           c.d = c.d || {};
           c.d[key] = { seq: c.seq, body: body };
-          olsCacheWrite(OLS_CACHE_KEY, c);
+          olsCacheWrite(container, c);
         }
 
         function olsCacheStore(path, body) {
-          var c = olsCacheRead(OLS_CACHE_KEY, { m: {}, seq: 0 });
-          c.seq = (c.seq || 0) + 1;
           var size = JSON.stringify(body).length;
           if (size > OLS_ENTRY_CAP) {
             console.log("studio cache: " + path + " answered " + size + " bytes; too big to cache");
@@ -772,46 +787,70 @@
               oidMatch = body.rev;
           }
           if (oidMatch) {
-            c.b = c.b || {};
-            c.b[oidMatch] = { seq: c.seq, body: body };
-          } else {
-            var rev = olsRevOf(path);
-            c.m = c.m || {};
-            c.m[olsBaseCacheKey(path) + "|" + (rev === null ? "*" : rev)] = {
-              seq: c.seq,
-              ts: Date.now(),
-              body: body,
-            };
+            // The shared, oid-keyed blob store: content-addressed, immutable,
+            // held under its own budget — the same bytes serve every project.
+            var bc = olsCacheRead(OLS_BLOBS_KEY, { b: {}, seq: 0 });
+            bc.seq = (bc.seq || 0) + 1;
+            bc.b = bc.b || {};
+            bc.b[oidMatch] = { seq: bc.seq, body: body };
+            var btotal = 0;
+            for (var bk in bc.b) btotal += JSON.stringify(bc.b[bk].body).length;
+            var bkeys = Object.keys(bc.b);
+            while (btotal > OLS_CACHE_BUDGET && bkeys.length) {
+              var boltSeq = Infinity, boltKey = null;
+              bkeys.forEach(function (k) {
+                if (bc.b[k] && bc.b[k].seq < boltSeq) {
+                  boltSeq = bc.b[k].seq;
+                  boltKey = k;
+                }
+              });
+              if (!boltKey) break;
+              btotal -= JSON.stringify(bc.b[boltKey].body).length;
+              delete bc.b[boltKey];
+              bkeys = bkeys.filter(function (k2) { return k2 !== boltKey; });
+            }
+            olsCacheWrite(OLS_BLOBS_KEY, bc);
+            return;
           }
-          // LRU on read-touch is the evictor: drop the lowest seq until under budget.
-          var total = 0, k;
-          for (k in c.m) total += JSON.stringify(c.m[k].body).length;
-          for (k in c.b) total += JSON.stringify(c.b[k].body).length;
-          var keys = Object.keys(c.m).concat(Object.keys(c.b || {}));
+          var container = olsContainerFor(path);
+          var c = olsCacheRead(container, { m: {}, seq: 0 });
+          c.seq = (c.seq || 0) + 1;
+          var rev = olsRevOf(path);
+          c.m = c.m || {};
+          c.m[olsBaseCacheKey(path) + "|" + (rev === null ? "*" : rev)] = {
+            seq: c.seq,
+            ts: Date.now(),
+            body: body,
+          };
+          // LRU on read-touch is the evictor: drop the lowest seq until under
+          // budget — this container's budget, this project's entries only.
+          var total = 0;
+          for (var k in c.m) total += JSON.stringify(c.m[k].body).length;
+          var keys = Object.keys(c.m);
           while (total > OLS_CACHE_BUDGET && keys.length) {
-            var oldest = null, oldestSeq = Infinity, oldestKey = null, oldestStore = null;
+            var oldestSeq = Infinity, oldestKey = null;
             keys.forEach(function (key) {
-              var inM = c.m[key] !== undefined;
-              var ent = inM ? c.m[key] : c.b[key];
-              if (ent && ent.seq < oldestSeq) {
-                oldestSeq = ent.seq; oldestKey = key; oldestStore = inM ? c.m : c.b;
+              if (c.m[key] && c.m[key].seq < oldestSeq) {
+                oldestSeq = c.m[key].seq;
+                oldestKey = key;
               }
             });
             if (!oldestKey) break;
-            total -= JSON.stringify(oldestStore[oldestKey].body).length;
-            delete oldestStore[oldestKey];
+            total -= JSON.stringify(c.m[oldestKey].body).length;
+            delete c.m[oldestKey];
             keys = keys.filter(function (k2) { return k2 !== oldestKey; });
           }
-          olsCacheWrite(OLS_CACHE_KEY, c);
+          olsCacheWrite(container, c);
         }
 
+        // Exact-key invalidation (the substring match retired): the project's
+        // container is dropped whole. The shared blob store never holds a
+        // project's label — only bytes any project may name — so it is never
+        // touched here, and no other project's container is touched either.
         function olsCacheInvalidate(id) {
-          var c = olsCacheRead(OLS_CACHE_KEY, { m: {}, seq: 0 });
-          var tag = "|", needle = "id=" + id;
-          Object.keys(c.m || {}).forEach(function (key) {
-            if (key.indexOf(needle) !== -1) delete c.m[key];
-          });
-          olsCacheWrite(OLS_CACHE_KEY, c);
+          try {
+            if (window.localStorage) localStorage.removeItem(OLS_CACHE_PREFIX + id);
+          } catch (e) {}
         }
 
         function getJSON(path, cb) {
@@ -826,8 +865,9 @@
             }
           }
           var dKey = olsDerivedKey(path);
+          var dContainer = dKey ? olsContainerFor(path) : "";
           if (dKey) {
-            var dBody = olsDerivedGet(dKey);
+            var dBody = olsDerivedGet(dContainer, dKey);
             if (dBody !== undefined) {
               cb(200, dBody);
               return;
@@ -884,7 +924,7 @@
                 if (idM) olsRevSet(decodeURIComponent(idM[1]), x.body.proj_rev);
               }
               if (x.status === 200) olsCacheStore(path, x.body);
-              if (x.status === 200 && dKey) olsDerivedStore(dKey, x.body);
+              if (x.status === 200 && dKey) olsDerivedStore(dContainer, dKey, x.body);
               cb(x.status, x.body);
             })
             .catch(function (err) {
@@ -1039,8 +1079,15 @@
         }
 
         function selectProject(id, fromUrl) {
+          // The URL wins over every held key when it IS the navigation (a deep
+          // link reconstructs exactly that view); the held keys are this
+          // project's own memory, never another's.
+          var urlTab = fromUrl ? readTabFromUrl() : "";
+          var urlBranch = fromUrl ? readBranchFromUrl() : "";
           state.current = id || null;
-          state.rev = "";
+          state.rev = urlBranch || heldBranch(id) || "";
+          state.tab = urlTab || heldTab(id) || "code";
+          applyTabUI();
           state.tree = {};
           state.file = null;
           state.outline = null;
@@ -1095,10 +1142,15 @@
             return;
           }
           state.rev = this.value;
+          try {
+            if (window.localStorage && cur())
+              localStorage.setItem(OLS_BRANCH_PREFIX + cur(), state.rev);
+          } catch (e) {}
           state.tree = {};
           clear($("tree"));
           loadTree("");
           if (state.file && state.file.rel) openFile(state.file.rel);
+          history.replaceState(null, "", studioUrl());
         });
 
         $("psel").addEventListener("change", function () {
@@ -1165,6 +1217,7 @@
               return;
             }
             var rows = Array.isArray(b) ? b : [];
+            var headOpt = null;
             rows.forEach(function (row) {
               if (!row || typeof row.name !== "string" || row.name === "")
                 return;
@@ -1173,8 +1226,14 @@
               opt.textContent = row.name;
               if (state.rev === row.name) opt.selected = true;
               else if (!state.rev && row.head) opt.selected = true;
+              if (row.head) headOpt = opt;
               sel.appendChild(opt);
             });
+            if (state.rev && !sel.value) {
+              // the held branch stands no more; HEAD stands in its place
+              state.rev = "";
+              if (headOpt) headOpt.selected = true;
+            }
             rows.forEach(function (row) {
               if (row && row.head && row.words && $("branchwords").childElementCount === 0)
                 $("branchwords").appendChild(el("span", "", row.words));
@@ -2472,28 +2531,49 @@
             : "";
         }
 
-        function initialTab() {
-          var t = readTabFromUrl();
-          if (t) return t;
+        function readBranchFromUrl() {
+          var m = /[?&]branch=([^&]*)/.exec(location.search);
+          return m ? decodeURIComponent(m[1]) : "";
+        }
+
+        // The held keys are per-project memory (the parallel-studio unit): the tab
+        // and the branch a project was last stood on. No key is shared between
+        // two projects; the URL wins over every held key when it navigates.
+        function heldTab(id) {
+          if (!id) return "";
           try {
-            var s =
-              window.localStorage && localStorage.getItem("ols-project-tab");
-            if (
-              s === "issues" ||
+            var s = window.localStorage && localStorage.getItem(OLS_TAB_PREFIX + id);
+            return s === "issues" ||
               s === "code" ||
               s === "pulls" ||
               s === "builds" ||
               s === "remotes" ||
               s === "settings"
-            )
-              return s;
-          } catch (e) {}
-          return "code";
+              ? s
+              : "";
+          } catch (e) {
+            return "";
+          }
+        }
+        function heldBranch(id) {
+          if (!id) return "";
+          try {
+            var s = window.localStorage && localStorage.getItem(OLS_BRANCH_PREFIX + id);
+            return typeof s === "string" ? s : "";
+          } catch (e) {
+            return "";
+          }
+        }
+
+        function initialTab() {
+          var t = readTabFromUrl();
+          return t ? t : "code";
         }
 
         function studioUrl() {
           var parts = [];
-          if (cur()) parts.push("id=" + encodeURIComponent(cur()));
+          if (cur()) parts.push("project=" + encodeURIComponent(cur()));
+          if (state.rev) parts.push("branch=" + encodeURIComponent(state.rev));
           if (state.tab) parts.push("tab=" + state.tab);
           if (state.file && state.file.rel)
             parts.push("file=" + encodeURIComponent(state.file.rel));
@@ -2529,8 +2609,8 @@
             return;
           state.tab = name;
           try {
-            if (window.localStorage)
-              localStorage.setItem("ols-project-tab", name);
+            if (window.localStorage && cur())
+              localStorage.setItem(OLS_TAB_PREFIX + cur(), name);
           } catch (e) {}
           applyTabUI();
           history.replaceState(null, "", studioUrl());

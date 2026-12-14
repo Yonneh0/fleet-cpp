@@ -2629,3 +2629,47 @@ FLEET_CASE(webhygiene, the_studio_editor_pins_its_component_ids) {
   FLEET_CHECK(cm.find("from\"./") == std::string::npos);
   FLEET_CHECK(cm.find("import\"./") == std::string::npos);
 }
+
+// The parallel studio's state namespacing (the parallel-studio unit): the page's
+// mutable state is per-project, never global. The pins read the page as text —
+// the per-slug containers, the shared oid-keyed blob store, the exact-key
+// invalidation, the branch riding the URL. Red before the unit: the keys are
+// global (ols-project-cache-v1, ols-studio-revs-v1, ols-project-tab) and the
+// invalidation is a substring match.
+FLEET_CASE(webhygiene, the_studio_page_namespaces_its_state_per_project) {
+  const std::string text = read_all("web/studio.html");
+  std::vector<std::string> bad;
+  if (text.empty()) {
+    bad.push_back("web/studio.html: unreadable or empty from the repo root");
+  } else {
+    // Per-slug containers: the cache, the rev stamp, the tab and the branch
+    // memory each ride the project's slug, never one global key.
+    if (text.find("ols-project-cache-v1:") == std::string::npos)
+      bad.push_back("web/studio.html: no per-slug cache container (ols-project-cache-v1:<slug>)");
+    if (text.find("ols-studio-revs-v1:") == std::string::npos)
+      bad.push_back("web/studio.html: no per-slug rev stamp (ols-studio-revs-v1:<slug>)");
+    if (text.find("ols-project-tab:") == std::string::npos)
+      bad.push_back("web/studio.html: no per-project tab memory (ols-project-tab:<slug>)");
+    if (text.find("ols-project-branch:") == std::string::npos)
+      bad.push_back("web/studio.html: no per-project branch memory (ols-project-branch:<slug>)");
+    // The shared oid-keyed blob store: content-addressed, one key for all.
+    if (text.find("ols-project-blobs-v1") == std::string::npos)
+      bad.push_back("web/studio.html: no shared oid-keyed blob store (ols-project-blobs-v1)");
+    // The global keys are gone: no bare global key string stands any more.
+    if (text.find("\"ols-project-cache-v1\"") != std::string::npos)
+      bad.push_back("web/studio.html: the global cache key stands");
+    if (text.find("\"ols-studio-revs-v1\"") != std::string::npos)
+      bad.push_back("web/studio.html: the global rev key stands");
+    if (text.find("\"ols-project-tab\"") != std::string::npos)
+      bad.push_back("web/studio.html: the global tab key stands");
+    // Exact-key invalidation: the substring match retires.
+    if (text.find("key.indexOf(needle)") != std::string::npos)
+      bad.push_back("web/studio.html: the substring invalidation match stands");
+    // branch= rides the URL and studioUrl().
+    if (text.find("\"branch=\"") == std::string::npos)
+      bad.push_back("web/studio.html: branch= never rides the URL");
+  }
+  for (const std::string& b : bad)
+    std::fprintf(stderr, "webhygiene: %s\n", b.c_str());
+  FLEET_CHECK_EQ(bad.size(), 0u);
+}
