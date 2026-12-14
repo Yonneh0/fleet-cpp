@@ -734,6 +734,10 @@ std::string config_get(const std::vector<ConfigLine>& lines, const std::string& 
 
 struct RemoteRow {
   std::string name, url;
+  // The credential reference: the NAME of the env key that holds the secret
+  // (SPEC.md#project-studio, remotes-green-checks). The secret itself never
+  // rides the table — only this pointer does.
+  std::string cred;
 };
 
 std::vector<RemoteRow> config_remotes(const std::vector<ConfigLine>& lines) {
@@ -750,6 +754,8 @@ std::vector<RemoteRow> config_remotes(const std::vector<ConfigLine>& lines) {
     }
     if (in_remote && cl.is_key && cl.key == "url" && !out.empty() && out.back().name == cur)
       out.back().url = cl.value;
+    if (in_remote && cl.is_key && cl.key == "olscred" && !out.empty() && out.back().name == cur)
+      out.back().cred = cl.value;
   }
   return out;
 }
@@ -3485,7 +3491,8 @@ Json Store::remotes_json(const std::string& id, std::string& err) const {
   std::vector<Json> items;
   for (const RemoteRow& rr : config_remotes(cfg)) {
     items.push_back(Json::make_object(std::vector<Json::Pair>{{"name", Json::make_string(rr.name)},
-                                                              {"url", Json::make_string(rr.url)}}));
+                                                              {"url", Json::make_string(rr.url)},
+                                                              {"cred", Json::make_string(rr.cred)}}));
   }
   return Json::make_array(std::move(items));
 }
@@ -6329,6 +6336,131 @@ fleet::Result Store::apply_patch(const std::string& id, const std::string& patch
   return ok;
 }
 
+// Does the env file carry this key? Read line-wise, the same shape the config
+// doors use; a file that does not read is "no", and an empty env_file path is
+// "no" too — the caller never guesses where secrets live.
+bool env_has(const std::string& file, const std::string& key) {
+  if (file.empty() || key.empty())
+    return false;
+  std::ifstream in(file, std::ios::binary);
+  if (!in)
+    return false;
+  std::string line;
+  while (std::getline(in, line)) {
+    const std::string::size_type eq = line.find('=');
+    if (eq == std::string::npos)
+      continue;
+    if (line.substr(0, eq) == key)
+      return true;
+  }
+  return false;
+}
+
+// The probe (SPEC.md#project-studio, remotes-green-checks): one answer per
+// remote, and the answer is real. An http remote is asked for real — lsRemote,
+// the advertisement read, nothing lands. An https or ssh remote names R-15:
+// the transport this tree has not built yet, in the same words the fetch roads
+// use, so the wait is one story told one way. The credential ref is answered
+// with the secret's PRESENCE, never the secret: the env file is read, the key
+// is looked for, the answer is whether it stands.
+Json Store::remotes_probe_json(const std::string& id, const std::string& name, std::string& err) const {
+  fleet::Result refusal;
+  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
+  if (!p.has_value())
+    return refused(refusal, err);
+  const RepoLayout L = layout_of(*p);
+  if (!L.readable)
+    return refused(layout_checked(*p), err);
+
+  std::vector<ConfigLine> cfg;
+  std::string why;
+  if (!config_parse(fs::path(L.gitdir) / "config", cfg, why)) {
+    return refused(fleet::Result::fail(fleet::Code::StoreRejected,
+                                       "the config of project " + id + " does not read: " + why,
+                                       kHintRemoteDoor),
+                   err);
+  }
+  const std::vector<RemoteRow> rows = config_remotes(cfg);
+  const RemoteRow* found = nullptr;
+  for (const RemoteRow& rr : rows)
+    if (rr.name == name) {
+      found = &rr;
+      break;
+    }
+  if (found == nullptr) {
+    return refused(fleet::Result::fail(fleet::Code::BadArgs,
+                                       "the project " + id + " carries no remote named " + name,
+                                       kHintRemoteDoor),
+                   err);
+  }
+  const std::string url = found->url;
+
+  // The transport's own words, one voice with the fetch roads.
+  std::string state, transport, words;
+  std::vector<Json> refs;
+  if (url.rfind("http://", 0) == 0) {
+    transport = "http";
+    ols::http::FleetHttpFetch http(kRemoteTimeoutMs);
+    std::vector<gc::AdvertisedRef> advertised;
+    std::string probe_words;
+    if (gc::lsRemote(http, url, "", advertised, probe_words)) {
+      state = "probed";
+      for (const gc::AdvertisedRef& ar : advertised) {
+        std::vector<Json::Pair> pairs{
+            {"name", Json::make_string(ar.name)},
+            {"oid", Json::make_string(ar.oid)},
+        };
+        if (ar.unborn)
+          pairs.push_back({"unborn", Json::make_bool(true)});
+        refs.push_back(Json::make_object(std::move(pairs)));
+      }
+      words = probe_words.empty() ? "the advertisement read clean" : probe_words;
+    } else {
+      state = "refused";
+      words = probe_words.empty() ? "the remote gave no words" : probe_words;
+    }
+  } else if (url.rfind("https://", 0) == 0) {
+    transport = "https";
+    state = "waits-r15";
+    words = "this tree carries no TLS layer: https waits on R-15, "
+            "the same wait the fetch roads name";
+  } else if (url.rfind("ssh://", 0) == 0 || url.rfind("git@", 0) == 0) {
+    transport = "ssh";
+    state = "waits-r15";
+    words = "ssh waits on R-15's vendored OpenSSH pipe: "
+            "this tree has no transport for it yet";
+  } else {
+    transport = "other";
+    state = "refused";
+    words = "the url is not a transport this door knows: " + url;
+  }
+
+  // The credential: the env file is read, the key looked for, the answer is
+  // whether the secret stands — never the secret itself.
+  std::string cred_state;
+  if (found->cred.empty()) {
+    cred_state = "none";
+  } else if (paths_.env_file.empty()) {
+    cred_state = "no-env-file";
+  } else {
+    cred_state = env_has(paths_.env_file.string(), "OLS_GIT_CRED_" + found->cred) ? "present" : "absent";
+  }
+
+  std::vector<Json::Pair> answer{
+      {"remote", Json::make_string(found->name)},
+      {"url", Json::make_string(url)},
+      {"transport", Json::make_string(transport)},
+      {"state", Json::make_string(state)},
+      {"refs", Json::make_array(std::move(refs))},
+      {"cred", Json::make_object(std::vector<Json::Pair>{
+                  {"name", Json::make_string(found->cred)},
+                  {"secret", Json::make_string(cred_state)},
+                  {"key", Json::make_string("OLS_GIT_CRED_" + found->cred)}})},
+      {"words", Json::make_string(words)},
+  };
+  return Json::make_object(std::move(answer));
+}
+
 // ---------------------------------------------------------------------------
 // The five remote roads — remote_op (lead ruling A1: the identical-sentence
 // law covers THESE four POST roads; GET /api/project/remotes is remotes_json,
@@ -6355,6 +6487,14 @@ fleet::Result Store::remote_op(const std::string& id, const std::string& verb, c
   const std::string name = (jn != nullptr && jn->is_string()) ? trim(jn->as_string()) : "";
   const Json* ju = body.find("url");
   const std::string url = (ju != nullptr && ju->is_string()) ? trim(ju->as_string()) : "";
+  const Json* jc = body.find("cred");
+  std::string cred;
+  if (jc != nullptr) {
+    if (!jc->is_string())
+      return fleet::Result::fail(fleet::Code::BadArgs, "the remote door's cred is not a string",
+                                 kHintRemoteDoor);
+    cred = trim(jc->as_string());
+  }
   const Json* jf = body.find("from");
   const std::string from = (jf != nullptr && jf->is_string()) ? trim(jf->as_string()) : "";
   const Json* jr = body.find("remote");
@@ -6424,6 +6564,13 @@ fleet::Result Store::remote_op(const std::string& id, const std::string& verb, c
     ul.key = "url";
     ul.value = url;
     cfg.push_back(ul);
+    if (!cred.empty()) {
+      ConfigLine cl;
+      cl.is_key = true;
+      cl.key = "olscred";
+      cl.value = cred;
+      cfg.push_back(cl);
+    }
     if (!atomic_write_bytes(cfg_path, config_serialize(cfg), why)) {
       return fleet::Result::fail(fleet::Code::StoreRejected, why, kHintRemoteDoor);
     }
@@ -11821,6 +11968,10 @@ const std::vector<DoorSpec>& doors() {
       {"/api/project/file-outline", "GET", false, "server-side symbol index of a file at a rev"},
       {"/api/project/patch", "POST", false, "apply a UNIFIED DIFF, optionally check-only"},
       {"/api/project/remotes", "GET", false, "the remotes of a project (a local table read)"},
+      {"/api/project/remotes/probe", "GET", false,
+       "the probe: an http remote is asked for real (ls-remote, nothing lands); "
+       "https and ssh name R-15 as the waiting transport; the credential ref is "
+       "answered with the secret's presence, never the secret"},
       {"/api/project/remote", "POST", false, "add/rename/remove a remote"},
       {"/api/project/fetch", "POST", true,
        "lands the advertisement: objects into the store, refs onto the remote-tracking landing "
@@ -12193,6 +12344,11 @@ void serve_get(Store& store, const std::string& path, const fleet::http::Request
   if (path == "/api/project/remotes") {
     std::string err;
     answer_read(res, store.remotes_json(id, err), err);
+    return;
+  }
+  if (path == "/api/project/remotes/probe") {
+    std::string err;
+    answer_read(res, store.remotes_probe_json(id, query_value(req, "name"), err), err);
     return;
   }
   if (path == "/api/project/file") {

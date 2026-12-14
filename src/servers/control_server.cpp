@@ -630,7 +630,13 @@ int main(int argc, char** argv) {
     const std::filesystem::path root = cfg.studio.data_root;
     // Option A derivation: every studio path hangs off data_root; there is no second knob.
     studio->projects = std::make_unique<fleet::projsvc::Store>(
-        fleet::projsvc::Store::Paths{root / "projects" / "registry.json"});
+        fleet::projsvc::Store::Paths{
+            root / "projects" / "registry.json",
+            // The same derivation the config doors use: the secrets file hangs
+            // off the studio root when there is one, and off the working
+            // directory when there is not.
+            cfg.studio.configured ? std::filesystem::path(cfg.studio.data_root) / "fleet.env"
+                                  : std::filesystem::current_path() / "fleet.env"});
     // The smart-HTTP READ doors resolve slugs against the SAME registry table the
     // project doors read — one file, read fresh per ask, never cached stale
     // (projectsvc's own law). The Doors carry the path only; the repository dirs

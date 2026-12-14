@@ -189,6 +189,10 @@ class Store {
 public:
   struct Paths {
     std::filesystem::path registry; // the project table
+    std::filesystem::path env_file; // the secrets file (fleet.env): the probe
+                                    // door answers a credential's presence
+                                    // from it, never the secret; empty when
+                                    // the caller names no secrets file
   };
 
   explicit Store(Paths paths);
@@ -209,6 +213,10 @@ public:
   Json branches_json(const std::string& id, std::string& err) const;
   Json tags_json(const std::string& id, std::string& err) const;
   Json remotes_json(const std::string& id, std::string& err) const;
+  // The probe (SPEC.md#project-studio, remotes-green-checks): one real answer
+  // per remote — http is asked for real, https and ssh name R-15, and the
+  // credential ref is answered with the secret's presence, never the secret.
+  Json remotes_probe_json(const std::string& id, const std::string& name, std::string& err) const;
   Json file_json(const std::string& id, const std::string& rel, const std::string& rev,
                  std::string& err) const;
   // The editor's save road (SPEC#editor-save-door): write one file's content into

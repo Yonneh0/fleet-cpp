@@ -546,7 +546,7 @@ const char kUuid[] = "the project registry is operator-side; no door adds projec
 FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   Harness h("doors");
   h.start();
-  FLEET_CHECK_EQ(projsvc::doors().size(), 66u);
+  FLEET_CHECK_EQ(projsvc::doors().size(), 67u);
   std::set<std::string> paths;
   int gets = 0, posts = 0;
   for (const projsvc::DoorSpec& d : projsvc::doors()) {
@@ -565,12 +565,13 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
       FLEET_CHECK(r.status != 405);
     }
   }
-  // 28 GET / 38 POST over 66 rows and 58 paths (the settings-tab rows joined on
-  // 2026-12-14: GET /api/project/stats and POST /api/project/gc, SPEC.md
-  // settings-fields; the doors census row joined the same day: GET
-  // /api/project/doors, the table answering for itself; the ssh identity doors
-  // joined on 2026-12-12: GET+POST /api/project/keys and GET+POST
-  // /api/project/trust-host,
+  // 29 GET / 38 POST over 67 rows and 59 paths (the probe row joined on
+  // 2026-12-14: GET /api/project/remotes/probe, SPEC.md#project-studio
+  // remotes-green-checks; the settings-tab rows joined on 2026-12-14: GET
+  // /api/project/stats and POST /api/project/gc, SPEC.md settings-fields; the
+  // doors census row joined the same day: GET /api/project/doors, the table
+  // answering for itself; the ssh identity doors joined on 2026-12-12:
+  // GET+POST /api/project/keys and GET+POST /api/project/trust-host,
   // register §A row "keys GET / new / trust-host", SPEC.md#project-studio
   // remotes-credstore-ssh and remotes-known-hosts; the search door joined on
   // 2026-12-12: GET /api/project/search, register §A row "search (paths+issues)",
@@ -585,7 +586,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // 2026-12-09 and the settings rows on phase H before it.
   // COUNTING METHOD: one row per {path, method} pair in doors(); `paths` counts
   // DISTINCT paths, so a path carrying both a GET and a POST is one path and two
-  // rows. That is why gets + posts (66) equals the row count while paths (58)
+  // rows. That is why gets + posts (67) equals the row count while paths (59)
   // does not — the eight paths carrying both verbs are /api/project/pulls,
   // /api/project/issues, /api/project/meta, /api/project/builds, /api/project/settings,
   // /api/project/tags, /api/project/keys and /api/project/trust-host (measured,
@@ -594,7 +595,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // said 7/7; the old 9/5 expectation predated the door-shaping rulings. The hpp's
   // "9 LOCAL + 5 REMOTE" is a GROUPING census (remotes-GET rides with the remote
   // roads), not a verb census — the two numbers must never be conflated again.
-  FLEET_CHECK_EQ(gets, 28);
+  FLEET_CHECK_EQ(gets, 29);
   FLEET_CHECK_EQ(posts, 38);
   // exact-path routing: no sibling answers. The registry-write door landed with phase
   // D1a, honoring the flip this comment promised: POST /api/project/projects/adopt
@@ -609,7 +610,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   FLEET_CHECK(new_probe.status != 405);
   FLEET_CHECK(api_get(h.port, "/api/project/listx").status == 404);
   FLEET_CHECK(api_get(h.port, "/api/project/statusx?id=none").status == 404);
-  FLEET_CHECK_EQ(paths.size(), 58u);
+  FLEET_CHECK_EQ(paths.size(), 59u);
 }
 
 // The settings tab's vocabulary and its housekeeping (SPEC.md#project-studio,
@@ -676,6 +677,83 @@ FLEET_CASE(projectsvc, the_settings_vocabulary_round_trips_and_the_housekeeping_
   // And the repo still reads: the file door answers through the pack.
   const Resp file = api_get(h.port, "/api/project/file?id=setshk&rel=file.txt");
   FLEET_CHECK_EQ(file.status, 200);
+}
+
+// The probe (SPEC.md#project-studio, remotes-green-checks): a real answer per
+// remote, never a guess — http is probed for real, https and ssh name R-15,
+// and the credential ref is answered with the secret's presence, never the
+// secret.
+FLEET_CASE(projectsvc, the_probe_answers_a_real_result_per_remote_and_names_R15_for_what_waits) {
+  Harness h("probe");
+  WorkRepo repo("probe-repo");
+  FLEET_CHECK(h.store.add("Probe", fs::path(repo.dir)).ok());
+  h.start();
+  // An unknown remote refuses by name.
+  const Resp unk = api_get(h.port, "/api/project/remotes/probe?id=probe&name=nope");
+  FLEET_CHECK_EQ(unk.status, 400);
+  // The http remote: a real ask, a real answer. The probe url names the
+  // harness's own server — the answer is that server's own words for a path
+  // it does not serve, which is exactly what a failing probe must say.
+  const std::string add_body =
+      "{\"verb\":\"add\",\"name\":\"local\",\"url\":\"http://127.0.0.1:" +
+      std::to_string(h.port) + "/x.git\"}";
+  const Resp add = api_post(h.port, "/api/project/remote?id=probe", add_body);
+  FLEET_CHECK_EQ(add.status, 200);
+  const Resp pr = api_get(h.port, "/api/project/remotes/probe?id=probe&name=local");
+  FLEET_CHECK_EQ(pr.status, 200);
+  const fleet::Json* st = pr.body.find("state");
+  FLEET_CHECK(st != nullptr && st->is_string() && st->as_string() == "refused");
+  const fleet::Json* w = pr.body.find("words");
+  FLEET_CHECK(w != nullptr && w->is_string() && !w->as_string().empty());
+  const fleet::Json* tr = pr.body.find("transport");
+  FLEET_CHECK(tr != nullptr && tr->is_string() && tr->as_string() == "http");
+  // https and ssh: the add door refuses https by name (splitUrl) and never
+  // takes ssh, so the config carries them the way a hand would — and the
+  // probe names R-15 for both, in its own words.
+  {
+    std::ofstream out(fs::path(repo.gitdir) / "config", std::ios::app);
+    out << "\n[remote \"sec\"]\n\turl = https://example.com/x.git\n";
+    out << "[remote \"sshr\"]\n\turl = git@example.com:x.git\n";
+  }
+  const Resp pr_sec = api_get(h.port, "/api/project/remotes/probe?id=probe&name=sec");
+  FLEET_CHECK_EQ(pr_sec.status, 200);
+  const fleet::Json* st2 = pr_sec.body.find("state");
+  FLEET_CHECK(st2 != nullptr && st2->is_string() && st2->as_string() == "waits-r15");
+  const Resp pr_ssh = api_get(h.port, "/api/project/remotes/probe?id=probe&name=sshr");
+  FLEET_CHECK_EQ(pr_ssh.status, 200);
+  const fleet::Json* st3 = pr_ssh.body.find("state");
+  FLEET_CHECK(st3 != nullptr && st3->is_string() && st3->as_string() == "waits-r15");
+  // The credential ref rides the table; the secret's presence is answered,
+  // never the secret. The harness names no env file: the answer says so.
+  const std::string cred_body =
+      "{\"verb\":\"add\",\"name\":\"credful\",\"url\":\"http://127.0.0.1:" +
+      std::to_string(h.port) + "/x.git\",\"cred\":\"tok\"}";
+  const Resp add_cred = api_post(h.port, "/api/project/remote?id=probe", cred_body);
+  FLEET_CHECK_EQ(add_cred.status, 200);
+  const Resp list = api_get(h.port, "/api/project/remotes?id=probe");
+  FLEET_CHECK_EQ(list.status, 200);
+  bool saw_cred = false;
+  if (list.body.is_array()) {
+    for (const fleet::Json& e : list.body.as_array()) {
+      const fleet::Json* n = e.find("name");
+      const fleet::Json* c = e.find("cred");
+      if (n != nullptr && n->is_string() && n->as_string() == "credful" && c != nullptr &&
+          c->is_string()) {
+        saw_cred = (c->as_string() == "tok");
+      }
+    }
+  }
+  FLEET_CHECK(saw_cred);
+  const Resp pr_cred = api_get(h.port, "/api/project/remotes/probe?id=probe&name=credful");
+  FLEET_CHECK_EQ(pr_cred.status, 200);
+  const fleet::Json* cred = pr_cred.body.find("cred");
+  FLEET_CHECK(cred != nullptr && cred->is_object());
+  if (cred != nullptr && cred->is_object()) {
+    const fleet::Json* cs = cred->find("secret");
+    FLEET_CHECK(cs != nullptr && cs->is_string() && cs->as_string() == "no-env-file");
+    const fleet::Json* ck = cred->find("key");
+    FLEET_CHECK(ck != nullptr && ck->is_string() && ck->as_string() == "OLS_GIT_CRED_tok");
+  }
 }
 
 FLEET_CASE(projectsvc, a_wrong_verb_answers_405_carrying_the_verbs_the_door_takes) {

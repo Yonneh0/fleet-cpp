@@ -106,7 +106,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | src/servers/memoryd_svc.hpp | memoryd service-core API | none |
 | src/servers/memoryctl.cpp | claim init / lint / fold / commit from the CLI; runs as the store pre-commit hook | none |
 | src/servers/imagesvc.cpp | image studio doors — census 29 rows: 16 /api/image/* doors + 13 page-name aliases; the table is the surface | none |
-| src/servers/projectsvc.cpp | project studio doors — census 66 rows / 58 unique paths (28 GET / 38 POST); the table is the surface | doors, kDoors, register_doors |
+| src/servers/projectsvc.cpp | project studio doors — census 67 rows / 59 unique paths (29 GET / 38 POST); the table is the surface | doors, kDoors, register_doors |
 | src/servers/voicesvc.cpp | voice studio doors: /voice/api/* + the /voice/audio/ byte door; qwen3-TTS only | none |
 | src/servers/voicesvc.hpp | voice studio doors API | none |
 | src/servers/configsvc.cpp | settings + service doors (5 rows / 3 paths) | none |
@@ -182,7 +182,7 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 | route | /api/config (GET/POST) | src/servers/configsvc.cpp::Store |
 | route | /api/service — GET answers the truth of a shell-started build; POST refuses every hand | src/servers/configsvc.cpp |
 | route | /api/webui/expand | SPEC.md#endpoints |
-| route | /api/project/* — 66 rows / 58 paths; eight dual-verb: pulls, issues, meta, builds, settings, tags, keys, trust-host | src/servers/projectsvc.cpp::kDoors |
+| route | /api/project/* — 67 rows / 59 paths; eight dual-verb: pulls, issues, meta, builds, settings, tags, keys, trust-host | src/servers/projectsvc.cpp::kDoors |
 | route | /api/image/* + page-name aliases — census 29 rows (16 + 13); the table is the surface | src/servers/imagesvc.cpp::k_doors |
 | route | /api/image/model/load | src/servers/imagesvc.cpp |
 | route | /api/generate + studio twin /api/image/generate | src/servers/imagesvc.cpp |
@@ -408,7 +408,9 @@ These are product requirements, not implementation notes; each is pinned by name
 | verifiable | progress |
 |---|---|
 | the board renders machine panel, memory hop, open-models cards, network panel and log from live doors on :9120 | board |
-| the project studio answers /api/project/* — census 66 rows / 58 unique paths — under the door law | project studio doors |
+| the project studio answers /api/project/* — census 67 rows / 59 unique paths — under the door law | project studio doors |
+| every branch of a project stands a persistent writable tree, and several dirty trees are tracked independently and honestly | branch trees |
+| the studio page runs in parallel tabs across projects and branches with no state bleeding between them | parallel studio |
 | /git/<slug>/* smart-HTTP serves clone, fetch and push over the wire behind the same token gate | project studio git wire |
 | the image studio answers its census — 29 rows: 16 /api/image/* doors + 13 page-name aliases | image studio doors |
 | the engine seam dlopens libfleet-engine.so; an absent engine answers the honest refusal by name | image engine seam |
@@ -674,8 +676,8 @@ These are product requirements, not implementation notes; each is pinned by name
   clone/fetch/push over the git wire. Conformance is measured against the key functionality of the
   spec, not against a door count.
 - **census** — the shipped door table is `src/servers/projectsvc.cpp::doors()` (the accessor over
-  its `kDoors` array; `register_doors` is the wiring that consumes it) — **66 rows / 58 unique
-  paths (28 GET / 38 POST)**.
+  its `kDoors` array; `register_doors` is the wiring that consumes it) — **67 rows / 59 unique
+  paths (29 GET / 38 POST)**.
   Counting method: one row per `{path, method}` pair, `paths` counting distinct paths, so the
   **eight** paths carrying both verbs are `/api/project/pulls`, `issues`, `meta`, `builds`,
   `settings`, `tags` and — added with the ssh doors — `keys` and `trust-host`. Wiring is exact-match
@@ -726,7 +728,12 @@ data/projects/
       hooks/          studio-managed (see enforcement below)
       ols/            studio sidecar that travels with the bundle:
         meta.json  issues/<id>.json  pulls/<n>/record.json  notes.json
-    worktrees/<name>/ disposable working trees for builds and PR merges
+        worktrees/    disposable trees builds materialize (build-*), never branch trees
+      worktrees/      per-branch administration: <branch>/ holds index, HEAD, commondir
+    <branch>/         the branch's persistent working tree — writable; a branch name
+                      carrying slashes nests (feat/x → <slug>/feat/x/)
+      .git            a file: gitdir: ../repo/worktrees/<branch>
+      <files…>        the branch's files, persisting as <folder>/<project>/<branch>/<file>
     logs/             fetch/push/build transcripts, capped by size
 ```
 
@@ -735,6 +742,52 @@ data/projects/
   project folder is **portable**: copy it to another machine and adopt it, repo, issues and PRs
   included — "'not tied to GitHub' made physical". `data/` stays gitignored so project repos never
   leak into the outer repo.
+
+### branch-trees
+
+- **tree-law** — every branch stands a **persistent working tree** at `<slug>/<branch>/`: the files
+  of a project persist as `<folder>/<projectname>/<branchname>/<filename>`, and every branch is
+  writable — not only the one HEAD happens to name. The bare repo stays the source of truth; a tree
+  is a materialization of its branch, and a tree that stands is the branch's writable face.
+- **tree-shape** — a tree is a real git worktree of the bare repo: its administration (index, HEAD,
+  commondir) stands at `repo/worktrees/<branch>/`, its `.git` file points there, and its files are
+  ordinary files on disk. A branch name carrying slashes nests as directories (`feat/x` →
+  `<slug>/feat/x/`); git's ref namespace forbids a branch and a branch-directory of the same name, so
+  the nesting is collision-free by construction. The studio's own directories (`repo/`, `logs/`,
+  other branches' trees) never stand inside a tree, so a tree's dirt is the author's dirt and nothing
+  else.
+- **tree-birth** — a tree comes into being through the tree door (`POST /api/project/tree` with
+  `{branch, ask}`): `materialize` checks the branch's HEAD out through gitcore's object road — the
+  same road the build trees walk — and writes the administration; `refresh` re-syncs a clean tree to
+  its branch's moved HEAD; `remove` takes a tree down. Birth is idempotent: a tree that already
+  stands answers what stands, never a second materialization. The save road can also birth a tree:
+  `file/set` against a branch with no tree materializes one first, so the editor never meets a bare
+  refusal for want of a tree.
+- **tree-dirt** — a tree's state is measured, never assumed: `absent` (no tree stands), `clean` (the
+  tree matches its branch's HEAD exactly), `dirty` (files stand that HEAD does not carry, or that
+  differ from it), or `partial` (the walk could not finish — the `kMaxWalkFiles` bound or an
+  unreadable file — and the state is named as not-stated, never as clean). The walk is the one the
+  dirty law already keeps: bounded, honest, every skip named. Ahead/behind against the default
+  branch rides the same answer from the refs.
+- **tree-many** — multiple dirty trees stand side by side and are tracked independently: the branches
+  door answers every branch with its tree state, and no branch's state is ever derived from another's.
+  Per-tree locks serialize what a tree can take: a commit, a `file/set`, and a build against a tree
+  never interleave on one tree, and two branches' trees never contend.
+- **tree-discard** — nothing discards a tree's work silently. `remove` against a dirty tree refuses
+  in words naming what stands; a removal that names the discard (`{"discard": true}`) is the only
+  hand that takes a dirty tree down, and the refusal words of every lesser hand name that door.
+- **tree-builds** — build trees stay disposable (`repo/ols/worktrees/build-*`) and never stand in for
+  a branch tree: a build runs against a committed ref, and a build asked of a dirty branch runs
+  against the branch's HEAD commit — the dirt stands untouched in its tree and the run's words say
+  the dirt was not built.
+- **tree-legacy** — the shapes that stand before this law keep working: a bare project answers its
+  branches read-only until a tree is asked of it, and a non-bare project's root stands as its HEAD
+  branch's tree. A legacy non-bare project materializes other branches' trees only after migration —
+  a tree standing inside the HEAD worktree would dirty it. The migrate door
+  (`POST /api/project/migrate`) restructures either shape into the canonical one — objects and refs
+  copied, every branch's tree materialized, every tree verified against its HEAD, and only then the
+  old shape renamed aside, never deleted — and refuses in words naming what it would move.
+  Forward-only: a migration's undo is a new migration, never a rewind.
 
 ### gitcore
 
@@ -855,8 +908,9 @@ data/projects/
 - **shell-nav-entry** — a fourth NAV entry (📁, "project studio"); same chrome: topbar state line, clock, host pick, config gear.
 - **shell-studio-bar** — the project selector sits in a second row under the nav (the *studio bar*): project dropdown on the left, [+] button beside it, then per-project quick facts (branch chip, dirty/PR counts).
 - **shell-tab-strip** — then the tab strip: **code · issues · pulls · builds · remotes · settings**; the tab strip is in-page state (not URL routes); selection persists to `ols-project-tab`.
-- **shell-deeplink** — deep-linking via `?project=<slug>&tab=<name>` so an AI agent or a bookmark lands exactly right.
+- **shell-deeplink** — deep-linking via `?project=<slug>&branch=<name>&tab=<name>` so an AI agent or a bookmark lands exactly right; the branch ask reconstructs the view the branch selector would give, and the URL wins over every held key.
 - **shell-swap-on-change** — changing the dropdown swaps all panels from cache instantly, then validates against the server (§9); no full page reload — same page, re-rendered; the URL and every door call carry the slug.
+- **parallel-use** — the studio runs in parallel: several tabs, several projects, several branches, open at once. No persisted state is shared between two (project, branch) pairs except the oid-keyed blob store, where the same oid is the same bytes for everyone; every tab addresses its own namespaced state, and a mutation in one pair reaches another's cache only through the door that owns the fact. A project or branch switch that would leave an unsaved buffer behind refuses in words naming the buffer, never dropping it.
 
 ### studio-slide-out
 
@@ -914,7 +968,7 @@ data/projects/
 Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-core bullet stand as built — edit mode in the viewer column, the CodeMirror 6 ESM under `web/vendor/`, the buffer held in the browser until a save, and the two-door save road with its fences pinned. The bullets below them (syntax parity, editing features, beautification, change markers, problems panel, compile-and-run) are deferred scope: the finish line does not carry them, SPEC carries them as product vision, and a half-built IDE surface is a worse defect than a named absence.
 
 - **editor-mode** — the viewer's read mode stays exactly as §5.3 built it; editing is a **mode** of the same column, entered by [edit] on any file (or `e`); one buffer at a time per browser tab (multi-file tabs are a later checkbox); the buffer carries `{path, baseOid, text}` and nothing leaves the browser until a save.
-- **editor-save-door** — the save road is two doors, not one: `POST /api/project/file/set` writes the buffer whole into the worktree (atomic, worktree-relative, path-validated like every door; a bare project refuses by name), and `POST /api/project/commit` records it. Until a save the buffer never leaves the browser; after one the commit is the truth and the viewer reloads from the doors.
+- **editor-save-door** — the save road is two doors, not one, and both take the branch ask: `POST /api/project/file/set` writes the buffer whole into the named branch's tree (atomic, tree-relative, path-validated like every door; a branch with no tree yet materializes one first, so the bare refusal is gone and a tree that cannot be written refuses in its own words), and `POST /api/project/commit` records that tree on its branch. The page sends the branch the viewer stands on. Until a save the buffer never leaves the browser; after one the commit is the truth and the viewer reloads from the doors.
 - **editor-codemirror-core** — the vendored editor is **CodeMirror 6**, pinned under `web/vendor/` as a pre-bundled single ESM build (one file, no build step — same rule as highlight.js); rationale for not hand-rolling: a real editing surface (IME, selection model, multi-cursor, input methods) is the one component whose correctness is measured in user-hours; everything *around* it stays ours; the editor pane gets stable ids (`ps-editor`, `ps-editor-gutter`, `ps-editor-status`) per R-07.
 - **editor-syntax-parity** — syntax highlighting: full language pack for the vendored set — C/C++, JS/TS/JSX, Python, Rust, Go, Java, C#, shell, cmake, make, JSON/YAML/TOML, markdown, html/css; same extension map the outline scanner uses; unknown extension → plain text, said honestly in the status strip.
 - **editor-editing-features** — editing: multi-cursor (`Alt+click`, `Ctrl+D` word-select), rectangular/block select, find & replace with regex + case/word options and replace-all preview, jump to line (`Ctrl+G`), bracket match + auto-close, comment toggle (`Ctrl+/`), line move up/down, line duplicate/delete, undo/redo tree (CM6's own), tab-vs-spaces per language default with an override chip.
@@ -933,6 +987,7 @@ Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-cor
 
 - **cache-change-stamps** — change stamps everywhere: every project door answer carries `rev` — a monotonic per-project revision bumped by any mutation (commit, issue write, PR change, build finish) and exposed in `index.json`; the browser sends nothing, it compares its held `rev` against the dropdown read; **if rev matches, zero further fetches for that project** — the cheap global change detector the studio adds on top of per-path max-age.
 - **cache-localstorage-tiers** — localStorage tiers (new: `ols-project-cache-v1`): tier M (metadata) — index, facts, issue list, PR summaries, branch list, localStorage with server TTL like today, keyed by `(path, rev)`, boot = replay from localStorage first paint always; tier B (blobs) — file contents by `oid`, content-addressed → **immutable, stored until LRU-evicted**, never re-fetched while present, size-capped store (~32 MB default, per-entry cap ~2 MB with honest "too big to cache" fallback), eviction = LRU on read-touch, keying by oid means zero invalidation logic; tier D (derived) — outlines, diffs, keyed `oid+kind`, same immutability rules as B; quota discipline per house style: every setItem try/catch, failure degrades to memory-only + one log line. **As-shipped:** M keys carry the base path without the rev parameter and refuse oid-scoped reads outright; B keys on the file door's canonical `rev` field and is stored on the first oid-carrying fetch; D keys `rel|kind|oid` and is stored the same way; history rows pin reads by oid so a pin is a real read and its second arrival is served from B with D answering beside it.
+- **cache-namespacing** — every persisted studio key is namespaced by project, and no tab's writes ride another's container: tier M and tier D live in the project's own container (`ols-project-cache-v1:<slug>`), tier B in the one shared blob store (`ols-project-blobs-v1` — oid-keyed, immutable, the same bytes for every project, so sharing is safe), the rev map keyed by slug holding the project's stamp, and the page's memory — selected tab, last branch — keyed per project (`ols-project-tab:<slug>`, `ols-project-branch:<slug>`). Invalidation deletes the project's own entries by exact key, never by substring: one project's mutation never reaches another's cache, and one branch's movement never retires a sibling's held bytes. The URL wins over every held key.
 - **cache-live-invalidation** — live invalidation without polling: project mutations (UI action, git push from outside, build finish) bump `rev` and publish an SSE event on a per-project stream `GET /project/api/events?project=<slug>` (uses the existing SSE plumbing generalized); the page holds one open stream per visible project; on `changed{what,rev}` it fetches exactly the affected doors; polling remains as fallback (`sleepWindow` idiom) if the stream drops. **As-shipped: the SSE page stream is not built** — the http server is v1 (no chunked, no streaming, its own header's law) and the cursor door `/api/events` ships with no page caller, named so its emptiness reads as ruled. The change model's heartbeat is instead a no-store status probe on tree-load and on return to the tab: a stamp that has moved retires the project's rev-keyed entries in one stroke and the next read fetches again. Mutations from the page retire their own entries at once.
 - **cache-patch-protocol** — the patch protocol for large files (R-14): when the browser holds blob `oid_old`, it POSTs `{path, have: oid_old, want: oid_new, sigs:[rolling-checksum-per-block]}`; the server diffs old-blob-signatures against the new blob's blocks and returns only missing blocks + copy instructions (rsync-style; GitCore §3.3 reuses its delta machinery); the browser reconstructs, verifies sha of `oid_new`, stores under tier B; if signatures don't match anything held (browser cache was LRU'd), plain fetch by oid — still one request, content-addressed; typical case: a 500 KB source file edited in the UI → tens of bytes on the wire. **Not shipped, named not owed:** the content-addressed tiers already make every paid fetch either a hit or one whole-file request; no measured wire-scale need stands, and a delta path over JSON doors would be machinery in search of a measurement. Revisit with a measured case.
 - **cache-freshness-table** — server-side freshness table: new rows in `apiFreshSeconds()` — dropdown/index 2 s (cheap, keeps revs fresh), heavy list doors 5 s default, blob/outline/diff doors effectively immutable client-side via tier B (server still answers max-age=31536000 since oid-keyed paths never change). **Not shipped as written:** the server answers `Cache-Control: no-store` at every door it stands; freshness lives client-side in the tiers above and in the rev stamp, and the http-level table is not built. The intent (cheap doors stay cheap, immutable doors immutable) stands in the client tiers' keying.
