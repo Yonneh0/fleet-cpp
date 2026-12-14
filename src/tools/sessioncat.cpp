@@ -75,8 +75,7 @@
 // The reconstruction convention (lines joined with "\n", every line terminated so
 // the last line's "\n" is the trailing one) is the one the corpus proved
 // 2026-12-05: a 317-line objects.h read re-stitches byte-identical to the live
-// src/gitcore/objects.h (sha256 fc1310af…28201). The project_studio_spec.md
-// acceptance (sha256 C41D3AB9…5470) still needs the NUC corpus — BLOCKED, NUC off.
+// src/gitcore/objects.h (sha256 fc1310af…28201).
 #include "tools/sessioncat.hpp"
 #include "core/version.hpp"
 
