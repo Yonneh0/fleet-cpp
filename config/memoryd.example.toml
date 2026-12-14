@@ -35,3 +35,14 @@ context_budget_bytes = 2048
 # recall_max_k must be >= recall_default_k.
 recall_default_k = 10
 recall_max_k = 50
+
+# Drain cadence: how many queued envelopes the consumer applies per tick, and how often it
+# wakes. The defaults are the historical compiled-in figures (64 every 5 s) — about 768
+# entries a minute, which is generous at rest and the binding limit on a bulk re-spool: a
+# session-tree consolidation of ~195k envelopes drains in ~4 h at these numbers while the
+# pusher can post them in under one. Raise both to restore against a queue that arrived all
+# at once. Note the cost being traded: each drain REWRITES the whole queue file (the rewrite
+# is what makes a torn queue impossible), so a shallow queue is what keeps that cheap —
+# drain_batch sizes the work per tick, it does not remove the rewrite.
+drain_batch = 64
+drain_interval_ms = 5000

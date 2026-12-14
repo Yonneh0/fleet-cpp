@@ -18,11 +18,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream> // read_whole_file
 #include <set>
 #include <string>
 #include <vector>
 
 #include "core/store.hpp" // repo canonical sha256_hex — same identity function memoryctl uses
+#include "core/json.hpp"  // the attachment-lane state document (att_state_save/load)
+#include "session_wire.hpp" // json_uint: a parsed decimal lands in the Int64 slot, and
+                            // as_uint64() would read 0 off it (core/json.cpp:502-503)
 #include "session_push_svc.hpp"
 
 #ifdef _WIN32
@@ -149,6 +153,16 @@ bool name_match(const std::string& name) {
   static const std::string pre = "session", suf = ".jsonl.zstd";
   return name.size() >= pre.size() + suf.size() && name.compare(0, pre.size(), pre) == 0 &&
          name.compare(name.size() - suf.size(), suf.size(), suf) == 0;
+}
+
+// Suffix law only. A transcript root the operator named by hand contains transcripts;
+// the prefix requirement was written for one tree's naming convention and silently
+// excluded every other. Still refuses anything that is not a .jsonl.zstd, and the
+// walk's other laws (no reparse points, cycle guard, unreadable size/mtime refused)
+// are identical.
+bool name_match_loose(const std::string& name) {
+  static const std::string suf = ".jsonl.zstd";
+  return name.size() > suf.size() && name.compare(name.size() - suf.size(), suf.size(), suf) == 0;
 }
 
 // ---------------- state codec ----------------
@@ -420,7 +434,8 @@ std::string state_save(const RunState& st_in) {
 }
 
 // ---------------- zstd decode (multi-frame; streaming; growing buffer) ----------------
-bool zstd_decode_all(const std::string& in, std::string& out, std::string& err) {
+bool zstd_decode_all(const std::string& in, std::string& out, std::string& err,
+                     std::uint64_t max_out_bytes) {
   out.clear();
   if (in.empty())
     return true;
@@ -445,18 +460,19 @@ bool zstd_decode_all(const std::string& in, std::string& out, std::string& err) 
     done = ob.pos;
     if (done == cap) {
       // Bound law (the buffer used to double with NO limit; kMaxCompressedFile at
-      // session_push_svc.hpp:25 bounds only the ON-DISK .zstd size, so decoded
-      // output was unbounded): the decoded size of one file is capped at
-      // kMaxRunTextBytes (session_push_svc.hpp:24), a number already committed in
-      // this tree — no new constant is invented. At the bound this is a per-file
-      // decode error on the existing error path: the caller refuses the file and
-      // offsets are NOT advanced. The message names the bound and the bytes
-      // actually decoded, per the honesty law.
-      const std::size_t bound = static_cast<std::size_t>(kMaxRunTextBytes);
+      // The decoded size of one file is bounded (the on-disk gate bounds only the
+      // compressed bytes, so without this the output was unbounded). The bound is the
+      // caller's — max_out_bytes, whose default is the historical kMaxRunTextBytes.
+      // At the bound this is a per-file decode error on the existing path: the caller
+      // refuses the file and offsets are NOT advanced. The message names the bound and
+      // the bytes actually decoded, per the honesty law — and names it as the caller's
+      // number, not a constant the operator cannot reach.
+      const std::size_t bound = static_cast<std::size_t>(max_out_bytes);
       if (cap >= bound) {
         err = "zstd: decoded " + std::to_string(done) + " bytes and hit the " +
               std::to_string(bound) +
-              "-byte decode bound (kMaxRunTextBytes) — file refused, offsets NOT advanced";
+              "-byte decode bound (--max-decode-bytes, default kMaxRunTextBytes) — file "
+              "refused, offsets NOT advanced";
         ok = false;
         break;
       }
@@ -646,9 +662,13 @@ PostResult http_post(const std::string& endpoint, const std::string& token, cons
 }
 
 // ---------------- walk (READ-ONLY; never follow links; find-style keys) ----------------
+// One walk, one law, one predicate: the session-tree walk and the attachment-store
+// walk differ ONLY in which file names they collect. Forking the walk to add the
+// attachment lane would have meant two places to get the no-follow, cycle-guard and
+// mtime rules right — and this file's history shows how often those three rules move.
 static void walk_rec(const std::string& dir, const std::string& root, int depth, int max_depth,
                      std::set<std::string>& visited, std::vector<Walked>& out,
-                     std::vector<std::string>& nf) {
+                     std::vector<std::string>& nf, bool (*accept)(const std::string& name)) {
   if (depth > max_depth) {
     nf.push_back("skip: depth cap hit, not descended: " + dir);
     return;
@@ -698,9 +718,9 @@ static void walk_rec(const std::string& dir, const std::string& root, int depth,
         nf.push_back("skip: already visited (cycle/junction re-encounter, not followed): " + child);
         continue;
       }
-      walk_rec(child, root, depth + 1, max_depth, visited, out, nf);
+      walk_rec(child, root, depth + 1, max_depth, visited, out, nf, accept);
     } else if (std::filesystem::is_regular_file(child, eec)) {
-      if (!name_match(name))
+      if (!accept(name))
         continue; // garbage filter, V0 NAMEPAT verbatim
       Walked w;
       w.key = child;
@@ -767,7 +787,8 @@ static void walk_rec(const std::string& dir, const std::string& root, int depth,
 }
 
 std::vector<Walked> walk_roots(const std::vector<std::string>& roots,
-                               std::vector<std::string>& not_followed, int max_depth) {
+                               std::vector<std::string>& not_followed, int max_depth,
+                               bool loose_names) {
   std::vector<Walked> out;
   for (const auto& r : roots) {
     std::set<std::string> visited;
@@ -775,10 +796,181 @@ std::vector<Walked> walk_roots(const std::vector<std::string>& roots,
     auto cr = std::filesystem::canonical(r, ec);
     if (!ec)
       visited.insert(cr.string());
-    walk_rec(r, r, 0, max_depth, visited, out, not_followed);
+    walk_rec(r, r, 0, max_depth, visited, out, not_followed,
+             loose_names ? name_match_loose : name_match);
   }
   std::sort(out.begin(), out.end(), [](const Walked& a, const Walked& b) { return a.key < b.key; });
   return out;
+}
+
+// An attachment object file is named by its own content: 64 lowercase hex, no
+// extension, inside a two-level fan-out (ab/<64hex>). Anything else in the tree —
+// a journal, a .tmp, a stray README — is not an object and is not pushed.
+static bool object_name_match(const std::string& name) {
+  if (name.size() != 64)
+    return false;
+  for (char c : name) {
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+      return false;
+  }
+  return true;
+}
+
+std::vector<Walked> walk_attachment_store(const std::vector<std::string>& roots,
+                                          std::vector<std::string>& not_followed, int max_depth) {
+  std::vector<Walked> out;
+  for (const auto& r : roots) {
+    std::set<std::string> visited;
+    std::error_code ec;
+    auto cr = std::filesystem::canonical(r, ec);
+    if (!ec)
+      visited.insert(cr.string());
+    walk_rec(r, r, 0, max_depth, visited, out, not_followed, object_name_match);
+  }
+  std::sort(out.begin(), out.end(), [](const Walked& a, const Walked& b) { return a.key < b.key; });
+  return out;
+}
+
+bool read_whole_file(const std::string& path, std::string& out, std::string& why,
+                     std::uint64_t cap) {
+  std::error_code ec;
+  const std::uintmax_t sz = std::filesystem::file_size(path, ec);
+  if (ec) {
+    why = "cannot stat: " + ec.message();
+    return false;
+  }
+  if (sz > cap) {
+    why = "file is " + std::to_string(sz) + " bytes, above the " + std::to_string(cap) +
+          "-byte cap";
+    return false;
+  }
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    why = "cannot open";
+    return false;
+  }
+  out.assign(std::string_view{});
+  out.resize(static_cast<std::size_t>(sz));
+  if (sz > 0 && !in.read(out.data(), static_cast<std::streamsize>(sz))) {
+    why = "short read";
+    return false;
+  }
+  return true;
+}
+
+// ---------------- attachment-lane state (own document, Json-shaped) ----------------
+// Load is strict about what it CONSUMES and forgiving about what it does not
+// recognise: a key this version does not read is not a corruption (forward read),
+// but a refs/objects array carrying a non-string / non-object element is — that is
+// a document this writer did not write, and silently dropping half of an
+// attachment ledger is how objects go missing forever.
+bool att_state_load(const std::string& text, AttState& st, bool& corrupt) {
+  corrupt = false;
+  st = AttState();
+  if (text.empty())
+    return true; // missing file is a clean empty state (same law as the run state)
+  Json::ParseErr pe;
+  const auto j = Json::parse(text, &pe);
+  if (!j || !j->is_object()) {
+    corrupt = true;
+    return false;
+  }
+  if (const Json* jv = j->find("version"); jv && jv->is_number())
+    st.version = static_cast<int>(jv->as_int64());
+  if (const Json* ju = j->find("updated"); ju && ju->is_string())
+    st.updated = ju->as_string();
+  if (const Json* js = j->find("last_status"); js && js->is_string())
+    st.last_status = js->as_string();
+  if (const Json* jr = j->find("refs"); jr) {
+    if (!jr->is_array()) {
+      corrupt = true;
+      return false;
+    }
+    for (const Json& e : jr->as_array()) {
+      if (!e.is_string()) {
+        corrupt = true;
+        return false;
+      }
+      st.refs.push_back(e.as_string());
+    }
+  }
+  if (const Json* jm = j->find("manifests"); jm) {
+    if (!jm->is_array()) {
+      corrupt = true;
+      return false;
+    }
+    for (const Json& e : jm->as_array()) {
+      if (!e.is_string()) {
+        corrupt = true;
+        return false;
+      }
+      st.manifests.push_back(e.as_string());
+    }
+  }
+  if (const Json* jo = j->find("objects"); jo) {
+    if (!jo->is_array()) {
+      corrupt = true;
+      return false;
+    }
+    for (const Json& e : jo->as_array()) {
+      if (!e.is_object()) {
+        corrupt = true;
+        return false;
+      }
+      ObjRec r;
+      const Json* jh = e.find("hex");
+      if (!jh || !jh->is_string()) {
+        corrupt = true;
+        return false;
+      }
+      r.hex = jh->as_string();
+      const Json* jp = e.find("pushed");
+      const Json* jz = e.find("size");
+      std::uint64_t np = 0, nz = 0;
+      if (jp && wire::json_uint(*jp, np))
+        r.pushed = np;
+      if (jz && wire::json_uint(*jz, nz))
+        r.size = nz;
+      st.objects.push_back(std::move(r));
+    }
+  }
+  return true;
+}
+
+std::string att_state_save(const AttState& st) {
+  std::vector<Json> refs, mans, objs;
+  for (const std::string& r : st.refs)
+    refs.push_back(Json::make_string(r));
+  for (const std::string& m : st.manifests)
+    mans.push_back(Json::make_string(m));
+  for (const ObjRec& o : st.objects) {
+    objs.push_back(Json::make_object({{"hex", Json::make_string(o.hex)},
+                                      {"pushed", Json::make_uint(o.pushed)},
+                                      {"size", Json::make_uint(o.size)}}));
+  }
+  return Json::make_object({{"version", Json::make_int(st.version)},
+                            {"updated", Json::make_string(st.updated)},
+                            {"last_status", Json::make_string(st.last_status)},
+                            {"refs", Json::make_array(std::move(refs))},
+                            {"manifests", Json::make_array(std::move(mans))},
+                            {"objects", Json::make_array(std::move(objs))}})
+      .dump();
+}
+
+std::size_t count_chunks(const std::string& text) {
+  // The same cut the text lane performs, replayed with no caps beyond the payload
+  // bound: any other arithmetic would disagree with what was actually sent
+  // wherever a chunk ended early on a UTF-8 boundary.
+  std::size_t n = 0;
+  std::size_t at = 0;
+  while (at < text.size()) {
+    const std::size_t e = chunk_end(text, at, kMaxTextBytes);
+    if (e == at)
+      break; // the clamp left no room for one whole sequence (the text lane's own stop)
+    ++n;
+    at = e;
+  }
+  return n;
 }
 
 } // namespace push

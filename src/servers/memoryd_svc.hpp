@@ -91,6 +91,13 @@ struct SvcConfig {
   std::uint64_t context_budget_default = 2048; // RULED 2026-12-02 (P3-OQ-08): BYTES, whole lines
   std::uint64_t recall_default_k = 10;         // RULED 2026-12-02 (P3-OQ-08): k default
   std::uint64_t recall_max_k = 50;             // RULED 2026-12-02 (P3-OQ-08): hard cap
+  // Drain cadence. The consumer used to be a literal 64 entries every 5 s — fine at
+  // rest, and a ceiling nobody could raise: measured at ≤768 entries/min, a corpus
+  // re-spool (~195k envelopes) is ~4 h of drain behind a pusher that can post that in
+  // under an hour. Defaults are the historical literals; a bulk consolidation raises
+  // them on purpose instead of discovering them by waiting.
+  std::uint64_t drain_batch = 64;              // envelopes applied per drain tick
+  std::uint64_t drain_interval_ms = 5000;      // drain tick period
 };
 
 // Parse the whole config text. Strict (see above). On refusal `out` is
@@ -439,6 +446,11 @@ public:
   // "search" and "export" are unreachable by their detail doors — the exact
   // routes win, disclosed rather than papered over.
   Result sessions_list(const std::string& raw_query, Json& out);
+  // [ATT 2026-12-13] The account the sessions surface never could give: for a
+  // session file, what its manifest DECLARED (decoded length, chunk count, the
+  // attachmentIds it references) against what this store actually HOLDS. Held
+  // means complete and hash-agreeing; anything else is named, never counted.
+  Result sessions_coverage(const std::string& raw_query, Json& out);
   Result sessions_detail(const std::string& id_encoded, const std::string& raw_query, Json& out);
   Result sessions_search(const std::string& raw_query, Json& out);
   Result sessions_files(const std::string& id_encoded, const std::string& raw_query, Json& out);
@@ -520,6 +532,26 @@ private:
   // stops the drain prefix exactly like a claim refusal does.
   Result apply_session_entry(const QueueEntry& e);
 
+  // [ATT 2026-12-13] The two consumers the attachment wire opens (shapes in
+  // servers/session_wire.hpp, shared with the pusher so the ends cannot drift).
+  // Same NOT-mu_-held-by-caller pattern as apply_session_entry: file IO outside
+  // the lock, mu_ taken only to read counters and commit rows.
+  //
+  // apply_object_entry files one base64 chunk under the staging dir and, when
+  // the last chunk lands, assembles, VERIFIES the assembly hashes to the id it
+  // was addressed by, and only then commits the object. A mismatch is recorded
+  // as a measured corruption (hash_agrees=false) and the entry is still
+  // HANDLED: a corrupt object is a fact about the data, not a transient fault,
+  // and stopping the drain prefix over one would wedge every session behind it.
+  Result apply_object_entry(const QueueEntry& e);
+  Result apply_manifest_entry(const QueueEntry& e);
+
+  // The two loaders, fail-closed like load_sessions_locked: the JSONL tables are
+  // the truth across a restart (staged chunks need no reload — they are re-fed
+  // by the pusher's own object state).
+  Result load_objects_locked();
+  Result load_manifests_locked();
+
   // The judge half of the drain (P4 lane handoff). NOT mu_-held-by-caller: the
   // drain calls this WITHOUT mu_ (the apply_session_entry pattern). The judge
   // RUNS on every extraction-lane entry the drain hands it (research_note /
@@ -571,6 +603,38 @@ private:
   std::vector<SessionRow> sess_rows_;
   std::map<std::string, std::vector<std::size_t>> sess_by_;
   std::set<std::string> sess_shas_;
+
+  // [ATT] The attachment accounts (sessions/objects.jsonl is the truth; the
+  // objects themselves live at the wire's layout, sessions/objects/<2>/<hex>).
+  // obj_rows_ keeps the LAST row per id so a re-measure after a re-push wins;
+  // obj_held_ is the set the coverage door counts, and it holds an id only when
+  // the bytes on disk hash to it — presence alone is never held-ness.
+  struct ObjectRow {
+    std::string hex;            // canonical 64-hex (the id, minus the "sha256:")
+    std::uint64_t bytes = 0;    // declared size
+    std::size_t chunks_total = 0;
+    std::size_t chunks_seen = 0; // staged chunks present at measure time
+    bool complete = false;       // assembled
+    bool hash_agrees = false;    // sha256(assembly) == hex, measured
+    std::string ts;
+    std::string why;             // why not held: absent / incomplete n-of-m / mismatch
+  };
+  std::map<std::string, ObjectRow> obj_rows_;
+  std::set<std::string> obj_held_;
+  // Manifests: what each pushed session file declared. Keyed so a re-push of the
+  // same declaration adds no row (idempotence lives here, not in the pusher).
+  struct ManifestRow {
+    std::string session;
+    std::uint64_t stream_bytes = 0;
+    std::string stream_sha256;
+    std::size_t text_chunks = 0;
+    std::size_t part = 0; // a declaration wider than one line arrives as parts
+    std::size_t parts = 1;
+    std::vector<std::string> attachments;
+    std::string ts;
+  };
+  std::vector<ManifestRow> manifest_rows_;
+  std::map<std::string, std::size_t> manifest_key_; // session+"\n"+sha -> row index
   WindowManager wm_;
 };
 

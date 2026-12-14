@@ -77,12 +77,26 @@ std::string state_save(const RunState& st);
 // subset): decode an entire .zstd FILE (concatenated frames; headers may omit
 // FCS -> streaming decode + growing output buffer). false => not decodable
 // (corrupt container: per-file error class, offsets NOT advanced).
-bool zstd_decode_all(const std::string& in, std::string& out, std::string& err);
+// Decode a whole .zstd member into `out`. The output bound is a PARAMETER now, with
+// the historical kMaxRunTextBytes as its default: measured on the reference corpus, a
+// fixed 64 MiB ceiling made six files unpushable forever — they passed the on-disk
+// gate, then the decoder refused them every tick with offsets never advancing. The
+// caller decides the bound (and logs it); refusing is still a per-file decode error
+// on the existing path, and nothing is ever silently truncated.
+bool zstd_decode_all(const std::string& in, std::string& out, std::string& err,
+                     std::uint64_t max_out_bytes = kMaxRunTextBytes);
 
 // ---- chunk law: payload text <= 16384 bytes (the named service refusal,
 // store.hpp:76). Returns the END position (>= from), never splitting a UTF-8
 // sequence; end==text.size() when done.
 std::size_t chunk_end(const std::string& text, std::size_t from, std::size_t max);
+
+// How many chunks this file WOULD be cut into under the chunk law above — the
+// number a manifest declares and the receiver counts rows against. Computed by
+// replaying chunk_end, never estimated by dividing: a division disagrees with the
+// UTF-8-safe boundary every time a chunk ends short of the cap, and the receiver
+// would then report a complete session as short by one.
+std::size_t count_chunks(const std::string& text);
 
 // ---- sha = sha256-12 of the EXACT raw chunk bytes (decompressed-text
 // semantics).
@@ -100,6 +114,14 @@ Reply classify(int status, const std::string& body);
 
 // ---- name filter (V0 NAMEPAT verbatim)
 bool name_match(const std::string& name);
+
+// The same suffix law with the `session` prefix requirement dropped, reachable ONLY
+// through an explicit --loose-names. Why it exists is measured, not theoretical: the
+// reference corpus is 485 files of which **333 are named `<uuid>.v4.jsonl.zstd`** —
+// invisible to the pinned law, never walked, never even logged as skipped. The law
+// stands (name_match is untouched and its cases still pin it); widening it is an
+// operator decision per invocation, and the run logs that it was taken.
+bool name_match_loose(const std::string& name);
 
 // ---- walk roots READ-ONLY; NEVER follows junctions/symlinked dirs;
 // keys = find-style paths (root verbatim + "/" separators — the V0 key format,
@@ -120,7 +142,48 @@ struct Walked {
                              // a possibly half-written transcript.
 };
 std::vector<Walked> walk_roots(const std::vector<std::string>& roots,
-                               std::vector<std::string>& not_followed, int max_depth);
+                               std::vector<std::string>& not_followed, int max_depth,
+                               bool loose_names = false);
+
+// ---- [ATT 2026-12-13] the attachment lane (envelope shapes: session_wire.hpp,
+// the header the receiver compiles too, so the two ends cannot disagree).
+// What this lane exists because of, measured over the reference corpus: 649 image
+// references / 517 unique attachments / 140,543,906 recorded bytes, and the store
+// held ZERO — the pusher walked transcripts and shipped text, so the reference
+// travelled and the bytes it named stayed home.
+inline constexpr std::uint64_t kMaxRunObjectBytes = 64ull << 20; // object bytes per tick
+
+// The attachment-store walk: the SAME read-only, never-follow links/junctions law
+// as walk_roots (one walk_rec, one predicate), with the store's own name filter —
+// an object file IS its sha256, 64 lowercase hex, in a two-level fan-out.
+std::vector<Walked> walk_attachment_store(const std::vector<std::string>& roots,
+                                          std::vector<std::string>& not_followed, int max_depth);
+
+// Attachment-lane progress, in its OWN document. The V0 run-state codec is
+// verbatim-compat law ("version":1 so V0 can still read a V1 file); a lane that
+// needs new fields gets a new file rather than a schema two readers must renegotiate.
+struct ObjRec {
+  std::string hex;          // canonical 64-hex id (the object's own name)
+  std::uint64_t pushed = 0; // raw bytes acked — the resume point, always chunk-aligned
+  std::uint64_t size = 0;   // declared size when that progress was recorded
+};
+struct AttState {
+  int version = 1;
+  std::string updated;
+  std::string last_status;
+  std::vector<std::string> refs;      // every attachment id referenced by a file we pushed
+  std::vector<std::string> manifests; // "session\n<stream sha256>" already declared
+  std::vector<ObjRec> objects;
+};
+// "" (missing) is a clean empty state; malformed -> corrupt=true (start fresh:
+// losing attachment progress costs re-push only, the receiver dedupes every chunk).
+bool att_state_load(const std::string& text, AttState& st, bool& corrupt);
+std::string att_state_save(const AttState& st);
+
+// Whole-file read with the cap checked BEFORE the read (an over-long object is a
+// fact to report, not a buffer to grow into).
+bool read_whole_file(const std::string& path, std::string& out, std::string& why,
+                     std::uint64_t cap);
 
 // ---- HTTP: raw BSD sockets (POSIX branch + winsock branch under _WIN32).
 // down=true => connection refused/timeout => the ONE quiet line class.

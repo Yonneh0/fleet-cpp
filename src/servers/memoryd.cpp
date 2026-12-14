@@ -27,6 +27,12 @@
 //                        (seq/sha/bytes/stamps, never text)
 //   POST /api/sessions/export  JSON — {session} → reassembled chunk text at a
 //                        named cap; truncation is flagged, never silent
+//   GET  /api/sessions/coverage JSON — [ATT 2026-12-13] what each pushed session
+//                        FILE declared (decoded length + sha256, chunk count, the
+//                        attachmentIds it references) against what this store
+//                        HOLDS; a session with no declaration is reported with
+//                        completeness UNKNOWN, and every missing attachment is
+//                        named with the reason (?page=&size=&session=&attachment=)
 //                        (the <id> doors ride route_prefix; the exact routes
 //                        above are checked first, so "search"/"export" as
 //                        session labels are unreachable by their detail doors
@@ -386,7 +392,7 @@ void route_sessions_list(fleet::memd::Service& svc, const fleet::http::Request& 
     method_not_allowed(res, "GET");
     return;
   }
-  Json out;
+Json out;
   const Result r = svc.sessions_list(req.raw_query, out);
   if (!out.is_null()) {
     json_body(res, out.dump());
@@ -394,6 +400,23 @@ void route_sessions_list(fleet::memd::Service& svc, const fleet::http::Request& 
   }
   json_body(res, std::string("{\"code\":\"") + fleet::to_string(r.code) +
                      "\",\"message\":\"sessions list produced no response body\","
+                     "\"detail\":\"\",\"hint\":\"retry; if it repeats, check the memoryd log\"}");
+}
+
+void route_sessions_coverage(fleet::memd::Service& svc, const fleet::http::Request& req,
+                             fleet::http::Response& res) {
+  if (req.method != "GET") {
+    method_not_allowed(res, "GET");
+    return;
+  }
+  Json out;
+  const Result r = svc.sessions_coverage(req.raw_query, out);
+  if (!out.is_null()) {
+    json_body(res, out.dump());
+    return;
+  }
+  json_body(res, std::string("{\"code\":\"") + fleet::to_string(r.code) +
+                     "\",\"message\":\"sessions coverage produced no response body\","
                      "\"detail\":\"\",\"hint\":\"retry; if it repeats, check the memoryd log\"}");
 }
 
@@ -642,6 +665,11 @@ int main(int argc, char** argv) {
   srv.route("/api/sessions/export", [&](const fleet::http::Request& rq, fleet::http::Response& rs) {
     route_sessions_export(svc, rq, rs);
   });
+  // Exact route, registered like search/export: the dispatcher checks exact routes
+  // before route_prefix, so "coverage" is never read as a session label.
+  srv.route("/api/sessions/coverage", [&](const fleet::http::Request& rq, fleet::http::Response& rs) {
+    route_sessions_coverage(svc, rq, rs);
+  });
   srv.route_prefix("/api/sessions/",
                    [&](const fleet::http::Request& rq, fleet::http::Response& rs) {
                      route_sessions_item(svc, rq, rs);
@@ -720,24 +748,28 @@ int main(int argc, char** argv) {
   // called drain: /ingest accepted envelopes, grew pending.jsonl, and the spine was
   // write-only (PLAN §5b). Drain once at startup to apply whatever was pending before
   // this process existed, then tick every 5 s. drain_pending removes only entries it
-  // applied, so a restart can never lose a queued item.
+  // applied, so a restart can never lose a queued item. The 64/5s cadence is now the
+  // CONFIG DEFAULT (drain_batch / drain_interval_ms), not a literal: measured at
+  // ≤768 entries/min it is the binding limit on any bulk consolidation, and a daemon
+  // that cannot be told to drain faster is a daemon that cannot be restored to.
   std::atomic<bool> drain_stop{false};
   {
     fleet::Json drained_out;
-    const fleet::Result r = svc.drain_pending(64, drained_out);
+    const fleet::Result r = svc.drain_pending(cfg.drain_batch, drained_out);
     if (!r.ok()) {
       std::fprintf(stderr, "memoryd: startup drain refused: %s\n", r.message.c_str());
     } else {
       std::fprintf(stderr, "memoryd: startup drain %s\n", drained_out.dump().c_str());
     }
   }
-  std::thread drainer([&svc, &drain_stop] {
+  std::thread drainer([&svc, &drain_stop, batch = cfg.drain_batch,
+                       every_ms = cfg.drain_interval_ms] {
     while (!drain_stop.load()) {
-      std::this_thread::sleep_for(std::chrono::seconds(5));
+      std::this_thread::sleep_for(std::chrono::milliseconds(every_ms));
       if (drain_stop.load())
         break;
       fleet::Json out;
-      const fleet::Result r = svc.drain_pending(64, out);
+      const fleet::Result r = svc.drain_pending(batch, out);
       // A drain that refused or stopped at a head it cannot consume is the one
       // state the queue can be in FOREVER (claim and session_delta have consumers
       // — SF-2 2026-12-06; research_note/fuel ahead of them still hold the head).

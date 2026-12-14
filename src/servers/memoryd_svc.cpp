@@ -26,6 +26,11 @@
 
 #include "core/http.hpp" // fleet::http::parse_query — the browse query strings (P14-2 §2a)
 #include "core/jsonrpc.hpp"
+// [ATT 2026-12-13] The attachment/manifest shapes are NOT restated here: the pusher
+// and this door compile the same header (servers/session_wire.hpp), which is the
+// only way the two ends can be proven to agree. The audit found the ends had never
+// represented attachments at all — 517 referenced objects, zero held.
+#include "servers/session_wire.hpp"
 #include "core/toml.hpp"
 
 namespace fsx = std::filesystem;
@@ -200,7 +205,8 @@ Result load_config(std::string_view toml_text, SvcConfig& out, std::string& huma
   // refuses the whole config, before bind.
   static constexpr std::string_view kKeys[] = {
       "store_root",           "queue_dir",        "token_file",  "queue_max",
-      "context_budget_bytes", "recall_default_k", "recall_max_k"};
+      "context_budget_bytes", "recall_default_k", "recall_max_k",
+      "drain_batch",          "drain_interval_ms"};
   const TomlValue& root = doc->root();
   for (const auto& kv : root.entries()) {
     bool known = false;
@@ -213,8 +219,9 @@ Result load_config(std::string_view toml_text, SvcConfig& out, std::string& huma
     if (!known) {
       human_err = "config: unknown key \"" + kv.first + "\"";
       return Result::fail(Code::BadArgs, human_err,
-                          "known keys: store_root, queue_dir, token_file, queue_max, "
-                          "context_budget_bytes, recall_default_k, recall_max_k");
+        "known keys: store_root, queue_dir, token_file, queue_max, "
+        "context_budget_bytes, recall_default_k, recall_max_k, drain_batch, "
+        "drain_interval_ms");
     }
   }
   SvcConfig cand; // strong guarantee: fill a candidate, commit on success only
@@ -261,8 +268,25 @@ Result load_config(std::string_view toml_text, SvcConfig& out, std::string& huma
   if (!get_u64("queue_max", cand.queue_max) ||
       !get_u64("context_budget_bytes", cand.context_budget_default) ||
       !get_u64("recall_default_k", cand.recall_default_k) ||
-      !get_u64("recall_max_k", cand.recall_max_k)) {
+      !get_u64("recall_max_k", cand.recall_max_k) ||
+      !get_u64("drain_batch", cand.drain_batch) ||
+      !get_u64("drain_interval_ms", cand.drain_interval_ms)) {
     return Result::fail(Code::BadArgs, human_err, "integers >= 1 only");
+  }
+  // Both are bounded above deliberately: drain_batch sizes a full rewrite of the
+  // queue file (Queue::drain_and_rewrite rewrites the WHOLE file per tick, so a
+  // huge batch does not avoid the rewrite — it just lengthens the stall before the
+  // next /ingest is answered), and an enormous interval is a queue with no consumer.
+  if (cand.drain_batch > 200000) {
+    human_err = "config: drain_batch " + std::to_string(cand.drain_batch) +
+                " is above the 200000 ceiling";
+    return Result::fail(Code::BadArgs, human_err,
+                        "one drain rewrites the queue file; keep a tick inside a minute of work");
+  }
+  if (cand.drain_interval_ms > 3600000) {
+    human_err = "config: drain_interval_ms " + std::to_string(cand.drain_interval_ms) +
+                " is above the 3600000 ceiling";
+    return Result::fail(Code::BadArgs, human_err, "an hour without a consumer is a stalled queue");
   }
   if (cand.recall_default_k > cand.recall_max_k) {
     human_err = "config: recall_default_k (" + std::to_string(cand.recall_default_k) +
@@ -627,6 +651,13 @@ Result Service::init() {
   // corrupt index line refuses init rather than serving a half-truth.
   if (Result sl = load_sessions_locked(); !sl.ok())
     return sl;
+  // [ATT 2026-12-13] The two attachment tables load the same way — a corrupt row
+  // refuses init rather than reporting a coverage answer built on a half-read
+  // table. Held-ness is re-measured inside the loader, never granted by a row.
+  if (Result ol = load_objects_locked(); !ol.ok())
+    return ol;
+  if (Result ml = load_manifests_locked(); !ml.ok())
+    return ml;
   if (Result rl = reload_locked(); !rl.ok())
     return rl;
   loaded_ = true;
@@ -634,7 +665,10 @@ Result Service::init() {
   ok.detail = "events=" + std::to_string(event_lines_.size()) +
               " live_claims=" + std::to_string(live_.size()) +
               " queue=" + std::to_string(queue_.depth()) +
-              " sessions=" + std::to_string(sess_rows_.size());
+              " sessions=" + std::to_string(sess_rows_.size()) +
+              " manifests=" + std::to_string(manifest_rows_.size()) +
+              " objects_held=" + std::to_string(obj_held_.size()) +
+              " objects_recorded=" + std::to_string(obj_rows_.size());
   return ok;
 }
 
@@ -2074,10 +2108,12 @@ Result Service::ingest(const std::string& body, Json& out) {
   const Json* jkind = v->find("kind");
   if (jkind == nullptr || !jkind->is_string() || jkind->as_string().empty()) {
     return refuse(Result::fail(Code::BadArgs, "ingest needs a non-empty \"kind\" string",
-                               "kind is one of: claim, research_note, session_delta, fuel"));
+                               "kind is one of: claim, research_note, session_delta, fuel, "
+                               "session_object, session_manifest"));
   }
   const std::string kind = jkind->as_string();
-  if (kind != "claim" && kind != "research_note" && kind != "session_delta" && kind != "fuel") {
+  if (kind != "claim" && kind != "research_note" && kind != "session_delta" && kind != "fuel" &&
+      kind != wire::kKindObject && kind != wire::kKindManifest) {
     std::string why;
     if (kind == "demote" || kind == "retire") {
       why = " — it is memoryd's own rules-queue kind (model demote/retire goes through "
@@ -2086,7 +2122,8 @@ Result Service::ingest(const std::string& body, Json& out) {
       why = " — staged vocab with no producer today";
     }
     return refuse(Result::fail(Code::BadArgs, "ingest kind \"" + kind + "\" is not accepted" + why,
-                               "accepted kinds: claim, research_note, session_delta, fuel"));
+                               "accepted kinds: claim, research_note, session_delta, fuel, "
+                               "session_object, session_manifest"));
   }
 
   // 4. actor — recorded, NOT validated against any DOMAIN (OQ-13 is P4's; the
@@ -2241,10 +2278,90 @@ Result Service::ingest(const std::string& body, Json& out) {
             "crash-retry idempotent"));
       }
       sha = js->as_string();
+       if (queue_.has_payload_string(kind, "sha", sha)) {
+         Result r = Result::fail(
+             Code::BadArgs, "this fuel is already queued",
+             "the pusher retries safely on this sha; do not change the text to dodge it");
+         r.detail = "sha already queued: " + sha;
+         return refuse(std::move(r));
+       }
+     }
+  } else if (kind == wire::kKindObject) {
+    // [ATT 2026-12-13] One base64 chunk of one attachment. The shape law lives in
+    // servers/session_wire.hpp — the same header the pusher compiles — because two
+    // copies of a shape is how ends drift, and this audit's whole defect was an
+    // attachment concept that existed on one end only. What this door adds is the
+    // bound it owns: the blob is a STRING in the envelope, so the store's own
+    // schema.max_text_bytes governs it (the whole envelope still has to fit
+    // schema.max_line_bytes, checked below, unchanged).
+    if (const Json* jb = jpay->find("blob");
+        jb != nullptr && jb->is_string() && jb->as_string().size() > schema_.max_text_bytes) {
+      return refuse(Result::fail(
+          Code::BadArgs,
+          std::string("kind=") + wire::kKindObject + " payload.blob is " +
+              std::to_string(jb->as_string().size()) + " characters, over the " +
+              std::to_string(schema_.max_text_bytes) + "-byte text bound (schema.max_text_bytes)",
+          "the wire's default chunk is " + std::to_string(wire::kChunkRaw) + " raw bytes = " +
+              std::to_string(wire::kChunkB64) +
+              " encoded; lower the chunk or raise this store's bound (data: schema.json)"));
+    }
+    wire::ObjectEnvelope oe;
+    std::string w;
+    if (!wire::parse_object(jpay->dump(), oe, w)) {
+      return refuse(
+          Result::fail(Code::BadArgs, "kind=" + std::string(wire::kKindObject) + ": " + w,
+                       "an object chunk is {id:\"sha256:<64hex>\", n, total, bytes, blob(base64)} "
+                       "with n 1-based and total matching bytes at the wire chunk size"));
+    }
+    // The same dedupe field as the two text kinds: a crash-retry of THIS chunk
+    // (same id, same ordinal, same bytes) is a dedupe; a different chunk of the
+    // same object is a different item, which is why the sha covers the ordinal.
+    if (const Json* js = jpay->find("sha"); js != nullptr) {
+      if (!js->is_string() || !hex_n_lower(js->as_string(), 12)) {
+        return refuse(Result::fail(
+            Code::BadArgs,
+            "kind=" + std::string(wire::kKindObject) + " payload.sha must be 12 lowercase hex",
+            "sha12 = the first 12 hex of SHA-256 over \"id:n:\"+chunk bytes; it is what makes a "
+            "crash-retry idempotent"));
+      }
+      sha = js->as_string();
       if (queue_.has_payload_string(kind, "sha", sha)) {
-        Result r = Result::fail(
-            Code::BadArgs, "this fuel is already queued",
-            "the pusher retries safely on this sha; do not change the text to dodge it");
+        Result r = Result::fail(Code::BadArgs, "this object chunk is already queued",
+                                "the pusher retries safely on this sha; renumbering a chunk to "
+                                "dodge the dedupe is a different chunk, and it will be stored");
+        r.detail = "sha already queued: " + sha;
+        return refuse(std::move(r));
+      }
+    }
+  } else if (kind == wire::kKindManifest) {
+    // [ATT] What one session file IS: the decoded stream's length and sha256, how
+    // many text chunks it claimed, and the attachmentIds it references. Without a
+    // declaration the store holds fragments and CANNOT tell a whole session from a
+    // truncation — the silent-partial defect sessioncat already fixed for files,
+    // reappearing one hop away in the mirror of those files.
+    wire::ManifestEnvelope me;
+    std::string w;
+    if (!wire::parse_manifest(jpay->dump(), me, w)) {
+      return refuse(Result::fail(
+          Code::BadArgs, "kind=" + std::string(wire::kKindManifest) + ": " + w,
+          "a manifest is {session, stream_bytes, stream_sha256(64 lowercase hex), text_chunks, "
+          "attachments[\"sha256:<64hex>\", …]} — the empty attachments array is honest, its "
+          "absence is not"));
+    }
+    if (Result lr = label_law("session", me.session); !lr.ok())
+      return refuse(std::move(lr));
+    if (const Json* js = jpay->find("sha"); js != nullptr) {
+      if (!js->is_string() || !hex_n_lower(js->as_string(), 12)) {
+        return refuse(Result::fail(
+            Code::BadArgs,
+            "kind=" + std::string(wire::kKindManifest) + " payload.sha must be 12 lowercase hex",
+            "sha12 = the first 12 hex of SHA-256 over \"manifest:\"+session+\":\"+stream_sha256"));
+      }
+      sha = js->as_string();
+      if (queue_.has_payload_string(kind, "sha", sha)) {
+        Result r = Result::fail(Code::BadArgs, "this manifest is already queued",
+                                "the same declaration re-posted adds nothing; a CHANGED stream "
+                                "sha is a different item and is kept as history");
         r.detail = "sha already queued: " + sha;
         return refuse(std::move(r));
       }
@@ -2296,7 +2413,10 @@ Result Service::ingest(const std::string& body, Json& out) {
   }
   Result pushed =
       queue_.push(e); // cap law unchanged: Code::QueueFull at queue_max, nothing written
-  if (pushed.ok() && (kind == "session_delta" || kind == "fuel") && sha.empty()) {
+  if (pushed.ok() &&
+      (kind == "session_delta" || kind == "fuel" || kind == wire::kKindObject ||
+       kind == wire::kKindManifest) &&
+      sha.empty()) {
     // The pusher is ruled to send sha; when it did not, say what that costs
     // instead of pretending the item is idempotent. The law is kind-generic, and
     // BOTH kinds dedup on the same field — session_delta at memoryd_svc.cpp:2074
@@ -2999,6 +3119,28 @@ Result Service::drain_pending(std::size_t batch, Json& out) {
       ++applied;
       continue;
     }
+    // [ATT 2026-12-13] The two consumers the attachment wire opens, same pattern
+    // and same prefix law as session_delta: apply runs outside mu_, and a refusal
+    // (an unwritable store, an unreadable staging dir) stops the prefix. A CORRUPT
+    // object is deliberately not a refusal — it is recorded as hash_agrees:false and
+    // the entry is handled, because wedging every session behind one bad object is
+    // the worse failure.
+    if (e.kind == wire::kKindObject) {
+      if (Result ar = apply_object_entry(e); !ar.ok()) {
+        stopped_at = "session_object apply failed: " + ar.message;
+        break;
+      }
+      ++applied;
+      continue;
+    }
+    if (e.kind == wire::kKindManifest) {
+      if (Result ar = apply_manifest_entry(e); !ar.ok()) {
+        stopped_at = "session_manifest apply failed: " + ar.message;
+        break;
+      }
+      ++applied;
+      continue;
+    }
     // The judge half of the drain. `claim` and `session_delta` have consumers
     // (the store and the sessions side-table). research_note / fuel are the
     // extraction lane's, and that lane is the judge (P4): the entry REACHES the
@@ -3353,6 +3495,457 @@ Result Service::apply_session_entry(const QueueEntry& e) {
   return Result::success();
 }
 
+// ============ [ATT 2026-12-13] the attachment side of the sessions table ============
+namespace {
+
+// Bounded whole-file read. The ceiling is known BEFORE the read
+// (wire::kMaxObjectBytes), so an over-long file is a corrupt assembly to report,
+// not a stream to keep buffering.
+bool att_read(const std::string& p, std::string& out, std::string& why) {
+  std::error_code ec;
+  const auto sz = fsx::file_size(p, ec);
+  if (ec) {
+    why = "cannot stat: " + ec.message();
+    return false;
+  }
+  if (sz > wire::kMaxObjectBytes) {
+    why = "file is " + std::to_string(sz) + " bytes, above the " +
+          std::to_string(wire::kMaxObjectBytes) + "-byte object cap";
+    return false;
+  }
+  std::ifstream f(p, std::ios::binary);
+  if (!f) {
+    why = "cannot open";
+    return false;
+  }
+  out.assign(std::string_view{});
+  out.resize(static_cast<std::size_t>(sz));
+  if (sz > 0 && !f.read(out.data(), static_cast<std::streamsize>(sz))) {
+    why = "short read";
+    return false;
+  }
+  return true;
+}
+
+// temp + rename: the idiom every durable write in this file follows. A crash
+// mid-write leaves a .tmp, never a half object under its real name.
+bool att_write_atomic(const std::string& p, const std::string& bytes, std::string& why) {
+  const std::string tmp = p + ".tmp";
+  {
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    if (!f) {
+      why = "cannot open \"" + tmp + "\"";
+      return false;
+    }
+    f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    f.flush();
+    if (!f) {
+      why = "cannot write \"" + tmp + "\"";
+      return false;
+    }
+  }
+  std::error_code ec;
+  fsx::rename(tmp, p, ec);
+  if (ec) {
+    why = "cannot rename onto \"" + p + "\": " + ec.message();
+    return false;
+  }
+  return true;
+}
+
+} // namespace
+
+Result Service::apply_object_entry(const QueueEntry& e) {
+  // The shape was validated at /ingest; re-validating here costs one parse and
+  // means the drain never trusts a queue line it did not check.
+  wire::ObjectEnvelope oe;
+  std::string w;
+  if (!wire::parse_object(e.payload, oe, w)) {
+    return Result::fail(Code::Internal,
+                        "queued session_object payload is not a valid chunk: " + w,
+                        "ingest validated this payload before queueing; a stored line that fails "
+                        "here was written outside that law — inspect pending.jsonl");
+  }
+  const std::string obj_dir = cfg_.store_root + "/sessions/objects";
+  const std::string stage_dir = obj_dir + "/.staging/" + oe.hex;
+  const std::string final_rel = wire::object_rel(oe.hex);
+  const std::string final_abs = cfg_.store_root + "/" + final_rel;
+  std::string why;
+
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (obj_held_.count(oe.hex) != 0)
+      return Result::success(); // re-apply after a failed queue rewrite: count it, copy nothing
+  }
+
+  std::error_code ec;
+  fsx::create_directories(stage_dir, ec);
+  if (ec) {
+    return Result::fail(Code::Internal, "cannot create \"" + stage_dir + "\": " + ec.message(),
+                        "the store root must be writable by memoryd");
+  }
+
+  const std::string chunk_path = stage_dir + "/" + std::to_string(oe.n);
+  std::string have;
+  if (!att_read(chunk_path, have, why) || have != oe.raw) {
+    if (!att_write_atomic(chunk_path, oe.raw, why)) {
+      return Result::fail(
+          Code::Internal, "cannot stage chunk " + std::to_string(oe.n) + ": " + why,
+          "inspect disk state before retry (the pusher re-sends this chunk on its own sha)");
+    }
+  }
+
+  // Completeness is MEASURED by counting the staged ordinals, never inferred
+  // from the ordinal that just arrived: chunks reach the queue in order but a
+  // restart can re-feed any subset of them.
+  std::size_t seen = 0;
+  for (std::size_t n = 1; n <= oe.total; ++n) {
+    std::error_code e2;
+    if (fsx::exists(stage_dir + "/" + std::to_string(n), e2) && !e2)
+      ++seen;
+  }
+
+  ObjectRow row;
+  row.hex = oe.hex;
+  row.bytes = oe.bytes;
+  row.chunks_total = oe.total;
+  row.chunks_seen = seen;
+  row.ts = e.ts;
+
+  auto append_row = [&](const ObjectRow& r) -> bool {
+    const std::string line = obj({{"id", str("sha256:" + r.hex)},
+                                  {"bytes", Json::make_uint(r.bytes)},
+                                  {"chunks_total", Json::make_uint(r.chunks_total)},
+                                  {"chunks_seen", Json::make_uint(r.chunks_seen)},
+                                  {"complete", Json::make_bool(r.complete)},
+                                  {"hash_agrees", Json::make_bool(r.hash_agrees)},
+                                  {"ts", str(r.ts)},
+                                  {"why", str(r.why)}})
+                                 .dump() +
+                             "\n";
+    std::ofstream f(cfg_.store_root + "/sessions/objects.jsonl", std::ios::binary | std::ios::app);
+    if (!f) {
+      why = "cannot open sessions/objects.jsonl: " + std::string(std::strerror(errno));
+      return false;
+    }
+    f.write(line.data(), static_cast<std::streamsize>(line.size()));
+    f.flush();
+    if (!f) {
+      why = "cannot append to sessions/objects.jsonl";
+      return false;
+    }
+    return true;
+  };
+
+  if (seen < oe.total) {
+    // Partial: an in-memory account only. The JSONL keeps TERMINAL facts, and a
+    // row per arriving chunk would bury the account in traffic — 227 rows for the
+    // largest corpus attachment, for information disk already holds. Coverage
+    // recomputes staging, so nothing is lost by not writing it here.
+    std::lock_guard<std::mutex> lk(mu_);
+    ObjectRow& cur = obj_rows_[oe.hex];
+    cur.hex = oe.hex;
+    cur.bytes = oe.bytes;
+    cur.chunks_total = oe.total;
+    cur.chunks_seen = seen;
+    cur.complete = false;
+    cur.hash_agrees = false;
+    cur.ts = e.ts;
+    cur.why = "incomplete: " + std::to_string(seen) + " of " + std::to_string(oe.total) +
+              " chunks staged";
+    return Result::success();
+  }
+
+  // The last chunk landed. Assemble in ordinal order and verify: the id IS a
+  // sha256, so completeness and integrity are provable here rather than assumed
+  // from a count. This is the whole reason the kind exists.
+  std::string assembled;
+  assembled.reserve(static_cast<std::size_t>(oe.bytes));
+  for (std::size_t n = 1; n <= oe.total; ++n) {
+    std::string part;
+    if (!att_read(stage_dir + "/" + std::to_string(n), part, why)) {
+      return Result::fail(Code::Internal,
+                          "cannot read staged chunk " + std::to_string(n) + ": " + why,
+                          "the chunk was counted a moment ago; inspect the staging directory");
+    }
+    assembled += part;
+  }
+
+  const std::string got = store::sha256_hex(assembled);
+  const bool size_ok = assembled.size() == oe.bytes;
+  const bool hash_ok = got == oe.hex;
+
+  if (!size_ok || !hash_ok) {
+    // A measured corruption, recorded and HANDLED — deliberately not a refusal.
+    // Stopping the drain prefix would wedge every session behind one bad object;
+    // the account below is what makes the corruption visible instead of silent.
+    row.complete = false;
+    row.hash_agrees = false;
+    row.why = !size_ok ? ("assembled " + std::to_string(assembled.size()) +
+                          " bytes, declared " + std::to_string(oe.bytes))
+                       : ("sha256(assembly)=" + got + " does not equal the id " + oe.hex);
+    std::error_code e3;
+    const std::string corrupt = obj_dir + "/.corrupt/" + oe.hex;
+    // The evidence has to land somewhere that exists: on Windows a rename onto a
+    // missing parent silently does nothing (ec set, ignored), which is how a
+    // "quarantined" corrupt blob would have stayed in the accepted staging path.
+    fsx::create_directories(obj_dir + "/.corrupt", e3);
+    e3.clear();
+    fsx::remove_all(corrupt, e3);
+    e3.clear();
+    fsx::rename(stage_dir, corrupt, e3); // the evidence leaves the accepted path, not the disk
+    if (!append_row(row))
+      return Result::fail(Code::Internal, "cannot record the corrupt object: " + why,
+                          "the assembly is in " + obj_dir + "/.corrupt/" + oe.hex);
+    std::lock_guard<std::mutex> lk(mu_);
+    obj_rows_[oe.hex] = row; // never obj_held_: presence is not held-ness
+    return Result::success();
+  }
+
+  fsx::create_directories(fsx::path(final_abs).parent_path(), ec);
+  if (ec) {
+    return Result::fail(Code::Internal,
+                        "cannot create the fan-out directory for \"" + final_rel + "\": " + ec.message(),
+                        "the store root must be writable by memoryd");
+  }
+  // Always write: these bytes are the ones just hashed to the id, and an
+  // existing file at that path has not been verified in this pass.
+  if (!att_write_atomic(final_abs, assembled, why))
+    return Result::fail(Code::Internal, "cannot write \"" + final_rel + "\": " + why,
+                        "the chunks are still staged; a re-apply completes the commit");
+  std::error_code e4;
+  fsx::remove_all(stage_dir, e4); // spent; a leftover changes no verdict
+  row.complete = true;
+  row.hash_agrees = true;
+  row.chunks_seen = oe.total;
+  row.why.clear();
+  if (!append_row(row))
+    return Result::fail(Code::Internal, "cannot record the held object: " + why,
+                        "\"" + final_rel + "\" is on disk and verified; the row is missing — a "
+                                          "re-apply of any chunk records it");
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    obj_rows_[oe.hex] = row;
+    obj_held_.insert(oe.hex);
+  }
+  return Result::success();
+}
+
+Result Service::apply_manifest_entry(const QueueEntry& e) {
+  wire::ManifestEnvelope me;
+  std::string w;
+  if (!wire::parse_manifest(e.payload, me, w)) {
+    return Result::fail(Code::Internal,
+                        "queued session_manifest payload is not a valid declaration: " + w,
+                        "ingest validated this payload before queueing; inspect pending.jsonl");
+  }
+  const std::string key = me.session + "\n" + me.stream_sha256;
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (manifest_key_.count(key) != 0)
+      return Result::success(); // same declaration re-posted: the table already says this
+  }
+  // The key carries the part: a declaration split across N parts is N rows, and
+  // dropping "duplicates" by (session, sha) alone would silently keep one part of
+  // a split declaration and lose the rest.
+  const std::string pkey = key + "\n" + std::to_string(me.part);
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (manifest_key_.count(pkey) != 0)
+      return Result::success(); // this part already arrived
+  }
+  std::vector<Json> ids;
+  ids.reserve(me.attachments.size());
+  for (const std::string& h : me.attachments)
+    ids.push_back(str("sha256:" + h));
+  const std::string line = obj({{"session", str(me.session)},
+                                {"stream_bytes", Json::make_uint(me.stream_bytes)},
+                                {"stream_sha256", str(me.stream_sha256)},
+                                {"text_chunks", Json::make_uint(me.text_chunks)},
+                                {"part", Json::make_uint(me.part)},
+                                {"parts", Json::make_uint(me.parts)},
+                                {"attachments", arr(std::move(ids))},
+                                {"ts", str(e.ts)}})
+                               .dump() +
+                           "\n";
+  std::error_code ec;
+  fsx::create_directories(cfg_.store_root + "/sessions", ec);
+  if (ec) {
+    return Result::fail(Code::Internal,
+                        "cannot create the sessions directory: " + ec.message(),
+                        "the store root must be writable by memoryd");
+  }
+  {
+    std::ofstream f(cfg_.store_root + "/sessions/manifests.jsonl", std::ios::binary | std::ios::app);
+    if (!f) {
+      return Result::fail(Code::Internal,
+                          "cannot open sessions/manifests.jsonl: " + std::string(std::strerror(errno)),
+                          "nothing was recorded; the manifest is still queued for a re-apply");
+    }
+    f.write(line.data(), static_cast<std::streamsize>(line.size()));
+    f.flush();
+    if (!f)
+      return Result::fail(Code::Internal, "cannot append to sessions/manifests.jsonl",
+                          "a re-apply completes it");
+  }
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (manifest_key_.count(pkey) == 0) { // another apply in the drain window won
+      ManifestRow r;
+      r.session = me.session;
+      r.stream_bytes = me.stream_bytes;
+      r.stream_sha256 = me.stream_sha256;
+      r.text_chunks = me.text_chunks;
+      r.part = me.part;
+      r.parts = me.parts;
+      r.attachments = me.attachments;
+      r.ts = e.ts;
+      manifest_key_[pkey] = manifest_rows_.size();
+      manifest_rows_.push_back(std::move(r));
+    }
+  }
+  return Result::success();
+}
+
+Result Service::load_objects_locked() {
+  obj_rows_.clear();
+  obj_held_.clear();
+  const std::string sessions = cfg_.store_root + "/sessions";
+  // Staged partials are counted FIRST, before the table is opened: an object that
+  // has received chunks but never completed has NO row at all (the JSONL keeps
+  // terminal facts), so a table-first load would report "absent" for a session
+  // whose chunks are partly here — the one state where "incomplete: 1 of 3" is the
+  // answer the operator needs.
+  {
+    const std::string staging = sessions + "/objects/.staging";
+    std::error_code ec;
+    if (fsx::exists(staging, ec) && !ec) {
+      std::string bad_why;
+      for (fsx::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->is_directory(ec) == false)
+          continue;
+        std::string hex;
+        if (!wire::object_hex(it->path().filename().string(), hex, bad_why))
+          continue; // a foreign directory is left exactly as found
+        std::size_t cnt = 0;
+        std::error_code ec2;
+        for (fsx::directory_iterator k(it->path(), ec2), e2; !ec2 && k != e2; k.increment(ec2)) {
+          const std::string name = k->path().filename().string();
+          bool numeric = !name.empty();
+          for (char ch : name)
+            if (ch < '0' || ch > '9')
+              numeric = false;
+          if (numeric)
+            ++cnt;
+        }
+        ObjectRow& cur = obj_rows_[hex];
+        cur.hex = hex;
+        cur.chunks_seen = cnt;
+        cur.why = "incomplete: " + std::to_string(cnt) +
+                  " chunk(s) staged, total not declared in this table";
+      }
+    }
+  }
+  std::string line;
+  std::ifstream f(sessions + "/objects.jsonl", std::ios::binary);
+  if (!f)
+    return Result::success(); // no terminal rows yet — the staged counts above stand
+  std::size_t ln = 0;
+  while (std::getline(f, line)) {
+    ++ln;
+    const std::string at = "sessions/objects.jsonl line " + std::to_string(ln);
+    Json::ParseErr pe;
+    const auto j = Json::parse(line, &pe);
+    if (!j || !j->is_object())
+      return Result::fail(Code::StoreRejected, at + " is not a JSON object",
+                          "the table is daemon-written; a line that cannot be read is repaired, "
+                          "not skipped");
+    const Json* ji = j->find("id");
+    const Json* jby = j->find("bytes");
+    const Json* jct = j->find("chunks_total");
+    const Json* jcs = j->find("chunks_seen");
+    const Json* jc = j->find("complete");
+    const Json* jh = j->find("hash_agrees");
+    const Json* jts = j->find("ts");
+    if (!ji || !ji->is_string() || !jby || !jct || !jcs || !jc || !jc->is_bool() || !jh ||
+        !jh->is_bool() || !jts || !jts->is_string()) {
+      return Result::fail(Code::StoreRejected,
+                          at + " is malformed (required: id, bytes, chunks_total, chunks_seen, "
+                               "complete, hash_agrees, ts)",
+                          "the writer emits all eight fields or nothing");
+    }
+    ObjectRow r;
+    std::string hex_why;
+    if (!wire::object_hex(ji->as_string(), r.hex, hex_why))
+      return Result::fail(Code::StoreRejected, at + " carries an id this store cannot file: " + hex_why,
+                          "ids are sha256:<64 lowercase hex>");
+    if (!wire::json_uint(*jby, r.bytes) || !wire::json_uint(*jct, r.chunks_total) ||
+        !wire::json_uint(*jcs, r.chunks_seen))
+      return Result::fail(Code::StoreRejected, at + " carries a count that is not a decimal integer",
+                          "counts are written by the drain as unsigned decimals");
+    r.complete = jc->as_bool();
+    r.hash_agrees = jh->as_bool();
+    r.ts = jts->as_string();
+    if (const Json* jw = j->find("why"); jw && jw->is_string())
+      r.why = jw->as_string();
+    obj_rows_[r.hex] = r; // last row per id wins: a re-measure outranks history
+  }
+  // Held-ness is RE-MEASURED, never granted by a row: a complete+agreeing row
+  // counts only while the bytes are actually there.
+  for (auto& kv : obj_rows_) {
+    ObjectRow& r = kv.second;
+    if (!r.complete || !r.hash_agrees)
+      continue;
+    std::error_code ec;
+    if (fsx::exists(cfg_.store_root + "/" + wire::object_rel(r.hex), ec) && !ec) {
+      obj_held_.insert(r.hex);
+    } else {
+      r.why = "the row claims the object is complete, but " + wire::object_rel(r.hex) +
+              " is absent from disk";
+    }
+  }
+  return Result::success();
+}
+
+Result Service::load_manifests_locked() {
+  manifest_rows_.clear();
+  manifest_key_.clear();
+  std::string line;
+  std::ifstream f(cfg_.store_root + "/sessions/manifests.jsonl", std::ios::binary);
+  if (!f)
+    return Result::success(); // none yet
+  std::size_t ln = 0;
+  while (std::getline(f, line)) {
+    ++ln;
+    const std::string at = "sessions/manifests.jsonl line " + std::to_string(ln);
+    wire::ManifestEnvelope me;
+    std::string w;
+    if (!wire::parse_manifest(line, me, w))
+      return Result::fail(Code::StoreRejected, at + " is malformed: " + w,
+                          "the table is drain-written; repair the line rather than deleting the "
+                          "table (deleting it deletes the account)");
+    const std::string pkey =
+        me.session + "\n" + me.stream_sha256 + "\n" + std::to_string(me.part);
+    if (manifest_key_.count(pkey) != 0)
+      continue; // first row wins on reload (the apply law already deduped; this is belt-and-braces)
+    ManifestRow r;
+    r.session = me.session;
+    r.stream_bytes = me.stream_bytes;
+    r.stream_sha256 = me.stream_sha256;
+    r.text_chunks = me.text_chunks;
+    r.part = me.part;
+    r.parts = me.parts;
+    r.attachments = me.attachments;
+    if (const auto j = Json::parse(line)) {
+      if (const Json* jts = j->find("ts"); jts && jts->is_string())
+        r.ts = jts->as_string();
+    }
+    manifest_key_[pkey] = manifest_rows_.size();
+    manifest_rows_.push_back(std::move(r));
+  }
+  return Result::success();
+}
+
 // Shared query discipline for the sessions doors: strict keys, duplicates
 // refuse, bounds named (the browse_claims law, restated for this surface).
 namespace {
@@ -3427,6 +4020,164 @@ SessQuery parse_sess_page_query(const std::string& raw_query,
 }
 
 } // namespace
+
+Result Service::sessions_coverage(const std::string& raw_query, Json& out) {
+  std::lock_guard<std::mutex> lk(mu_);
+  auto refuse = [&out](Result r) {
+    out = honesty_json(r);
+    return r;
+  };
+  auto bad = [&refuse](std::string msg, std::string hint) {
+    return refuse(Result::fail(Code::BadArgs, std::move(msg), std::move(hint)));
+  };
+  const SessQuery pq = parse_sess_page_query(raw_query, {"session", "attachment"});
+  if (!pq.ok)
+    return bad(pq.err, pq.hint);
+  std::string filt, one;
+  for (const auto& kv : fleet::http::parse_query(raw_query)) {
+    if (kv.first == "session")
+      filt = kv.second;
+    else if (kv.first == "attachment") {
+      // The id filter is an address, not a substring: it parses or the door refuses.
+      std::string why_id;
+      if (!wire::object_hex(kv.second, one, why_id))
+        return bad("attachment filter is not an attachment id: " + why_id,
+                   "send the id exactly as the session file writes it (sha256:<64 lowercase hex>)");
+    }
+  }
+  // Accounts in table order: manifest-declared sessions first (the ones with
+  // something to check), then sessions that arrived with no declaration at all —
+  // pre-ATT pushes, named rather than quietly absent from the report.
+  //
+  // Rows GROUP by (session, stream_sha256): a declaration split across parts is ONE
+  // account whose references are the UNION of its parts. Treating rows as accounts
+  // would report one split declaration as several sessions and drop every part but
+  // the first — the exact silent-partial loss the parts split exists to avoid.
+  struct Group {
+    const ManifestRow* first = nullptr;
+    std::vector<std::string> ids;      // union, first-seen order (deterministic)
+    std::set<std::string> seen;
+    std::set<std::size_t> parts_held;
+  };
+  std::map<std::string, std::size_t> gidx;
+  std::vector<Group> groups;
+  std::set<std::string> declared; // every session with any declaration, filtered or not
+  for (const ManifestRow& m : manifest_rows_) {
+    declared.insert(m.session);
+    const std::string key = m.session + "\n" + m.stream_sha256;
+    if (gidx.count(key) == 0) {
+      groups.push_back(Group{});
+      gidx[key] = groups.size() - 1;
+    }
+    Group& g = groups[gidx[key]];
+    if (g.first == nullptr)
+      g.first = &m;
+    g.parts_held.insert(m.part);
+    for (const std::string& h : m.attachments)
+      if (g.seen.insert(h).second)
+        g.ids.push_back(h);
+  }
+  std::vector<std::size_t> shown; // group indexes passing the filters, table order
+  for (std::size_t gi = 0; gi < groups.size(); ++gi) {
+    const Group& g = groups[gi];
+    if (!filt.empty() && g.first->session.find(filt) == std::string::npos)
+      continue;
+    if (!one.empty() && g.seen.count(one) == 0)
+      continue;
+    shown.push_back(gi);
+  }
+  std::vector<Json> items;
+  const std::uint64_t total_rows = static_cast<std::uint64_t>(shown.size());
+  std::uint64_t off = 0;
+  if (pq.page > 1)
+    off = (pq.page - 1 > total_rows / pq.size) ? total_rows : (pq.page - 1) * pq.size;
+  std::uint64_t i = 0;
+  for (std::size_t si = 0; si < shown.size(); ++si) {
+    if (i >= off && items.size() < pq.size) {
+      const Group& g = groups[shown[si]];
+      const ManifestRow& m = *g.first;
+      wire::SessionAccount a;
+      a.session = m.session;
+      a.manifest_present = true;
+      a.stream_bytes = m.stream_bytes;
+      a.stream_sha256 = m.stream_sha256;
+      a.text_chunks_declared = m.text_chunks;
+      if (g.parts_held.size() < m.parts)
+        a.note = "declaration split across " + std::to_string(m.parts) + " parts, " +
+                 std::to_string(g.parts_held.size()) +
+                 " present: the reference list below is PARTIAL";
+      const auto it = sess_by_.find(m.session);
+      if (it != sess_by_.end()) {
+        a.text_chunks_held = it->second.size();
+        for (const std::size_t ix : it->second)
+          a.text_bytes_held += sess_rows_[ix].bytes;
+      }
+      for (const std::string& h : g.ids) {
+        if (!one.empty() && h != one)
+          continue;
+        wire::ObjectAccount oa;
+        oa.hex = h;
+        const auto ot = obj_rows_.find(h);
+        if (obj_held_.count(h) != 0) {
+          oa.held = true;
+          oa.hash_agrees = true;
+          oa.chunks_total = ot == obj_rows_.end() ? 0 : ot->second.chunks_total;
+          oa.chunks_seen = oa.chunks_total;
+          oa.bytes = ot == obj_rows_.end() ? 0 : ot->second.bytes;
+        } else if (ot != obj_rows_.end()) {
+          oa.bytes = ot->second.bytes;
+          oa.chunks_seen = ot->second.chunks_seen;
+          oa.chunks_total = ot->second.chunks_total;
+          oa.hash_agrees = ot->second.hash_agrees;
+          oa.why = ot->second.why.empty() ? "not held" : ot->second.why;
+        } else {
+          oa.why = "absent: no chunk of this object has ever arrived";
+        }
+        if (oa.held) {
+          ++a.held_count;
+          a.held_bytes += oa.bytes;
+        } else {
+          ++a.missing_count;
+          a.missing_bytes += oa.bytes;
+        }
+        a.attachments.push_back(std::move(oa));
+      }
+      items.push_back(wire::account_json(a));
+    }
+    ++i;
+    if (i > off + pq.size)
+      break;
+  }
+  // Sessions with text and no manifest: completeness is UNKNOWN, which the report
+  // says in words. A door that listed only manifest sessions would make every
+  // pre-ATT session look like it had never existed.
+  std::uint64_t undeclared = 0;
+  for (const auto& kv : sess_by_) {
+    if (declared.count(kv.first) != 0)
+      continue;
+    if (!filt.empty() && kv.first.find(filt) == std::string::npos)
+      continue;
+    if (!one.empty())
+      continue; // an attachment filter cannot match an undeclared session
+    ++undeclared;
+    if (items.size() < pq.size && undeclared > off) {
+      wire::SessionAccount a;
+      a.session = kv.first;
+      a.manifest_present = false;
+      a.text_chunks_held = kv.second.size();
+      for (const std::size_t ix : kv.second)
+        a.text_bytes_held += sess_rows_[ix].bytes;
+      a.note = "no session_manifest for this session: completeness is UNKNOWN, not complete";
+      items.push_back(wire::account_json(a));
+    }
+  }
+  out = obj({{"total", Json::make_uint(total_rows + undeclared)},
+             {"page", Json::make_uint(pq.page)},
+             {"size", Json::make_uint(pq.size)},
+             {"sessions_held_objects", Json::make_uint(obj_held_.size())},
+             {"coverage", arr(std::move(items))}});
+  return Result::success();
+}
 
 Result Service::sessions_list(const std::string& raw_query, Json& out) {
   std::lock_guard<std::mutex> lk(mu_);

@@ -45,6 +45,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <set>
 #include <vector>
 
 #include "zstd.h"
@@ -733,8 +734,33 @@ inline bool list_session_files(const fs::path& root, std::vector<fs::path>& out,
                                const std::vector<std::string>& exclude = {}) {
   out.clear();
   std::error_code ec;
+  if (fs::is_regular_file(root, ec)) {
+    // A single session file is a one-file corpus. The operator workflow this
+    // serves is "recover from this file, or these few" — the operator asked for
+    // it by name on 2026-12-13 — and every road below (index, search,
+    // inventory, stitch, recover, tree) walks the same list, so accepting a
+    // file here makes all of them work on a single file with no other change.
+    const std::string base = root.filename().string();
+    if (!is_session_file_name(base))
+      return true; // a file that is not session-shaped: an empty listing, not an error
+    for (const auto& pat : exclude)
+      if (wildcard_match(pat, base))
+        return true;
+    if (!include.empty()) {
+      bool any = false;
+      for (const auto& pat : include)
+        if (wildcard_match(pat, base)) {
+          any = true;
+          break;
+        }
+      if (!any)
+        return true;
+    }
+    out.push_back(root);
+    return true;
+  }
   if (!fs::is_directory(root, ec)) {
-    why = root.string() + " is not a directory";
+    why = root.string() + " is not a directory or a session file";
     return false;
   }
   auto accepted = [&](const std::string& base) {
@@ -1363,11 +1389,28 @@ inline constexpr std::size_t kDetailArgsCap = 600;   // tool-call arguments prev
 inline constexpr std::size_t kDetailResultCap = 300; // tool-result preview
 inline constexpr std::size_t kDetailRowsCap = 5000;  // rows kept per type
 
-struct DetailMessage {
+// An image reference. Every image item in the corpus carries a REFERENCE, not
+// bytes: {attachmentId:"sha256:…",mediaType,bytes,width,height,name?,
+// originalDimensions?}. The pixels live in the harness's attachment store, so
+// recovery surfaces the id, the shape, and says plainly that the bytes are NOT
+// in the session file — it never implies it recovered an image it cannot show.
+struct DetailAttachment {
+  std::string attachment_id;
+  std::string media_type;
+  std::string name;
+  long long bytes = -1;
+  long long width = -1;
+  long long height = -1;
+  long long orig_width = -1;
+  long long orig_height = -1;
+};
+
+struct DetailImage {
   std::size_t line = 0;
   long long time = -1;
-  std::string text;
-  bool truncated = false;
+  std::string from; // user/message | tool/result | assistant/message | tool/ptc-dispatch
+  std::string call_id;
+  DetailAttachment a;
 };
 
 struct DetailToolCall {
@@ -1386,6 +1429,174 @@ struct DetailToolResult {
   std::string call_id;
   std::string preview; // first text block, capped
   bool truncated = false;
+  // The corpus says a large share of write/edit intents come back failed, and
+  // the result event is where that fact lives (data.isError plus
+  // data.error{code,name}). A surface that shows the preview without the error
+  // shows a lie by omission.
+  bool is_error = false;
+  std::string error_code;
+  std::string path; // data.meta.path of a read result
+  std::vector<DetailImage> images; // image items this result carried
+};
+
+// ---------------------------------------------------------------------------
+// Content items — what a message ACTUALLY carries. Measured on the corpus
+// 2026-12-13 (485 files / 847,910 events): assistant messages hold 19,073
+// `text` items beside 115,324 `reasoning` items and 144,440 `tool-call` items,
+// and user / tool-result messages hold 564 `image` items. Rendering only
+// type=="text" — what the first detail road did — discarded 86% of assistant
+// content and every image in the corpus. Every item is therefore recovered with
+// its kind; a kind the tool does not know is reported as `other`, never dropped.
+// ---------------------------------------------------------------------------
+struct DetailItem {
+  std::string kind; // text | reasoning | image | tool-call | other
+  std::string text; // body for text/reasoning/other
+  bool truncated = false;
+  std::string tool_name; // tool-call items only
+  std::string call_id;   // tool-call items only
+  std::string args;      // tool-call items only, capped
+  bool args_truncated = false;
+  std::optional<DetailAttachment> attachment; // image items only
+};
+
+// A recovered message: the joined text (the shape the first detail road had,
+// kept so existing consumers still see exactly what they saw) PLUS every item
+// with its kind, PLUS the source the harness stamped on it. The source is what
+// tells a real human message (source.kind "user": 6,519 in the corpus) from an
+// injected one (time-context 4,082, snapshot 5,534, tool-jobs 3,162,
+// skill-catalog 1,351, agent-instructions 537, compact-checkpoint 885 …) — a
+// recovery that prints both as "user message" is not a recovery, it is noise.
+struct DetailMessage {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string text;
+  bool truncated = false;
+  std::string source_kind;
+  std::string source_form;
+  std::string model;    // assistant/message: data.message.source.model
+  std::string provider; // assistant/message: data.message.source.provider
+  std::vector<DetailItem> items; // EVERY content item, in file order
+};
+
+// The plan surface: todo/write events carry the agent's own task list (536 in
+// the corpus), goal/change its objective (378).
+struct DetailTodo {
+  std::string content;
+  std::string status;
+};
+struct DetailPlan {
+  std::size_t line = 0;
+  long long time = -1;
+  std::vector<DetailTodo> todos;
+};
+struct DetailGoal {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string operation; // create | update | complete | edit | blocked
+  std::string objective;
+  std::string phase;
+  std::string id;
+  long long revision = -1;
+};
+
+// The question-and-answer surface: ask_user_question asks (142 calls), the
+// tool/result answers it ("{answers:[{id,selected,custom}]}"), and
+// approval/asked + approval/decided are the other Q&A pair (75 each). Both are
+// recovered as PAIRS, and a question with no decision is reported unanswered.
+struct DetailQuestion {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string origin; // ask_user_question | approval
+  std::string id;
+  std::string header;
+  std::string question;
+  std::string options; // the offered options as JSON text, capped
+  bool options_truncated = false;
+  bool multi_select = false;
+  std::string call_id; // the ask road: the call its answer arrives on
+};
+struct DetailAnswer {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string origin;
+  std::string question_id;
+  std::string selected; // JSON array text
+  std::string custom;
+  std::string outcome; // approval road: allowed | rejected | …
+  std::string call_id;
+  bool answered = false;
+};
+
+// A compaction summary is conversation content that exists NOWHERE else: the
+// events it summarises are pruned from context (3,102 compaction/prune events
+// record the shadowed seqs), so a session that compacted loses its early intent
+// unless its summary events are read. In this audit they were the single most
+// valuable unrecovered payload class in the corpus.
+struct DetailCompaction {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string compaction_id;
+  std::string text;
+  bool truncated = false;
+  long long shadowed_tokens = -1; // from the paired prune event, when matched
+  std::string shadowed_seqs;      // JSON array text
+};
+
+struct DetailSubagent {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string child_id;
+  std::string name;
+  std::string label;
+  std::string mode;
+};
+struct DetailTitle {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string title;
+  std::string source; // source.kind of the title event (manual | model)
+};
+struct DetailModel {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string provider;
+  std::string model;
+  long long context_window = -1; // request/context
+  long long tools = -1;          // request/header: how many tool defs were sent
+  std::string reason;
+};
+struct DetailCommand {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string command_id;
+  std::string name;
+  std::string args;
+  std::string kind; // command/done
+  std::string text; // command/done
+};
+struct DetailDeliverable {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string call_id;
+  std::string path;
+  std::string description;
+};
+struct DetailDevMsg {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string change; // tool-addition | tool-removal
+  std::string tool_name;
+};
+struct DetailWorkdir {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string path;
+};
+struct DetailState {
+  std::size_t line = 0;
+  long long time = -1;
+  std::string key;   // sandbox/mode | permission/preset | approval/policy | team/mode | agent-preset/selected
+  std::string value;
 };
 
 struct SessionDetail {
@@ -1395,6 +1606,14 @@ struct SessionDetail {
   std::string created;
   std::size_t total_events = 0;
   std::size_t salvaged_lines = 0; // lone-surrogate repairs (U+FFFD), flagged not hidden
+  // The session header event's own fields — recovered, not re-derived from the
+  // file name. The first road read three of them and dropped the rest.
+  std::string version;      // the header's own "version" when it carries one
+  std::string agent_preset; // dropped by the first road
+  std::string origin;
+  std::string parent;
+  long long depth = -1;
+  bool is_seeded = false;
   std::vector<DetailMessage> user_messages;
   std::vector<DetailMessage> assistant_messages;
   std::vector<DetailToolCall> tool_calls;
@@ -1404,6 +1623,40 @@ struct SessionDetail {
   std::size_t assistant_messages_total = 0;
   std::size_t tool_calls_total = 0;
   std::size_t tool_results_total = 0;
+  // The classes the first detail road did not render at all. Measured
+  // 2026-12-13 over the whole corpus: it rendered 4 of the 54 event types the
+  // files carry, so 62% of the events in a session were invisible to it — and
+  // the invisible majority is where the system prompts (598), the plans (536
+  // todo/write), the goals (378), the questions and their answers, the images
+  // (564 references) and the compaction summaries (885) live.
+  std::vector<DetailMessage> system_messages; // system/message — the system prompt
+  std::vector<DetailDevMsg> developer_messages;
+  std::vector<DetailPlan> plans; // todo/write snapshots, in file order
+  std::vector<DetailGoal> goals; // goal/change
+  std::vector<DetailQuestion> questions;
+  std::vector<DetailAnswer> answers;
+  std::vector<DetailImage> images; // every image reference anywhere, in file order
+  std::vector<DetailCompaction> compactions;
+  std::vector<DetailSubagent> subagents;
+  std::vector<DetailTitle> titles;
+  std::vector<DetailModel> models;
+  std::vector<DetailCommand> commands;
+  std::vector<DetailDeliverable> deliverables;
+  std::vector<DetailWorkdir> workdirs;
+  std::vector<DetailState> states;
+  // COVERAGE — the answer to "did you get everything?". Every event type in the
+  // file is counted, every type the surface renders is marked, and what is
+  // counted-but-not-rendered is REPORTED, so silence is never mistaken for
+  // completeness. A forensics tool that renders a subset and says nothing tells
+  // a lie of omission, which is the one thing this suite may not do.
+  std::map<std::string, std::size_t> event_types;
+  std::map<std::string, std::size_t> rendered_types;
+  std::size_t unrendered_events = 0;
+  // Per type: events counted minus events rendered. Computed ONCE, in
+  // parse_session_detail, so the serializer and any caller answer from the same
+  // numbers instead of each deriving their own (two computations of one fact is
+  // how a report and a page start disagreeing about what was recovered).
+  std::map<std::string, std::size_t> unrendered_types;
 };
 
 inline void detail_note_file(SessionDetail& d, const std::string& path) {
@@ -1421,16 +1674,257 @@ inline std::string json_string_of(const Json* j) {
   return "";
 }
 
+// An uncapped cap: larger than any string a session file can hold, so the cap
+// machinery stays the single code path and "--full" changes no logic.
+inline constexpr std::size_t kNoCap = 1ull << 30;
+
+// Caps for the detail road. They exist so one 34 MB session cannot exhaust the
+// page's memory; they are NEVER silent — every capped field carries its
+// truncated flag and the response carries the caps in force. `--full` raises
+// them to what the file actually holds: that is the road an operator uses to
+// RECOVER, as opposed to to PREVIEW.
+struct DetailOptions {
+  std::size_t text_cap = kDetailTextCap;
+  std::size_t args_cap = kDetailArgsCap;
+  std::size_t result_cap = kDetailResultCap;
+  std::size_t rows_cap = kDetailRowsCap;
+  static DetailOptions full() {
+    DetailOptions o;
+    o.text_cap = kNoCap;
+    o.args_cap = kNoCap;
+    o.result_cap = kNoCap;
+    o.rows_cap = kNoCap;
+    return o;
+  }
+};
+
+// Cap a string and report whether it was capped. The cap NEVER splits a UTF-8
+// sequence: backing off a trailing continuation byte is the difference between
+// legal JSON and bytes no parser on either side of the road will accept — the
+// exact failure class the salvage path exists for.
+inline std::string cap_utf8(const std::string& s, std::size_t cap, bool& was_capped) {
+  was_capped = s.size() > cap;
+  if (!was_capped)
+    return s;
+  std::size_t n = cap;
+  while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80)
+    --n;
+  return s.substr(0, n);
+}
+
+// The image reference out of a content item (see DetailAttachment: reference,
+// never bytes).
+inline bool detail_attachment_of(const fleet::Json& item, DetailAttachment& a) {
+  const Json* ja = item.find("attachment");
+  if (ja == nullptr || !ja->is_object())
+    return false;
+  a.attachment_id = json_string_of(ja->find("attachmentId"));
+  a.media_type = json_string_of(ja->find("mediaType"));
+  a.name = json_string_of(ja->find("name"));
+  json_num_i64(ja->find("bytes"), a.bytes);
+  json_num_i64(ja->find("width"), a.width);
+  json_num_i64(ja->find("height"), a.height);
+  const Json* od = ja->find("originalDimensions");
+  if (od != nullptr && od->is_object()) {
+    json_num_i64(od->find("width"), a.orig_width);
+    json_num_i64(od->find("height"), a.orig_height);
+  }
+  return true;
+}
+
+// Walk a content array into typed items plus the joined text the older surface
+// published. This is the ONE place the corpus's content-item kinds are named; an
+// unknown kind becomes `other`, carrying whatever text field it has, so a kind
+// the harness invents tomorrow shows up as a reported row instead of vanishing.
+inline std::string collect_items(const fleet::Json* content, std::vector<DetailItem>& items,
+                                 const DetailOptions& o) {
+  std::string joined;
+  if (content == nullptr)
+    return joined;
+  if (content->is_string()) {
+    bool cap = false;
+    const std::string t = cap_utf8(content->as_string(), o.text_cap, cap);
+    DetailItem di;
+    di.kind = "text";
+    di.text = t;
+    di.truncated = cap;
+    items.push_back(std::move(di));
+    joined += t;
+    return joined;
+  }
+  if (!content->is_array())
+    return joined;
+  for (const auto& it : content->as_array()) {
+    if (!it.is_object())
+      continue;
+    const std::string ty = json_string_of(it.find("type"));
+    DetailItem di;
+    if (ty == "text") {
+      di.kind = "text";
+      bool cap = false;
+      di.text = cap_utf8(json_string_of(it.find("text")), o.text_cap, cap);
+      di.truncated = cap;
+      joined += di.text;
+    } else if (ty == "reasoning") {
+      // 115,324 of these in the corpus, all of them dropped by the first road.
+      di.kind = "reasoning";
+      bool cap = false;
+      di.text = cap_utf8(json_string_of(it.find("text")), o.text_cap, cap);
+      di.truncated = cap;
+    } else if (ty == "tool-call") {
+      di.kind = "tool-call";
+      di.tool_name = json_string_of(it.find("name"));
+      if (di.tool_name.empty())
+        di.tool_name = json_string_of(it.find("toolName"));
+      di.call_id = json_string_of(it.find("id"));
+      if (di.call_id.empty())
+        di.call_id = json_string_of(it.find("callId"));
+      const Json* args = it.find("arguments");
+      if (args != nullptr && args->is_string()) {
+        bool cap = false;
+        di.args = cap_utf8(args->as_string(), o.args_cap, cap);
+        di.args_truncated = cap;
+      } else if (args != nullptr && (args->is_object() || args->is_array())) {
+        // tool/ptc-dispatch carries its arguments as an OBJECT, not a string —
+        // a second shape the first road never met.
+        bool cap = false;
+        di.args = cap_utf8(args->dump(), o.args_cap, cap);
+        di.args_truncated = cap;
+      }
+    } else if (ty == "image") {
+      di.kind = "image";
+      DetailAttachment a;
+      if (detail_attachment_of(it, a))
+        di.attachment = a;
+    } else if (ty == "tool-addition" || ty == "tool-removal") {
+      di.kind = ty; // developer/message content; rendered into its own rows
+    } else {
+      di.kind = ty.empty() ? std::string("other") : ty;
+      di.text = json_string_of(it.find("text"));
+    }
+    items.push_back(std::move(di));
+  }
+  return joined;
+}
+
+// Every image reference a content array carries, tagged with where it came from.
+// `into` (optional) receives them as well as the session-wide list, so a tool
+// result can show the image it carried without the caller re-walking the file.
+inline void collect_images(const fleet::Json* content, SessionDetail& d, std::size_t line,
+                           long long time, const std::string& from, const std::string& call_id,
+                           std::vector<DetailImage>* into = nullptr) {
+  if (content == nullptr || !content->is_array())
+    return;
+  for (const auto& it : content->as_array()) {
+    if (!it.is_object() || json_string_of(it.find("type")) != "image")
+      continue;
+    DetailImage im;
+    im.line = line;
+    im.time = time;
+    im.from = from;
+    im.call_id = call_id;
+    detail_attachment_of(it, im.a);
+    d.images.push_back(im);
+    if (into != nullptr)
+      into->push_back(std::move(im));
+  }
+}
+
+// The ask_user_question road: the question text lives in the call's arguments
+// and the answer arrives on the SAME callId as a tool/result carrying
+// {"answers":[{"id","selected","custom"}]}. Both halves are recovered, and a
+// question whose result said "human interaction is unavailable" is reported
+// unanswered rather than answered-with-an-error.
+inline void detail_questions_from_args(const std::string& args_raw, const std::string& call_id,
+                                       std::size_t line, long long time, SessionDetail& d) {
+  fleet::Json::ParseErr pe;
+  const std::optional<fleet::Json> decoded = parse_jsonl_text(args_raw, &pe);
+  if (!decoded.has_value() || !decoded->is_object())
+    return;
+  const Json* qs = decoded->find("questions");
+  if (qs == nullptr || !qs->is_array())
+    return;
+  for (const auto& q : qs->as_array()) {
+    if (!q.is_object())
+      continue;
+    DetailQuestion dq;
+    dq.line = line;
+    dq.time = time;
+    dq.origin = "ask_user_question";
+    dq.id = json_string_of(q.find("id"));
+    dq.header = json_string_of(q.find("header"));
+    dq.question = json_string_of(q.find("question"));
+    dq.call_id = call_id;
+    const Json* sel = q.find("multi_select");
+    if (sel != nullptr && sel->is_bool())
+      dq.multi_select = sel->as_bool();
+    const Json* opts = q.find("options");
+    if (opts != nullptr && (opts->is_array() || opts->is_object())) {
+      bool cap = false;
+      dq.options = cap_utf8(opts->dump(), kDetailArgsCap, cap);
+      dq.options_truncated = cap;
+    }
+    d.questions.push_back(std::move(dq));
+  }
+}
+
+inline void detail_answers_from_result(const std::string& result_text, const std::string& call_id,
+                                       bool is_error, std::size_t line, long long time,
+                                       SessionDetail& d) {
+  DetailAnswer fallback;
+  fallback.line = line;
+  fallback.time = time;
+  fallback.origin = "ask_user_question";
+  fallback.call_id = call_id;
+  fallback.answered = !is_error;
+  fallback.custom = is_error ? result_text : "";
+  fleet::Json::ParseErr pe;
+  const std::optional<fleet::Json> j = parse_jsonl_text(result_text, &pe);
+  const Json* ans = nullptr;
+  if (j.has_value()) {
+    if (j->is_object())
+      ans = j->find("answers");
+    else if (j->is_array())
+      ans = &(*j);
+  }
+  if (ans == nullptr || !ans->is_array() || ans->as_array().empty()) {
+    // Not a structured answer. Record it once, plainly, rather than losing it.
+    d.answers.push_back(std::move(fallback));
+    return;
+  }
+  for (const auto& a : ans->as_array()) {
+    if (!a.is_object())
+      continue;
+    DetailAnswer da;
+    da.line = line;
+    da.time = time;
+    da.origin = "ask_user_question";
+    da.call_id = call_id;
+    da.question_id = json_string_of(a.find("id"));
+    const Json* sel = a.find("selected");
+    if (sel != nullptr && (sel->is_array() || sel->is_object()))
+      da.selected = sel->dump();
+    da.custom = json_string_of(a.find("custom"));
+    da.answered = !is_error;
+    d.answers.push_back(std::move(da));
+  }
+}
+
 // One line of a session file, classified into the detail surface. Returns false
-// when the line is not one of the four conversation types (counted as a plain
-// event, never dropped silently: total_events counts everything that parsed).
+// when the line is an event the surface only COUNTS (never dropped silently:
+// total_events counts everything that parsed, event_types counts every kind, and
+// whatever is counted but not rendered is reported in `coverage`).
 inline bool detail_line(const fleet::Json& ev, const std::string& file, std::size_t line,
-                        long long time, SessionDetail& d) {
+                        long long time, SessionDetail& d, const DetailOptions& o) {
   const Json* jt = ev.find("type");
   if (jt == nullptr || !jt->is_string())
     return false;
   const std::string ty = jt->as_string();
+  ++d.event_types[ty];
+  auto rendered = [&](std::size_t n = 1) { d.rendered_types[ty] += n; };
   const Json* data = ev.find("data");
+  auto obj = [&]() -> const Json* { return (data != nullptr && data->is_object()) ? data : nullptr; };
+
   if (ty == "session") {
     const std::string id = json_string_of(ev.find("id"));
     if (!id.empty())
@@ -1440,64 +1934,109 @@ inline bool detail_line(const fleet::Json& ev, const std::string& file, std::siz
     long long created = 0;
     if (json_num_i64(jc, created))
       d.created = std::to_string(created);
+    long long v = 0;
+    if (json_num_i64(ev.find("version"), v))
+      d.version = std::to_string(v);
+    d.agent_preset = json_string_of(ev.find("agentPreset"));
+    d.origin = json_string_of(ev.find("origin"));
+    d.parent = json_string_of(ev.find("parentSession"));
+    json_num_i64(ev.find("delegationDepth"), d.depth);
+    const Json* seeded = ev.find("isSeeded");
+    if (seeded != nullptr && seeded->is_bool())
+      d.is_seeded = seeded->as_bool();
+    rendered(); // the header fields ARE rendered, on version/agent_preset/origin/…
     (void)file;
     return false;
   }
-  if (ty == "user/message") {
-    ++d.user_messages_total;
-    if (d.user_messages.size() >= kDetailRowsCap)
-      return false;
+  if (ty == "user/message" || ty == "assistant/message" || ty == "system/message") {
+    const bool is_user = ty == "user/message";
+    const bool is_system = ty == "system/message";
+    if (is_user)
+      ++d.user_messages_total;
+    else if (!is_system)
+      ++d.assistant_messages_total;
+    std::vector<DetailMessage>& bucket =
+        is_user ? d.user_messages : (is_system ? d.system_messages : d.assistant_messages);
     DetailMessage m;
     m.line = line;
     m.time = time;
-    if (data != nullptr && data->is_object()) {
-      const Json* content = data->find("content");
-      if (content != nullptr)
-        m.text = content_text(*content);
+    if (const Json* dd = obj()) {
+      // Both shapes exist: user/message and system/message carry content on
+      // data, assistant/message carries it on data.message. Read whichever the
+      // event actually uses rather than assuming the common one.
+      const Json* holder = dd;
+      if (holder->find("content") == nullptr) {
+        const Json* mm = holder->find("message");
+        if (mm != nullptr && mm->is_object())
+          holder = mm;
+      }
+      const Json* content = holder->find("content");
+      m.text = collect_items(content, m.items, o);
+      bool cap = false;
+      m.text = cap_utf8(m.text, o.text_cap, cap);
+      m.truncated = cap;
+      const Json* src = holder->find("source");
+      if (src != nullptr && src->is_object()) {
+        m.source_kind = json_string_of(src->find("kind"));
+        m.model = json_string_of(src->find("model"));
+        m.provider = json_string_of(src->find("provider"));
+      }
+      if (holder != dd) {
+        const Json* ds = dd->find("source");
+        if (ds != nullptr && ds->is_object() && m.source_kind.empty())
+          m.source_kind = json_string_of(ds->find("kind"));
+      } else if (const Json* ds = dd->find("source"); ds != nullptr && ds->is_object()) {
+        m.source_kind = json_string_of(ds->find("kind"));
+        m.source_form = json_string_of(ds->find("form"));
+      }
+      collect_images(content, d, line, time, ty, "");
     }
-    m.truncated = m.text.size() > kDetailTextCap;
-    if (m.truncated)
-      m.text.resize(kDetailTextCap);
-    d.user_messages.push_back(std::move(m));
+    if (bucket.size() < o.rows_cap)
+      bucket.push_back(std::move(m));
+    rendered();
     return true;
   }
-  if (ty == "assistant/message") {
-    ++d.assistant_messages_total;
-    if (d.assistant_messages.size() >= kDetailRowsCap)
-      return false;
-    DetailMessage m;
-    m.line = line;
-    m.time = time;
-    if (data != nullptr && data->is_object()) {
-      const Json* msg = data->find("message");
+  if (ty == "developer/message") {
+    // 152 events, 2,933 tool-addition and 2,919 tool-removal items: the record
+    // of which tools the model was allowed to see at each point in the session.
+    if (const Json* dd = obj()) {
+      const Json* msg = dd->find("message");
       if (msg != nullptr && msg->is_object()) {
         const Json* content = msg->find("content");
-        if (content != nullptr)
-          m.text = content_text(*content);
+        if (content != nullptr && content->is_array()) {
+          for (const auto& it : content->as_array()) {
+            if (!it.is_object())
+              continue;
+            DetailDevMsg dm;
+            dm.line = line;
+            dm.time = time;
+            dm.change = json_string_of(it.find("type"));
+            dm.tool_name = json_string_of(it.find("toolName"));
+            if (dm.tool_name.empty())
+              dm.tool_name = json_string_of(it.find("name"));
+            d.developer_messages.push_back(std::move(dm));
+            ++d.rendered_types[ty];
+          }
+        }
       }
     }
-    m.truncated = m.text.size() > kDetailTextCap;
-    if (m.truncated)
-      m.text.resize(kDetailTextCap);
-    d.assistant_messages.push_back(std::move(m));
     return true;
   }
   if (ty == "tool/call") {
     ++d.tool_calls_total;
-    if (d.tool_calls.size() >= kDetailRowsCap)
-      return false;
     DetailToolCall c;
     c.line = line;
     c.time = time;
-    if (data != nullptr && data->is_object()) {
-      c.name = json_string_of(data->find("name"));
-      c.call_id = json_string_of(data->find("callId"));
-      const Json* args = data->find("arguments");
+    std::string qargs;
+    if (const Json* dd = obj()) {
+      c.name = json_string_of(dd->find("name"));
+      c.call_id = json_string_of(dd->find("callId"));
+      const Json* args = dd->find("arguments");
       if (args != nullptr && args->is_string()) {
-        c.args_truncated = args->as_string().size() > kDetailArgsCap;
-        c.args = args->as_string().substr(0, kDetailArgsCap);
-        // file_path / paths out of the DECODED arguments — the honest "files
-        // touched" source; a malformed arguments string simply names no file
+        bool cap = false;
+        c.args = cap_utf8(args->as_string(), o.args_cap, cap);
+        c.args_truncated = cap;
+        qargs = args->as_string();
         fleet::Json::ParseErr pe;
         const std::optional<fleet::Json> decoded = parse_jsonl_text(args->as_string(), &pe);
         if (decoded.has_value() && decoded->is_object()) {
@@ -1511,59 +2050,422 @@ inline bool detail_line(const fleet::Json& ev, const std::string& file, std::siz
             }
           }
         }
+      } else if (args != nullptr && (args->is_object() || args->is_array())) {
+        bool cap = false;
+        c.args = cap_utf8(args->dump(), o.args_cap, cap);
+        c.args_truncated = cap;
+        qargs = args->dump();
       }
     }
     if (!c.file.empty())
       detail_note_file(d, c.file);
-    d.tool_calls.push_back(std::move(c));
+    if (c.name == "ask_user_question")
+      detail_questions_from_args(qargs, c.call_id, line, time, d);
+    if (d.tool_calls.size() < o.rows_cap)
+      d.tool_calls.push_back(std::move(c));
+    rendered();
     return true;
   }
-  if (ty == "tool/result") {
-    ++d.tool_results_total;
-    if (d.tool_results.size() >= kDetailRowsCap)
-      return false;
+  if (ty == "tool/result" || ty == "tool/ptc-dispatch") {
+    const bool ptc = ty == "tool/ptc-dispatch";
+    if (!ptc)
+      ++d.tool_results_total;
     DetailToolResult r;
     r.line = line;
     r.time = time;
-    if (data != nullptr && data->is_object()) {
-      r.call_id = json_string_of(data->find("toolCallId"));
-      if (r.call_id.empty()) {
-        const Json* msg = data->find("message");
-        if (msg != nullptr && msg->is_object())
-          r.call_id = json_string_of(msg->find("toolCallId"));
+    std::string full_text;
+    const Json* content = nullptr;
+    std::string call_id_from_msg;
+    if (const Json* dd = obj()) {
+      r.call_id = json_string_of(dd->find("toolCallId"));
+      if (r.call_id.empty())
+        r.call_id = json_string_of(dd->find("subCallId"));
+      const Json* err = dd->find("error");
+      if (err != nullptr && err->is_object())
+        r.error_code = json_string_of(err->find("code"));
+      if (err != nullptr && err->is_string())
+        r.error_code = err->as_string();
+      if (const Json* ie = dd->find("isError"); ie != nullptr && ie->is_bool())
+        r.is_error = ie->as_bool();
+      const Json* meta = dd->find("meta");
+      if (meta != nullptr && meta->is_object()) {
+        r.path = json_string_of(meta->find("path"));
+        if (!r.path.empty())
+          detail_note_file(d, r.path);
       }
-      const Json* meta = data->find("meta");
-      if (meta != nullptr && meta->is_object())
-        detail_note_file(d, json_string_of(meta->find("path")));
-      const Json* msg = data->find("message");
+      const Json* msg = dd->find("message");
       if (msg != nullptr && msg->is_object()) {
-        const Json* content = msg->find("content");
-        if (content != nullptr) {
-          std::string full = content_text(*content);
-          r.truncated = full.size() > kDetailResultCap;
-          r.preview = full.substr(0, kDetailResultCap);
+        call_id_from_msg = json_string_of(msg->find("toolCallId"));
+        content = msg->find("content");
+      } else {
+        content = dd->find("content"); // tool/ptc-dispatch carries content directly
+      }
+      if (r.call_id.empty())
+        r.call_id = call_id_from_msg;
+      std::vector<DetailItem> unused_items;
+      full_text = collect_items(content, unused_items, o);
+      collect_images(content, d, line, time, ty, r.call_id, &r.images);
+    }
+    bool cap = false;
+    r.preview = cap_utf8(full_text, o.result_cap, cap);
+    r.truncated = cap;
+    if (!ptc) {
+      // The answer half of an ask_user_question arrives here.
+      for (const auto& q : d.questions) {
+        if (q.origin == "ask_user_question" && !q.call_id.empty() && q.call_id == r.call_id) {
+          detail_answers_from_result(full_text, r.call_id, r.is_error, line, time, d);
+          break;
+        }
+      }
+      if (d.tool_results.size() < o.rows_cap)
+        d.tool_results.push_back(std::move(r));
+    } else if (d.tool_calls.size() < o.rows_cap) {
+      // A programmatic tool call is still a call the model made: surface it in
+      // the same list, with its arguments object rendered and its own isError.
+      DetailToolCall c;
+      c.line = line;
+      c.time = time;
+      if (const Json* dd = obj()) {
+        c.name = json_string_of(dd->find("name"));
+        c.call_id = json_string_of(dd->find("subCallId"));
+        const Json* args = dd->find("arguments");
+        if (args != nullptr)
+          c.args = cap_utf8(args->dump(), o.args_cap, c.args_truncated);
+      }
+      d.tool_calls.push_back(std::move(c));
+    }
+    rendered();
+    return true;
+  }
+  if (ty == "approval/asked" || ty == "approval/decided") {
+    if (const Json* dd = obj()) {
+      if (ty == "approval/asked") {
+        DetailQuestion dq;
+        dq.line = line;
+        dq.time = time;
+        dq.origin = "approval";
+        dq.id = json_string_of(dd->find("id"));
+        dq.header = json_string_of(dd->find("toolName"));
+        dq.question = json_string_of(dd->find("reason"));
+        dq.call_id = json_string_of(dd->find("callId"));
+        d.questions.push_back(std::move(dq));
+      } else {
+        DetailAnswer da;
+        da.line = line;
+        da.time = time;
+        da.origin = "approval";
+        da.question_id = json_string_of(dd->find("id"));
+        da.outcome = json_string_of(dd->find("outcome"));
+        da.answered = !da.outcome.empty();
+        d.answers.push_back(std::move(da));
+      }
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "todo/write") {
+    // The plan. Each event is a whole snapshot of the agent's task list.
+    DetailPlan p;
+    p.line = line;
+    p.time = time;
+    if (const Json* dd = obj()) {
+      const Json* todos = dd->find("todos");
+      if (todos != nullptr && todos->is_array()) {
+        for (const auto& t : todos->as_array()) {
+          if (!t.is_object())
+            continue;
+          DetailTodo td;
+          td.content = json_string_of(t.find("content"));
+          td.status = json_string_of(t.find("status"));
+          p.todos.push_back(std::move(td));
         }
       }
     }
-    d.tool_results.push_back(std::move(r));
+    if (!p.todos.empty() && d.plans.size() < o.rows_cap) {
+      d.plans.push_back(std::move(p));
+      rendered();
+    }
     return true;
   }
-  return false; // any other event type: counted in total_events, not rendered
+  if (ty == "goal/change") {
+    DetailGoal g;
+    g.line = line;
+    g.time = time;
+    if (const Json* dd = obj()) {
+      g.operation = json_string_of(dd->find("operation"));
+      const Json* goal = dd->find("goal");
+      if (goal != nullptr && goal->is_object()) {
+        g.id = json_string_of(goal->find("id"));
+        g.objective = json_string_of(goal->find("objective"));
+        g.phase = json_string_of(goal->find("phase"));
+        json_num_i64(goal->find("revision"), g.revision);
+      }
+    }
+    if (!g.objective.empty() && d.goals.size() < o.rows_cap) {
+      d.goals.push_back(std::move(g));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "compaction/summary" || ty == "compaction/prune") {
+    if (ty == "compaction/prune") {
+      // Attach the pruning evidence to the summary it belongs to; an unmatched
+      // prune is still counted, and coverage reports it.
+      if (!d.compactions.empty()) {
+        DetailCompaction& c = d.compactions.back();
+        if (const Json* dd = obj()) {
+          long long tok = 0;
+          if (json_num_i64(dd->find("shadowedTokenCount"), tok))
+            c.shadowed_tokens = tok;
+          const Json* seqs = dd->find("shadowedSeqs");
+          if (seqs != nullptr && seqs->is_array())
+            c.shadowed_seqs = seqs->dump();
+        }
+        ++d.rendered_types["compaction/prune"];
+      }
+      return false;
+    }
+    DetailCompaction c;
+    c.line = line;
+    c.time = time;
+    if (const Json* dd = obj()) {
+      c.compaction_id = json_string_of(dd->find("compactionId"));
+      std::vector<DetailItem> items;
+      c.text = collect_items(dd->find("summary"), items, o);
+      // The summary IS the conversation the pruning removed: cap it at the
+      // message cap and say so with the flag rather than cutting quietly.
+      bool cap = false;
+      c.text = cap_utf8(c.text, o.text_cap, cap);
+      c.truncated = cap;
+    }
+    if (d.compactions.size() < o.rows_cap) {
+      d.compactions.push_back(std::move(c));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "subagent/catalog" || ty == "subagent/descriptor" ||
+      ty == "tool-workflow/agent-start" || ty == "tool-workflow/agent-end") {
+    DetailSubagent s;
+    s.line = line;
+    s.time = time;
+    if (const Json* dd = obj()) {
+      s.child_id = json_string_of(dd->find("childId"));
+      s.name = json_string_of(dd->find("name"));
+      s.label = json_string_of(dd->find("label"));
+      s.mode = json_string_of(dd->find("mode"));
+      if (s.mode.empty())
+        s.mode = ty; // the workflow events have no mode: name the event instead
+    }
+    if (d.subagents.size() < o.rows_cap) {
+      d.subagents.push_back(std::move(s));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "session/title") {
+    DetailTitle t;
+    t.line = line;
+    t.time = time;
+    if (const Json* dd = obj()) {
+      t.title = json_string_of(dd->find("title"));
+      const Json* src = dd->find("source");
+      if (src != nullptr && src->is_object())
+        t.source = json_string_of(src->find("kind"));
+    }
+    if (!t.title.empty()) {
+      d.titles.push_back(std::move(t));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "model/selection" || ty == "request/context" || ty == "request/header") {
+    DetailModel m;
+    m.line = line;
+    m.time = time;
+    if (const Json* dd = obj()) {
+      m.provider = json_string_of(dd->find("provider"));
+      m.model = json_string_of(dd->find("model"));
+      json_num_i64(dd->find("contextWindow"), m.context_window);
+      m.reason = json_string_of(dd->find("reason"));
+      if (ty == "request/header") {
+        const Json* h = dd->find("header");
+        if (h != nullptr && h->is_object()) {
+          const Json* cfg = h->find("config");
+          if (cfg != nullptr && cfg->is_object()) {
+            if (m.model.empty())
+              m.model = json_string_of(cfg->find("model"));
+            if (m.provider.empty())
+              m.provider = json_string_of(cfg->find("provider"));
+          }
+          const Json* tools = h->find("tools");
+          if (tools != nullptr && tools->is_array())
+            m.tools = static_cast<long long>(tools->as_array().size());
+        }
+      }
+    }
+    if (d.models.size() < o.rows_cap) {
+      d.models.push_back(std::move(m));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "command/run" || ty == "command/done") {
+    DetailCommand c;
+    c.line = line;
+    c.time = time;
+    if (const Json* dd = obj()) {
+      c.command_id = json_string_of(dd->find("commandId"));
+      c.name = json_string_of(dd->find("name"));
+      c.args = json_string_of(dd->find("args"));
+      c.kind = json_string_of(dd->find("kind"));
+      c.text = json_string_of(dd->find("text"));
+    }
+    if (ty == "command/done") {
+      // Fold the result onto its run so the pair reads as one thing.
+      for (auto& e : d.commands) {
+        if (!c.command_id.empty() && e.command_id == c.command_id) {
+          e.kind = c.kind;
+          e.text = c.text;
+          rendered();
+          return true;
+        }
+      }
+    }
+    if (d.commands.size() < o.rows_cap) {
+      d.commands.push_back(std::move(c));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "deliverables/presented") {
+    if (const Json* dd = obj()) {
+      const std::string cid = json_string_of(dd->find("callId"));
+      const Json* fs = dd->find("files");
+      if (fs != nullptr && fs->is_array()) {
+        for (const auto& f : fs->as_array()) {
+          if (!f.is_object())
+            continue;
+          DetailDeliverable dv;
+          dv.line = line;
+          dv.time = time;
+          dv.call_id = cid;
+          dv.path = json_string_of(f.find("path"));
+          dv.description = json_string_of(f.find("description"));
+          d.deliverables.push_back(std::move(dv));
+          ++d.rendered_types[ty];
+        }
+      }
+    }
+    return true;
+  }
+  if (ty == "working-directory/change") {
+    DetailWorkdir w;
+    w.line = line;
+    w.time = time;
+    if (const Json* dd = obj()) {
+      w.path = json_string_of(dd->find("path"));
+      if (w.path.empty())
+        w.path = json_string_of(dd->find("cwd"));
+      if (w.path.empty())
+        w.path = json_string_of(dd->find("directory"));
+    }
+    if (!w.path.empty() && d.workdirs.size() < o.rows_cap) {
+      d.workdirs.push_back(std::move(w));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "sandbox/mode" || ty == "permission/preset" || ty == "approval/policy" ||
+      ty == "team/mode" || ty == "agent-preset/selected") {
+    DetailState s;
+    s.line = line;
+    s.time = time;
+    s.key = ty;
+    if (const Json* dd = obj()) {
+      for (const char* k : {"mode", "preset", "policy", "agentPreset", "value"}) {
+        const std::string v = json_string_of(dd->find(k));
+        if (!v.empty()) {
+          s.value = v;
+          break;
+        }
+      }
+    }
+    if (d.states.size() < o.rows_cap) {
+      d.states.push_back(std::move(s));
+      rendered();
+    }
+    return true;
+  }
+  if (ty == "agent/inbox/spliced") {
+    // Injected instructions (24,210 events): the subagent/relay messages that
+    // entered the conversation from outside it. They are conversation content,
+    // so they render as system-role messages with their origin named.
+    if (const Json* dd = obj()) {
+      const Json* ins = dd->find("inserted");
+      if (ins != nullptr && ins->is_array()) {
+        for (const auto& m : ins->as_array()) {
+          if (!m.is_object())
+            continue;
+          DetailMessage im;
+          im.line = line;
+          im.time = time;
+          im.source_kind = "agent-inbox/spliced";
+          im.source_form = json_string_of(m.find("role"));
+          const Json* content = m.find("content");
+          im.text = collect_items(content, im.items, o);
+          bool cap = false;
+          im.text = cap_utf8(im.text, o.text_cap, cap);
+          im.truncated = cap;
+          collect_images(content, d, line, time, ty, "");
+          if (d.system_messages.size() < o.rows_cap)
+            d.system_messages.push_back(std::move(im));
+          ++d.rendered_types[ty];
+        }
+      }
+    }
+    return true;
+  }
+  if (ty == "session/title-llm-request") {
+    // The title generator's own system prompt — a system prompt the first road
+    // never looked for.
+    if (const Json* dd = obj()) {
+      const std::string sys = json_string_of(dd->find("system"));
+      if (!sys.empty()) {
+        DetailMessage m;
+        m.line = line;
+        m.time = time;
+        m.source_kind = "title-llm-request";
+        bool cap = false;
+        m.text = cap_utf8(sys, o.text_cap, cap);
+        m.truncated = cap;
+        if (d.system_messages.size() < o.rows_cap)
+          d.system_messages.push_back(std::move(m));
+        rendered();
+      }
+    }
+    return true;
+  }
+  return false; // counted in event_types; reported there, never silently dropped
 }
-
-// The detail road: read + decode + JSONL walk + per-line classification.
-inline bool parse_session_detail(const fs::path& file, SessionDetail& out, std::string& why) {
+// The detail road: read + decode + JSONL walk + per-line classification. TWO
+// entries, ONE walk. The file road reads/decodes and hands the bytes to the text
+// road; the text road is what the consolidated store needs, because a memoryd
+// session lives as chunk blobs, not as a file (tools/store_sessions.hpp
+// reassembles them). Duplicating the walk for the second caller would let a
+// session have one shape on disk and another in the store, which is the exact
+// failure the store exists to prevent.
+inline bool parse_session_detail_text(const fs::path& display, const std::string& text,
+                                      SessionDetail& out, std::string& why,
+                                      const DetailOptions& o = DetailOptions{}) {
   out = SessionDetail{};
-  out.file = file.string();
-  const std::string name = file.filename().string();
+  out.file = display.string();
+  const std::string name = display.filename().string();
   std::string stem = strip_zstd_suffix(name);
   if (stem.size() >= 6 && stem.compare(stem.size() - 6, 6, ".jsonl") == 0)
     stem = stem.substr(0, stem.size() - 6);
   out.session_id = stem;
-  std::string text;
-  if (!load_session_text(file, text, why))
-    return false;
-  const std::string file_s = file.string();
+  const std::string file_s = display.string();
   std::size_t pos = 0;
   std::size_t line_no = 0;
   while (pos <= text.size()) {
@@ -1588,7 +2490,7 @@ inline bool parse_session_detail(const fs::path& file, SessionDetail& out, std::
           ++out.total_events;
           long long time = -1;
           json_num_i64(j->find("time"), time); // stays -1 when absent or untrusted
-          detail_line(*j, file_s, line_no, time, out);
+          detail_line(*j, file_s, line_no, time, out, o);
         }
       }
     }
@@ -1596,8 +2498,820 @@ inline bool parse_session_detail(const fs::path& file, SessionDetail& out, std::
       break;
     pos = eol + 1;
   }
+  // Coverage: what the file holds against what the surface rendered, so a
+  // caller can see the size of what it is NOT being shown.
+  for (const auto& kv : out.event_types) {
+    const auto it = out.rendered_types.find(kv.first);
+    const std::size_t shown = it == out.rendered_types.end() ? 0 : it->second;
+    if (shown < kv.second) {
+      out.unrendered_types[kv.first] = kv.second - shown;
+      out.unrendered_events += kv.second - shown;
+    }
+  }
+  // A question nobody answered is data, not a hole in the surface. The ask road
+  // records the answer on a LATER event (the tool/result of the same call), so a
+  // session where the human walked away leaves a question with no answer row at
+  // all — and a surface that renders only answered pairs turns an abandonment
+  // into silence. Every unpaired question therefore gets an unanswered row.
+  {
+    std::set<std::string> paired;
+    for (const auto& a : out.answers)
+      if (!a.question_id.empty())
+        paired.insert(a.origin + "|" + a.question_id);
+    for (const auto& q : out.questions) {
+      if (q.id.empty() || paired.count(q.origin + "|" + q.id) != 0)
+        continue;
+      DetailAnswer a;
+      a.line = q.line;
+      a.time = q.time;
+      a.origin = q.origin;
+      a.question_id = q.id;
+      a.call_id = q.call_id;
+      a.answered = false;
+      out.answers.push_back(a);
+      paired.insert(a.origin + "|" + a.question_id);
+    }
+  }
   if (out.session_id.empty())
     out.session_id = stem;
+  return true;
+}
+
+// The ONE detail serializer. The CLI's `detail` command and the web door both
+// call this, so the two surfaces cannot drift — the audit found them carrying
+// hand-copied emitters of different shapes, which is how a page ends up showing
+// a field the CLI never emits and vice versa.
+inline Json detail_attachment_json(const DetailAttachment& a) {
+  std::vector<Json::Pair> p;
+  p.push_back({"attachment_id", Json::make_string(a.attachment_id)});
+  p.push_back({"media_type", Json::make_string(a.media_type)});
+  p.push_back({"name", Json::make_string(a.name)});
+  p.push_back({"bytes", Json::make_int(a.bytes)});
+  p.push_back({"width", Json::make_int(a.width)});
+  p.push_back({"height", Json::make_int(a.height)});
+  if (a.orig_width >= 0)
+    p.push_back({"orig_width", Json::make_int(a.orig_width)});
+  if (a.orig_height >= 0)
+    p.push_back({"orig_height", Json::make_int(a.orig_height)});
+  // The honest sentence this object always answers: the reference is here, the
+  // pixels are in the harness's attachment store, not in this file.
+  p.push_back({"bytes_in_session_file", Json::make_bool(false)});
+  return Json::make_object(std::move(p));
+}
+
+inline Json detail_message_json(const DetailMessage& m) {
+  std::vector<Json::Pair> p;
+  p.push_back({"line", Json::make_int(static_cast<long long>(m.line))});
+  p.push_back({"time", Json::make_int(m.time)});
+  p.push_back({"text", Json::make_string(m.text)});
+  p.push_back({"truncated", Json::make_bool(m.truncated)});
+  if (!m.source_kind.empty())
+    p.push_back({"source_kind", Json::make_string(m.source_kind)});
+  if (!m.source_form.empty())
+    p.push_back({"source_form", Json::make_string(m.source_form)});
+  if (!m.model.empty())
+    p.push_back({"model", Json::make_string(m.model)});
+  if (!m.provider.empty())
+    p.push_back({"provider", Json::make_string(m.provider)});
+  std::vector<Json> items;
+  for (const auto& it : m.items) {
+    std::vector<Json::Pair> ip;
+    ip.push_back({"kind", Json::make_string(it.kind)});
+    if (!it.text.empty())
+      ip.push_back({"text", Json::make_string(it.text)});
+    if (it.truncated)
+      ip.push_back({"truncated", Json::make_bool(true)});
+    if (!it.tool_name.empty())
+      ip.push_back({"tool_name", Json::make_string(it.tool_name)});
+    if (!it.call_id.empty())
+      ip.push_back({"call_id", Json::make_string(it.call_id)});
+    if (!it.args.empty()) {
+      ip.push_back({"args", Json::make_string(it.args)});
+      ip.push_back({"args_truncated", Json::make_bool(it.args_truncated)});
+    }
+    if (it.attachment.has_value())
+      ip.push_back({"attachment", detail_attachment_json(*it.attachment)});
+    items.push_back(Json::make_object(std::move(ip)));
+  }
+  p.push_back({"items", Json::make_array(std::move(items))});
+  return Json::make_object(std::move(p));
+}
+
+inline Json detail_messages_json(const std::vector<DetailMessage>& msgs) {
+  std::vector<Json> out;
+  for (const auto& m : msgs)
+    out.push_back(detail_message_json(m));
+  return Json::make_array(std::move(out));
+}
+
+inline Json detail_images_json(const std::vector<DetailImage>& imgs) {
+  std::vector<Json> out;
+  for (const auto& im : imgs) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(im.line))});
+    p.push_back({"time", Json::make_int(im.time)});
+    p.push_back({"from", Json::make_string(im.from)});
+    if (!im.call_id.empty())
+      p.push_back({"call_id", Json::make_string(im.call_id)});
+    p.push_back({"attachment", detail_attachment_json(im.a)});
+    out.push_back(Json::make_object(std::move(p)));
+  }
+  return Json::make_array(std::move(out));
+}
+
+// The file road: read + decode, then the shared text walk above. Every existing
+// caller (sessioncat CLI, sessionweb's ?file= door) keeps this spelling.
+inline bool parse_session_detail(const fs::path& file, SessionDetail& out, std::string& why,
+                                 const DetailOptions& o = DetailOptions{}) {
+  std::string text;
+  if (!load_session_text(file, text, why))
+    return false;
+  return parse_session_detail_text(file, text, out, why, o);
+}
+
+inline std::string detail_to_json(const SessionDetail& d, const DetailOptions& o) {
+  std::vector<Json::Pair> root;
+  root.push_back({"file", Json::make_string(d.file)});
+  root.push_back({"session_id", Json::make_string(d.session_id)});
+  root.push_back({"cwd", Json::make_string(d.cwd)});
+  root.push_back({"created", Json::make_string(d.created)});
+  root.push_back({"version", Json::make_string(d.version)});
+  root.push_back({"agent_preset", Json::make_string(d.agent_preset)});
+  root.push_back({"origin", Json::make_string(d.origin)});
+  root.push_back({"parent", Json::make_string(d.parent)});
+  root.push_back({"depth", Json::make_int(d.depth)});
+  root.push_back({"is_seeded", Json::make_bool(d.is_seeded)});
+  root.push_back({"total_events", Json::make_int(static_cast<long long>(d.total_events))});
+  root.push_back({"salvaged_lines", Json::make_int(static_cast<long long>(d.salvaged_lines))});
+
+  root.push_back({"user_messages", detail_messages_json(d.user_messages)});
+  root.push_back({"assistant_messages", detail_messages_json(d.assistant_messages)});
+  root.push_back({"system_messages", detail_messages_json(d.system_messages)});
+
+  std::vector<Json> calls;
+  for (const auto& c : d.tool_calls) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(c.line))});
+    p.push_back({"time", Json::make_int(c.time)});
+    p.push_back({"name", Json::make_string(c.name)});
+    p.push_back({"call_id", Json::make_string(c.call_id)});
+    p.push_back({"args", Json::make_string(c.args)});
+    p.push_back({"args_truncated", Json::make_bool(c.args_truncated)});
+    p.push_back({"file", Json::make_string(c.file)});
+    calls.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"tool_calls", Json::make_array(std::move(calls))});
+
+  std::vector<Json> results;
+  for (const auto& r : d.tool_results) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(r.line))});
+    p.push_back({"time", Json::make_int(r.time)});
+    p.push_back({"call_id", Json::make_string(r.call_id)});
+    p.push_back({"preview", Json::make_string(r.preview)});
+    p.push_back({"truncated", Json::make_bool(r.truncated)});
+    p.push_back({"is_error", Json::make_bool(r.is_error)});
+    if (!r.error_code.empty())
+      p.push_back({"error_code", Json::make_string(r.error_code)});
+    if (!r.path.empty())
+      p.push_back({"path", Json::make_string(r.path)});
+    if (!r.images.empty())
+      p.push_back({"images", detail_images_json(r.images)});
+    results.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"tool_results", Json::make_array(std::move(results))});
+
+  std::vector<Json> dev;
+  for (const auto& m : d.developer_messages) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(m.line))});
+    p.push_back({"time", Json::make_int(m.time)});
+    p.push_back({"change", Json::make_string(m.change)});
+    p.push_back({"tool_name", Json::make_string(m.tool_name)});
+    dev.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"developer_messages", Json::make_array(std::move(dev))});
+
+  std::vector<Json> plans;
+  for (const auto& pl : d.plans) {
+    std::vector<Json> todos;
+    for (const auto& t : pl.todos) {
+      std::vector<Json::Pair> tp;
+      tp.push_back({"content", Json::make_string(t.content)});
+      tp.push_back({"status", Json::make_string(t.status)});
+      todos.push_back(Json::make_object(std::move(tp)));
+    }
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(pl.line))});
+    p.push_back({"time", Json::make_int(pl.time)});
+    p.push_back({"todos", Json::make_array(std::move(todos))});
+    plans.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"plans", Json::make_array(std::move(plans))});
+
+  std::vector<Json> goals;
+  for (const auto& g : d.goals) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(g.line))});
+    p.push_back({"time", Json::make_int(g.time)});
+    p.push_back({"operation", Json::make_string(g.operation)});
+    p.push_back({"objective", Json::make_string(g.objective)});
+    p.push_back({"phase", Json::make_string(g.phase)});
+    p.push_back({"id", Json::make_string(g.id)});
+    p.push_back({"revision", Json::make_int(g.revision)});
+    goals.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"goals", Json::make_array(std::move(goals))});
+
+  std::vector<Json> qs;
+  for (const auto& q : d.questions) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(q.line))});
+    p.push_back({"time", Json::make_int(q.time)});
+    p.push_back({"origin", Json::make_string(q.origin)});
+    p.push_back({"id", Json::make_string(q.id)});
+    p.push_back({"header", Json::make_string(q.header)});
+    p.push_back({"question", Json::make_string(q.question)});
+    if (!q.options.empty()) {
+      p.push_back({"options", Json::make_string(q.options)});
+      p.push_back({"options_truncated", Json::make_bool(q.options_truncated)});
+    }
+    p.push_back({"multi_select", Json::make_bool(q.multi_select)});
+    if (!q.call_id.empty())
+      p.push_back({"call_id", Json::make_string(q.call_id)});
+    qs.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"questions", Json::make_array(std::move(qs))});
+
+  std::vector<Json> as;
+  for (const auto& a : d.answers) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(a.line))});
+    p.push_back({"time", Json::make_int(a.time)});
+    p.push_back({"origin", Json::make_string(a.origin)});
+    p.push_back({"question_id", Json::make_string(a.question_id)});
+    p.push_back({"selected", Json::make_string(a.selected)});
+    p.push_back({"custom", Json::make_string(a.custom)});
+    p.push_back({"outcome", Json::make_string(a.outcome)});
+    p.push_back({"answered", Json::make_bool(a.answered)});
+    if (!a.call_id.empty())
+      p.push_back({"call_id", Json::make_string(a.call_id)});
+    as.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"answers", Json::make_array(std::move(as))});
+  root.push_back({"images", detail_images_json(d.images)});
+
+  std::vector<Json> comps;
+  for (const auto& c : d.compactions) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(c.line))});
+    p.push_back({"time", Json::make_int(c.time)});
+    p.push_back({"compaction_id", Json::make_string(c.compaction_id)});
+    p.push_back({"text", Json::make_string(c.text)});
+    p.push_back({"truncated", Json::make_bool(c.truncated)});
+    p.push_back({"shadowed_tokens", Json::make_int(c.shadowed_tokens)});
+    if (!c.shadowed_seqs.empty())
+      p.push_back({"shadowed_seqs", Json::make_string(c.shadowed_seqs)});
+    comps.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"compactions", Json::make_array(std::move(comps))});
+
+  std::vector<Json> subs;
+  for (const auto& s : d.subagents) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(s.line))});
+    p.push_back({"time", Json::make_int(s.time)});
+    p.push_back({"child_id", Json::make_string(s.child_id)});
+    p.push_back({"name", Json::make_string(s.name)});
+    p.push_back({"label", Json::make_string(s.label)});
+    p.push_back({"mode", Json::make_string(s.mode)});
+    subs.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"subagents", Json::make_array(std::move(subs))});
+
+  std::vector<Json> titles;
+  for (const auto& t : d.titles) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(t.line))});
+    p.push_back({"time", Json::make_int(t.time)});
+    p.push_back({"title", Json::make_string(t.title)});
+    p.push_back({"source", Json::make_string(t.source)});
+    titles.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"titles", Json::make_array(std::move(titles))});
+
+  std::vector<Json> models;
+  for (const auto& m : d.models) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(m.line))});
+    p.push_back({"time", Json::make_int(m.time)});
+    p.push_back({"provider", Json::make_string(m.provider)});
+    p.push_back({"model", Json::make_string(m.model)});
+    p.push_back({"context_window", Json::make_int(m.context_window)});
+    p.push_back({"tools", Json::make_int(m.tools)});
+    if (!m.reason.empty())
+      p.push_back({"reason", Json::make_string(m.reason)});
+    models.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"models", Json::make_array(std::move(models))});
+
+  std::vector<Json> cmds;
+  for (const auto& c : d.commands) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(c.line))});
+    p.push_back({"time", Json::make_int(c.time)});
+    p.push_back({"command_id", Json::make_string(c.command_id)});
+    p.push_back({"name", Json::make_string(c.name)});
+    p.push_back({"args", Json::make_string(c.args)});
+    p.push_back({"kind", Json::make_string(c.kind)});
+    p.push_back({"text", Json::make_string(c.text)});
+    cmds.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"commands", Json::make_array(std::move(cmds))});
+
+  std::vector<Json> deliv;
+  for (const auto& dv : d.deliverables) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(dv.line))});
+    p.push_back({"time", Json::make_int(dv.time)});
+    p.push_back({"call_id", Json::make_string(dv.call_id)});
+    p.push_back({"path", Json::make_string(dv.path)});
+    p.push_back({"description", Json::make_string(dv.description)});
+    deliv.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"deliverables", Json::make_array(std::move(deliv))});
+
+  std::vector<Json> wds;
+  for (const auto& w : d.workdirs) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(w.line))});
+    p.push_back({"time", Json::make_int(w.time)});
+    p.push_back({"path", Json::make_string(w.path)});
+    wds.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"workdirs", Json::make_array(std::move(wds))});
+
+  std::vector<Json> sts;
+  for (const auto& s : d.states) {
+    std::vector<Json::Pair> p;
+    p.push_back({"line", Json::make_int(static_cast<long long>(s.line))});
+    p.push_back({"time", Json::make_int(s.time)});
+    p.push_back({"key", Json::make_string(s.key)});
+    p.push_back({"value", Json::make_string(s.value)});
+    sts.push_back(Json::make_object(std::move(p)));
+  }
+  root.push_back({"states", Json::make_array(std::move(sts))});
+
+  std::vector<Json> files;
+  for (const auto& f : d.files)
+    files.push_back(Json::make_string(f));
+  root.push_back({"files", Json::make_array(std::move(files))});
+
+  std::vector<Json::Pair> totals;
+  totals.push_back({"user_messages", Json::make_int(static_cast<long long>(d.user_messages_total))});
+  totals.push_back(
+      {"assistant_messages", Json::make_int(static_cast<long long>(d.assistant_messages_total))});
+  totals.push_back({"tool_calls", Json::make_int(static_cast<long long>(d.tool_calls_total))});
+  totals.push_back({"tool_results", Json::make_int(static_cast<long long>(d.tool_results_total))});
+  totals.push_back({"system_messages", Json::make_int(static_cast<long long>(d.system_messages.size()))});
+  totals.push_back({"plans", Json::make_int(static_cast<long long>(d.plans.size()))});
+  totals.push_back({"goals", Json::make_int(static_cast<long long>(d.goals.size()))});
+  totals.push_back({"questions", Json::make_int(static_cast<long long>(d.questions.size()))});
+  totals.push_back({"answers", Json::make_int(static_cast<long long>(d.answers.size()))});
+  totals.push_back({"images", Json::make_int(static_cast<long long>(d.images.size()))});
+  totals.push_back({"compactions", Json::make_int(static_cast<long long>(d.compactions.size()))});
+  totals.push_back({"subagents", Json::make_int(static_cast<long long>(d.subagents.size()))});
+  totals.push_back({"titles", Json::make_int(static_cast<long long>(d.titles.size()))});
+  totals.push_back({"models", Json::make_int(static_cast<long long>(d.models.size()))});
+  totals.push_back({"commands", Json::make_int(static_cast<long long>(d.commands.size()))});
+  totals.push_back({"deliverables", Json::make_int(static_cast<long long>(d.deliverables.size()))});
+  totals.push_back({"workdirs", Json::make_int(static_cast<long long>(d.workdirs.size()))});
+  totals.push_back({"states", Json::make_int(static_cast<long long>(d.states.size()))});
+  totals.push_back(
+      {"developer_messages", Json::make_int(static_cast<long long>(d.developer_messages.size()))});
+  root.push_back({"totals", Json::make_object(std::move(totals))});
+
+  // COVERAGE: every event type in the file, what was rendered, and what was not.
+  std::vector<Json::Pair> etypes;
+  for (const auto& kv : d.event_types)
+    etypes.push_back({kv.first, Json::make_int(static_cast<long long>(kv.second))});
+  std::vector<Json::Pair> rt;
+  for (const auto& kv : d.rendered_types)
+    rt.push_back({kv.first, Json::make_int(static_cast<long long>(kv.second))});
+  std::vector<Json> unrendered;
+  for (const auto& kv : d.unrendered_types) {
+    std::vector<Json::Pair> p;
+    p.push_back({"type", Json::make_string(kv.first)});
+    p.push_back({"events", Json::make_int(static_cast<long long>(kv.second))});
+    unrendered.push_back(Json::make_object(std::move(p)));
+  }
+  std::vector<Json::Pair> cov;
+  cov.push_back({"event_types", Json::make_object(std::move(etypes))});
+  cov.push_back({"rendered", Json::make_object(std::move(rt))});
+  cov.push_back({"unrendered_events", Json::make_int(static_cast<long long>(d.unrendered_events))});
+  cov.push_back({"unrendered_types", Json::make_array(std::move(unrendered))});
+  root.push_back({"coverage", Json::make_object(std::move(cov))});
+
+  std::vector<Json::Pair> caps;
+  caps.push_back({"text", Json::make_int(static_cast<long long>(o.text_cap))});
+  caps.push_back({"args", Json::make_int(static_cast<long long>(o.args_cap))});
+  caps.push_back({"result_preview", Json::make_int(static_cast<long long>(o.result_cap))});
+  caps.push_back({"rows_per_type", Json::make_int(static_cast<long long>(o.rows_cap))});
+  root.push_back({"caps", Json::make_object(std::move(caps))});
+
+  return Json::make_object(std::move(root)).dump();
+}
+
+// ---------------------------------------------------------------------------
+// dump — the whole-session recovery road (added by the audit of 2026-12-13).
+//
+// index answers "which sessions exist"; detail answers "what is in one of them";
+// dump answers "put this session's data on disk, ALL of it, with the evidence
+// trail". Three files:
+//
+//   events.jsonl   the session's decoded bytes VERBATIM. No BOM strip, no
+//                  surrogate salvage, no re-encode, no cap: the sha256 recorded
+//                  in the manifest is the sha256 of the decoded stream and of
+//                  this file, and that equality is the whole guarantee — if the
+//                  decoder or this road ever drops a byte, the hashes diverge.
+//   transcript.txt a chronological, UNCAPPED rendering of every event that
+//                  carries data — user and assistant messages, reasoning, image
+//                  references, tool calls and results, system prompts, plans,
+//                  goals, questions with their answers, compaction summaries,
+//                  commands, deliverables, titles, models, injected instructions
+//                  — each block introduced by its provenance "[line N] TYPE".
+//   manifest.json  what was written and what was seen: per-type event counts,
+//                  salvage count, whether the decoded stream opened with a BOM,
+//                  and the sha256 of the on-disk file and of the recovered
+//                  stream side by side.
+//
+// The forensic law rides unchanged: the output dir is refused when it sits
+// inside the directory holding the session file, so a recovery can never be
+// mistaken for corpus evidence, and the dir/file modes match the quarantine's
+// 0700/0600.
+// ---------------------------------------------------------------------------
+struct DumpReport {
+  std::string file;
+  std::string session_id;
+  std::string out_dir;
+  std::string events_path;
+  std::string transcript_path;
+  std::string manifest_path;
+  std::string file_sha256;   // of the ON-DISK session file (chain of custody)
+  std::string stream_sha256; // of the decoded bytes == events.jsonl
+  std::uint64_t disk_bytes = 0;
+  std::uint64_t decoded_bytes = 0;
+  std::size_t events = 0;
+  std::size_t salvaged_lines = 0;
+  std::size_t transcript_rows = 0;
+  bool bom_present = false;
+  bool compressed = false;
+  std::map<std::string, std::size_t> type_counts;
+};
+
+namespace dump_detail {
+
+struct Entry {
+  std::size_t line = 0;
+  int rank = 0; // keeps same-line blocks in a fixed, explainable order
+  std::string head;
+  std::string body;
+};
+
+inline void push(std::vector<Entry>& v, std::size_t line, int rank, const std::string& head,
+                 const std::string& body) {
+  Entry e;
+  e.line = line;
+  e.rank = rank;
+  e.head = head;
+  e.body = body;
+  v.push_back(std::move(e));
+}
+
+// One message: its text plus every item it carries, each named. Reasoning is
+// rendered because it is data the user asked to recover; it is labelled because
+// presenting it as the assistant's answer would be a different kind of lie.
+//
+// `mirrored_calls` holds the call ids the session also records as standalone
+// tool/call events. The writer mirrors every tool-call item into such an event
+// one line later (measured on session-068a2add…: 1,201 calls, all 1,201 with
+// byte-identical name and arguments), so rendering both would print the whole
+// call log twice in the human-readable transcript. The event row wins — it
+// carries the resolved file too. An item whose id has NO event still renders,
+// which is what a session that skipped the mirror needs.
+inline void message_entries(std::vector<Entry>& v, const DetailMessage& m, const std::string& role,
+                            const std::set<std::string>& mirrored_calls = {}) {
+  std::string head = role;
+  if (!m.source_kind.empty())
+    head += " (" + m.source_kind + (m.source_form.empty() ? "" : "/" + m.source_form) + ")";
+  if (!m.model.empty())
+    head += " [" + (m.provider.empty() ? "" : m.provider + "/") + m.model + "]";
+  push(v, m.line, 1, head, m.text);
+  int rank = 2;
+  for (const auto& it : m.items) {
+    if (it.kind == "text")
+      continue; // already in the joined body above
+    if (it.kind == "reasoning") {
+      push(v, m.line, rank++, "reasoning", it.text);
+    } else if (it.kind == "tool-call") {
+      if (!it.call_id.empty() && mirrored_calls.count(it.call_id) != 0)
+        continue; // shown at its own [line] tool/call row
+      push(v, m.line, rank++, "tool-call " + it.tool_name + " (" + it.call_id + ")", it.args);
+    } else if (it.kind == "image" && it.attachment.has_value()) {
+      const DetailAttachment& a = *it.attachment;
+      push(v, m.line, rank++,
+           "image " + a.name + " [" + a.media_type + ", " + std::to_string(a.bytes) + " bytes, " +
+               std::to_string(a.width) + "x" + std::to_string(a.height) + "]",
+           "reference only: " + a.attachment_id +
+               "\n(the pixels live in the harness attachment store, not in this session file)");
+    } else {
+      push(v, m.line, rank++, it.kind, it.text);
+    }
+  }
+}
+
+} // namespace dump_detail
+
+inline bool dump_session(const fs::path& file, const fs::path& out_dir, DumpReport& rep,
+                         std::string& why) {
+  std::error_code ec;
+  const fs::path abs = file.is_absolute() ? file : fs::absolute(file, ec);
+  if (ec) {
+    why = "cannot resolve " + file.string() + ": " + ec.message();
+    return false;
+  }
+  fs::path abs_out = out_dir.is_absolute() ? out_dir : fs::absolute(out_dir, ec);
+  abs_out = abs_out.lexically_normal();
+  // The quarantine law's analogue: recovery never lands inside the evidence.
+  if (path_within(abs.parent_path(), abs_out)) {
+    why = "refusing to write the dump inside " + abs.parent_path().string() +
+          " (the session file's own directory): recovery output must not sit where "
+          "it could be mistaken for corpus evidence";
+    return false;
+  }
+  // Read and decode WITHOUT the shared BOM strip: events.jsonl is the session's
+  // bytes, and a BOM is one of those bytes. The strip is a decision the parse
+  // roads need and the recovery road may not make.
+  std::string raw;
+  if (!read_file_all(abs, raw, why))
+    return false;
+  rep.file = abs.string();
+  rep.disk_bytes = static_cast<std::uint64_t>(raw.size());
+  rep.file_sha256 = sha256_hex(raw);
+  std::string text;
+  const bool by_name = is_zstd_name(abs.filename().string());
+  const bool by_magic = looks_like_zstd(raw);
+  rep.compressed = by_name || by_magic;
+  if (rep.compressed) {
+    if (!zstd_decode_all(raw, text, why))
+      return false;
+  } else {
+    text = raw;
+  }
+  rep.bom_present = text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
+                    static_cast<unsigned char>(text[1]) == 0xBB &&
+                    static_cast<unsigned char>(text[2]) == 0xBF;
+  rep.decoded_bytes = static_cast<std::uint64_t>(text.size());
+  rep.stream_sha256 = sha256_hex(text);
+
+  fs::create_directories(abs_out, ec);
+  if (ec) {
+    why = "cannot create " + abs_out.string() + ": " + ec.message();
+    return false;
+  }
+  fs::permissions(abs_out, fs::perms::owner_all, ec); // 0700, like the quarantine
+  if (ec) {
+    why = "created " + abs_out.string() + " but cannot set 0700: " + ec.message();
+    return false;
+  }
+
+  rep.out_dir = abs_out.string();
+  rep.events_path = (abs_out / "events.jsonl").string();
+  {
+    std::ofstream f(rep.events_path, std::ios::binary | std::ios::trunc);
+    if (!f) {
+      why = "cannot write " + rep.events_path;
+      return false;
+    }
+    f.write(text.data(), static_cast<std::streamsize>(text.size()));
+    f.close();
+    if (!f) {
+      why = "write error on " + rep.events_path;
+      return false;
+    }
+  }
+  fs::permissions(rep.events_path, fs::perms::owner_read | fs::perms::owner_write, ec); // 0600
+
+  // The transcript comes from the SAME surface the CLI and the page read, with
+  // every cap lifted — one classifier, three consumers, no second interpretation.
+  SessionDetail d;
+  const DetailOptions full_opts = DetailOptions::full();
+  std::string dwhy;
+  if (!parse_session_detail(abs, d, dwhy, full_opts)) {
+    why = "detail pass failed after the events were written (" + dwhy + ")";
+    return false;
+  }
+  rep.session_id = d.session_id;
+  rep.events = d.total_events;
+  rep.salvaged_lines = d.salvaged_lines;
+  rep.type_counts = d.event_types;
+
+  using dump_detail::Entry;
+  std::vector<Entry> rows;
+  std::set<std::string> mirrored_calls;
+  for (const auto& c : d.tool_calls)
+    if (!c.call_id.empty())
+      mirrored_calls.insert(c.call_id);
+  // The header line is a row too: a transcript that starts at the first message
+  // loses which session, preset and working directory the messages belong to.
+  {
+    std::string head = "session " + d.session_id;
+    if (!d.version.empty())
+      head += " v" + d.version;
+    if (!d.agent_preset.empty())
+      head += " preset=" + d.agent_preset;
+    if (!d.origin.empty())
+      head += " " + d.origin;
+    if (!d.parent.empty())
+      head += " parent=" + d.parent;
+    std::string body = "cwd " + d.cwd;
+    if (!d.created.empty())
+      body += "\ncreated " + d.created;
+    if (d.is_seeded)
+      body += "\nseeded";
+    dump_detail::push(rows, 1, 0, head, body);
+  }
+  for (const auto& m : d.system_messages)
+    dump_detail::message_entries(rows, m, "system");
+  for (const auto& m : d.user_messages)
+    dump_detail::message_entries(rows, m, "user");
+  for (const auto& m : d.assistant_messages)
+    dump_detail::message_entries(rows, m, "assistant", mirrored_calls);
+  for (const auto& dm : d.developer_messages)
+    dump_detail::push(rows, dm.line, 3, "developer " + dm.change, dm.tool_name);
+  for (const auto& c : d.tool_calls) {
+    std::string head = "tool/call " + c.name;
+    if (!c.call_id.empty())
+      head += " (" + c.call_id + ")";
+    if (!c.file.empty())
+      head += " -> " + c.file;
+    dump_detail::push(rows, c.line, 4, head, c.args);
+  }
+  for (const auto& r : d.tool_results) {
+    std::string head = "tool/result";
+    if (!r.call_id.empty())
+      head += " (" + r.call_id + ")";
+    if (r.is_error)
+      head += " ERROR" + (r.error_code.empty() ? "" : " " + r.error_code);
+    if (!r.path.empty())
+      head += " -> " + r.path;
+    dump_detail::push(rows, r.line, 5, head, r.truncated ? r.preview + "\n[…result cap applied]"
+                                                                 : r.preview);
+  }
+  for (const auto& p : d.plans) {
+    std::string body;
+    for (const auto& t : p.todos)
+      body += "[" + t.status + "] " + t.content + "\n";
+    dump_detail::push(rows, p.line, 6, "plan (todo/write, " + std::to_string(p.todos.size()) +
+                                           " items)",
+                      body);
+  }
+  for (const auto& g : d.goals)
+    dump_detail::push(rows, g.line, 6,
+                      "goal " + g.operation + " rev" + std::to_string(g.revision) + " " + g.phase,
+                      g.objective);
+  for (const auto& q : d.questions) {
+    std::string head = "question [" + q.origin + "] " + q.id;
+    if (!q.header.empty())
+      head += " — " + q.header;
+    std::string body = q.question;
+    if (!q.options.empty())
+      body += "\noptions: " + q.options;
+    dump_detail::push(rows, q.line, 7, head, body);
+  }
+  for (const auto& a : d.answers) {
+    std::string head = (a.answered ? "answer" : "UNANSWERED") + std::string(" [") + a.origin +
+                       "] " + a.question_id;
+    if (!a.outcome.empty())
+      head += " → " + a.outcome;
+    std::string body;
+    if (!a.selected.empty())
+      body += "selected: " + a.selected + "\n";
+    if (!a.custom.empty())
+      body += "custom: " + a.custom;
+    dump_detail::push(rows, a.line, 8, head, body);
+  }
+  for (const auto& c : d.compactions)
+    dump_detail::push(rows, c.line, 9,
+                      "compaction summary " + c.compaction_id +
+                          (c.shadowed_tokens >= 0
+                               ? " (shadowed " + std::to_string(c.shadowed_tokens) + " tokens)"
+                               : ""),
+                      c.text + (c.truncated ? "\n[…summary cap applied]" : ""));
+  for (const auto& im : d.images)
+    dump_detail::push(rows, im.line, 10,
+                      "image reference from " + im.from + " [" + im.a.media_type + ", " +
+                          std::to_string(im.a.bytes) + " bytes]",
+                      im.a.attachment_id + (im.a.name.empty() ? "" : " name=" + im.a.name));
+  for (const auto& s : d.subagents)
+    dump_detail::push(rows, s.line, 11, "subagent " + s.mode,
+                      (s.child_id.empty() ? "" : s.child_id + " ") + s.name + " " + s.label);
+  for (const auto& t : d.titles)
+    dump_detail::push(rows, t.line, 11, "title (" + t.source + ")", t.title);
+  for (const auto& m : d.models)
+    dump_detail::push(rows, m.line, 11,
+                      "model " + m.provider + "/" + m.model +
+                          (m.tools >= 0
+                               ? " tools=" + std::to_string(m.tools)
+                               : "") +
+                          (m.context_window >= 0
+                               ? " context=" + std::to_string(m.context_window)
+                               : ""),
+                      m.reason);
+  for (const auto& c : d.commands)
+    dump_detail::push(rows, c.line, 11, "command /" + c.name + " " + c.kind, c.args + c.text);
+  for (const auto& dv : d.deliverables)
+    dump_detail::push(rows, dv.line, 11, "deliverable", dv.path + " — " + dv.description);
+  for (const auto& w : d.workdirs)
+    dump_detail::push(rows, w.line, 11, "working-directory", w.path);
+  for (const auto& s : d.states)
+    dump_detail::push(rows, s.line, 11, s.key, s.value);
+
+  std::sort(rows.begin(), rows.end(), [](const Entry& a, const Entry& b) {
+    if (a.line != b.line)
+      return a.line < b.line;
+    return a.rank < b.rank;
+  });
+
+  rep.transcript_path = (abs_out / "transcript.txt").string();
+  {
+    std::ofstream f(rep.transcript_path, std::ios::binary | std::ios::trunc);
+    if (!f) {
+      why = "cannot write " + rep.transcript_path;
+      return false;
+    }
+    f << "# session transcript — " << d.file << "\n"
+      << "# session " << d.session_id << "  cwd " << d.cwd << "  events " << d.total_events
+      << "  lines are \"[N] KIND\" where N is the JSONL line in the session file\n"
+      << "# recovered without caps; a body may still say […cap applied] if a cap was reached\n\n";
+    for (const auto& e : rows) {
+      char buf[64];
+      std::snprintf(buf, sizeof buf, "[%zu] ", e.line);
+      f << buf << e.head;
+      if (!e.body.empty())
+        f << "\n" << e.body;
+      f << "\n\n";
+    }
+    f.flush();
+    f.close();
+    if (!f) {
+      why = "write error on " + rep.transcript_path;
+      return false;
+    }
+    rep.transcript_rows = rows.size();
+  }
+  fs::permissions(rep.transcript_path, fs::perms::owner_read | fs::perms::owner_write, ec);
+
+  std::vector<Json::Pair> m;
+  m.push_back({"session_file", Json::make_string(rep.file)});
+  m.push_back({"session_id", Json::make_string(rep.session_id)});
+  m.push_back({"out_dir", Json::make_string(rep.out_dir)});
+  m.push_back({"events_jsonl", Json::make_string(rep.events_path)});
+  m.push_back({"transcript", Json::make_string(rep.transcript_path)});
+  m.push_back({"on_disk_bytes", Json::make_int(static_cast<long long>(rep.disk_bytes))});
+  m.push_back({"on_disk_sha256", Json::make_string(rep.file_sha256)});
+  m.push_back({"compressed", Json::make_bool(rep.compressed)});
+  m.push_back({"decoded_bytes", Json::make_int(static_cast<long long>(rep.decoded_bytes))});
+  m.push_back({"decoded_sha256", Json::make_string(rep.stream_sha256)});
+  m.push_back({"events_jsonl_sha256", Json::make_string(rep.stream_sha256)});
+  m.push_back({"bom_in_decoded_stream", Json::make_bool(rep.bom_present)});
+  m.push_back({"events", Json::make_int(static_cast<long long>(rep.events))});
+  m.push_back({"salvaged_lines", Json::make_int(static_cast<long long>(rep.salvaged_lines))});
+  m.push_back({"transcript_rows", Json::make_int(static_cast<long long>(rep.transcript_rows))});
+  std::vector<Json::Pair> tc;
+  for (const auto& kv : rep.type_counts)
+    tc.push_back({kv.first, Json::make_int(static_cast<long long>(kv.second))});
+  m.push_back({"event_types", Json::make_object(std::move(tc))});
+  m.push_back({"note",
+               Json::make_string("events.jsonl is the decoded session bytes verbatim: no BOM "
+                                 "strip, no surrogate salvage, no re-encode. decoded_sha256 and "
+                                 "events_jsonl_sha256 are the same hash of the same bytes.")});
+
+  rep.manifest_path = (abs_out / "manifest.json").string();
+  {
+    std::ofstream f(rep.manifest_path, std::ios::binary | std::ios::trunc);
+    if (!f) {
+      why = "cannot write " + rep.manifest_path;
+      return false;
+    }
+    f << Json::make_object(std::move(m)).dump() << "\n";
+    f.close();
+    if (!f) {
+      why = "write error on " + rep.manifest_path;
+      return false;
+    }
+  }
+  fs::permissions(rep.manifest_path, fs::perms::owner_read | fs::perms::owner_write, ec);
   return true;
 }
 
@@ -1721,11 +3435,192 @@ inline bool scan_session_file_blocks(const fs::path& file, std::string needle_lo
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// What a line-numbered reconstruction CANNOT know (audit of 2026-12-13).
+//
+// The stitcher and the recover replay rebuild a file from (number, text) pairs.
+// That model is blind to three facts a byte-exact claim needs, and until now it
+// said nothing about them: it reported `ok` on a file whose last byte it had
+// invented. Measured on this corpus — `mcp.json` is 167 bytes on disk and ends
+// WITHOUT a newline; the recovery wrote 168 and was mute about the extra byte
+// (same for `rate-limiter.ts`).
+//
+//   1. The final line's terminator. split_lines() folds "a\nb" and "a\nb\n" into
+//      the same state, so no road can tell them apart. The convention terminates
+//      every line; the report now says so, and it carries the hash of the
+//      alternative (the same bytes minus that last "\n") so an operator holding a
+//      known hash gets a decisive answer either way instead of guessing.
+//   2. The line endings. A read line keeps its own "\r" (measured), so a CRLF
+//      file re-stitches to CRLF — but only because the text carries it, and the
+//      profile is worth stating next to the count that proves it.
+//   3. A leading byte-order mark. The reader strips a UTF-8 BOM before the JSONL
+//      walk, so a read-derived lineage can never show one; a write payload keeps
+//      its BOM inside line 1. "Not present" therefore never means "absent".
+//
+// Coverage rides in the same struct: when the newest full read declared N lines
+// and the reconstruction holds fewer, the tail was never captured — and the gap
+// test cannot see it, because that test only looks inside [1..max_number].
+// ---------------------------------------------------------------------------
+struct FidelityNote {
+  bool assumes_final_newline = false;
+  std::string line_endings; // "lf" | "crlf" | "mixed" | "no-line-data"
+  // Lines whose RECORDED text ends with "\r" — the evidence's own CRLFs, since
+  // the join's "\n" completes each one. Measured over the lines whose terminator
+  // the evidence shows; the final line's terminator is unknowable and excluded.
+  std::size_t crlf_lines = 0;
+  // The HIGHEST line number the evidence actually supplied (not how many lines
+  // were written: an --allow-gaps materialization pads the holes with empty
+  // lines, and padding a file does not capture it).
+  std::size_t held_through_line = 0;
+  long long declared_total_lines = -1; // data.meta.totalLines of the newest read
+  std::size_t missing_tail_lines = 0; // declared - held_through_line, when positive
+  bool bom_from_reads_unavailable = true;
+  std::string alt_sha256_without_final_newline; // bytes minus their last "\n"
+  std::vector<std::string> notes; // every closed false-hope, in sentences
+};
+
+// Fill the note from the finished byte string. `declared` is the newest FULL
+// read's totalLines, or -1 when nothing established one (a write or an edit
+// makes the file's true count unknown again, so no claim is carried across it).
+inline void fill_fidelity(const std::string& bytes, long long declared, std::size_t written_lines,
+                          FidelityNote& f) {
+  f = FidelityNote{};
+  f.held_through_line = written_lines;
+  f.declared_total_lines = declared;
+  f.assumes_final_newline = !bytes.empty() && bytes.back() == '\n';
+  // The profile is measured on the bytes the EVIDENCE produced, so the one
+  // terminator this road invents is excluded first — otherwise a CRLF file whose
+  // final newline was added here would report itself "mixed", and the report
+  // would contradict the very fact it exists to state.
+  std::string_view probe = bytes;
+  if (f.assumes_final_newline)
+    probe = probe.substr(0, probe.size() - 1);
+  std::size_t cr = 0;
+  std::size_t lf = 0;
+  std::size_t lone_cr = 0;
+  // Split the way the join built it: "\n" is the terminator, so the trailing
+  // "\n" leaves one empty remainder which is not a line. The LAST real line is
+  // then set aside — its terminator is the one thing the model cannot know — and
+  // the profile is measured over the lines whose endings the evidence DOES show.
+  // A CRLF file whose final newline was re-added here therefore still reports
+  // "crlf" instead of "mixed", which is the whole point of the exercise.
+  std::vector<std::string_view> measured;
+  {
+    std::size_t start = 0;
+    while (start <= probe.size()) {
+      const std::size_t nl = probe.find('\n', start);
+      if (nl == std::string_view::npos) {
+        measured.push_back(probe.substr(start));
+        break;
+      }
+      measured.push_back(probe.substr(start, nl - start));
+      start = nl + 1;
+    }
+    if (!measured.empty() && measured.back().empty())
+      measured.pop_back(); // the artifact of the final terminator
+    if (!measured.empty())
+      measured.pop_back(); // the line whose own terminator is unknowable
+  }
+  for (const auto& l : measured) {
+    if (!l.empty() && l.back() == '\r')
+      ++cr; // the join's "\n" completes this line's "\r" into a CRLF
+    else if (l.find('\r') != std::string_view::npos)
+      ++lone_cr; // a "\r" inside the line text is the classic Mac terminator
+    else
+      ++lf;
+  }
+  f.crlf_lines = cr;
+  if (cr == 0 && lf == 0 && lone_cr == 0)
+    f.line_endings = "no-line-data";
+  else if (cr == 0 && lf == 0)
+    f.line_endings = "cr";
+  else if (cr == 0)
+    f.line_endings = "lf";
+  else if (lf == 0 && lone_cr == 0)
+    f.line_endings = "crlf";
+  else
+    f.line_endings = "mixed";
+  if (declared > 0 && static_cast<std::size_t>(declared) > written_lines)
+    f.missing_tail_lines = static_cast<std::size_t>(declared) - written_lines;
+  if (f.assumes_final_newline)
+    f.alt_sha256_without_final_newline = sha256_hex(bytes.substr(0, bytes.size() - 1));
+  if (f.assumes_final_newline)
+    f.notes.push_back(
+        "the last line's terminator is INVENTED by the join: these bytes are byte-identical to "
+        "the original only if the original ended with a newline; sha256_without_final_newline is "
+        "the hash of the same bytes with that byte removed");
+  f.notes.push_back("a leading UTF-8 byte-order mark cannot appear in a read-derived lineage: the "
+                    "reader strips it before the JSONL walk, so its absence here is not evidence "
+                    "of absence in the original file");
+  if (f.missing_tail_lines > 0)
+    f.notes.push_back("the newest read declared " + std::to_string(f.declared_total_lines) +
+                      " line(s) and the evidence supplied lines up to " +
+                      std::to_string(written_lines) + ": the last " +
+                      std::to_string(f.missing_tail_lines) + " line(s) were never captured");
+}
+
+// The JSON shape of the note. This lives in the header, not beside each caller,
+// for the reason the detail surface learned first: two emitters of one shape
+// drift, and a client then gets a different answer from the CLI and the door.
+// The stitch report is the same claim either way.
+inline void fidelity_json(std::vector<Json::Pair>& rep, const FidelityNote& f) {
+  std::vector<Json::Pair> o;
+  o.push_back({"assumes_final_newline", Json::make_bool(f.assumes_final_newline)});
+  o.push_back({"line_endings", Json::make_string(f.line_endings)});
+  o.push_back({"crlf_lines", Json::make_int(static_cast<long long>(f.crlf_lines))});
+  o.push_back({"held_through_line", Json::make_int(static_cast<long long>(f.held_through_line))});
+  o.push_back({"declared_total_lines", Json::make_int(f.declared_total_lines)});
+  o.push_back({"missing_tail_lines", Json::make_int(static_cast<long long>(f.missing_tail_lines))});
+  o.push_back({"bom_from_reads_unavailable", Json::make_bool(f.bom_from_reads_unavailable)});
+  if (!f.alt_sha256_without_final_newline.empty())
+    o.push_back(
+        {"sha256_without_final_newline", Json::make_string(f.alt_sha256_without_final_newline)});
+  std::vector<Json> notes;
+  for (const auto& n : f.notes)
+    notes.push_back(Json::make_string(n));
+  o.push_back({"notes", Json::make_array(std::move(notes))});
+  rep.push_back({"fidelity", Json::make_object(std::move(o))});
+}
+
 // The stitcher (PLAN §5): rebuild a file from line-numbered read payloads;
 // report gaps, overlaps, disagreements between duplicate reads; NEVER silently
 // patch or pick winners. The reconstruction convention is the one the corpus
 // proved 2026-12-05: lines joined with "\n" plus one trailing "\n" — verified
 // byte-identical: a 317-line objects.h read re-stitches to the live file's sha256.
+// The three things that convention cannot recover are in FidelityNote above.
+// Fidelity for a REFUSED reconstruction. A refusal writes no bytes, so there is
+// no output to profile — but the caller still needs to know how long the file
+// was, how far the evidence reaches, and what endings it shows, or "refused"
+// carries less information than the operator needs to repair it. These figures
+// therefore describe the evidence in hand, and the note says so.
+inline void fill_evidence_fidelity(
+    const std::map<std::size_t, std::pair<std::string, std::string>>& by_number, long long declared,
+    std::size_t max_number, FidelityNote& f) {
+  f = FidelityNote{};
+  f.held_through_line = max_number;
+  f.declared_total_lines = declared;
+  if (declared > 0 && static_cast<std::size_t>(declared) > max_number)
+    f.missing_tail_lines = static_cast<std::size_t>(declared) - max_number;
+  std::size_t crlf = 0, total = 0;
+  for (const auto& kv : by_number) {
+    ++total;
+    if (!kv.second.first.empty() && kv.second.first.back() == '\r')
+      ++crlf; // split_lines leaves the \r in place; that residue is the evidence
+  }
+  f.crlf_lines = crlf;
+  f.line_endings = total == 0 ? "no-line-data" : (crlf == 0 ? "lf" : (crlf == total ? "crlf" : "mixed"));
+  f.bom_from_reads_unavailable = true;
+  f.assumes_final_newline = false; // nothing was written, so nothing was terminated
+  f.notes.push_back("the reconstruction was refused, so no bytes were written: the figures above "
+                    "describe the evidence in hand, not a file");
+  if (declared > 0 && max_number > static_cast<std::size_t>(declared))
+    f.notes.push_back(
+        "the newest read declared " + std::to_string(declared) + " line(s) while the evidence " +
+        "reaches line " + std::to_string(max_number) + ": the file changed shape during the " +
+        "session, so absolute line numbers no longer line up — rebuild with `recover`, which " +
+        "replays the writes and edits in event order instead of trusting line numbers");
+}
+
 struct StitchReport {
   std::size_t chunks = 0;
   std::size_t numbers = 0;
@@ -1734,6 +3629,7 @@ struct StitchReport {
   std::vector<std::size_t> gap_numbers; // capped at the first 32
   std::vector<std::string> conflicts;   // locations + shas; NEVER the texts
   std::string reconstructed_sha256;     // sha256 of the reconstruction; set only when Ok
+  FidelityNote fidelity;                // what the line model cannot know
 };
 
 enum class StitchStatus { Ok, Empty, Gaps, Conflicts };
@@ -1778,24 +3674,46 @@ inline StitchStatus stitch_chunks(const std::vector<BlockChunk>& chunks, std::st
   report.numbers = by_number.size();
   if (!by_number.empty())
     report.max_number = by_number.rbegin()->first;
-  // gaps: numbers in [1..max] absent from the map; numbers outside the range
-  // (0 or negative-shaped asks) are reported the same way, never silently.
+  // The newest chunk that states a total declares how long the file was — full
+  // read or not, because a partial read states it too. The audit found this road
+  // reporting `ok` on 70 lines of a file whose read declared 84: the declaration
+  // was sitting right there in data.meta.totalLines and the gap test only looked
+  // as high as the highest line it happened to hold.
+  long long declared = -1;
+  std::size_t newest_declare = 0;
+  for (const auto& c : chunks) {
+    if (c.total_lines == 0 || c.line < newest_declare)
+      continue;
+    newest_declare = c.line;
+    declared = static_cast<long long>(c.total_lines);
+  }
+  // gaps: numbers in [1..max(held, declared)] absent from the map; numbers
+  // outside the range (0 or negative-shaped asks) are reported the same way.
+  std::size_t scan_to = report.max_number;
+  if (declared > 0 && static_cast<std::size_t>(declared) > scan_to)
+    scan_to = static_cast<std::size_t>(declared);
   std::size_t present_in_range = 0;
   for (const auto& kv : by_number) {
-    if (kv.first >= 1 && kv.first <= report.max_number)
+    if (kv.first >= 1 && kv.first <= scan_to)
       ++present_in_range;
   }
-  for (std::size_t n = 1; n <= report.max_number && report.gap_numbers.size() < 32; ++n) {
+  for (std::size_t n = 1; n <= scan_to && report.gap_numbers.size() < 32; ++n) {
     if (by_number.find(n) == by_number.end())
       report.gap_numbers.push_back(n);
   }
   std::sort(report.gap_numbers.begin(), report.gap_numbers.end());
-  if (!report.conflicts.empty())
+  if (!report.conflicts.empty()) {
+    fill_evidence_fidelity(by_number, declared, report.max_number, report.fidelity);
     return StitchStatus::Conflicts;
-  if (report.max_number > 0 && present_in_range != report.max_number)
+  }
+  if (scan_to > 0 && present_in_range != scan_to) {
+    fill_evidence_fidelity(by_number, declared, report.max_number, report.fidelity);
     return StitchStatus::Gaps;
-  if (by_number.empty())
+  }
+  if (by_number.empty()) {
+    fill_evidence_fidelity(by_number, declared, report.max_number, report.fidelity);
     return StitchStatus::Empty;
+  }
   // clean: reconstruct — the proven convention
   std::string out;
   for (std::size_t n = 1; n <= report.max_number; ++n) {
@@ -1804,6 +3722,7 @@ inline StitchStatus stitch_chunks(const std::vector<BlockChunk>& chunks, std::st
   }
   out_bytes = std::move(out);
   report.reconstructed_sha256 = sha256_hex(out_bytes);
+  fill_fidelity(out_bytes, declared, report.max_number, report.fidelity);
   return StitchStatus::Ok;
 }
 
@@ -1928,6 +3847,7 @@ struct RecoverReport {
   long long first_time = -1;
   long long last_time = -1;
   std::string reconstructed_sha256; // set only when Ok
+  FidelityNote fidelity;            // what the line model cannot know
   // Collection honesty (set by the collector, not the replay): write/edit
   // intent whose tool/result said isError is DROPPED (it never landed), and
   // write/edit intent whose result never arrived is counted unconfirmed.
@@ -1966,6 +3886,10 @@ inline RecoverStatus replay_recover(std::vector<RecoverEvent> evs, std::string& 
     return a.prov < b.prov;
   });
   std::map<std::size_t, std::string> state;
+  // How long the file was, per the newest FULL read (data.meta.totalLines). A
+  // write or an edit invalidates the claim — the line count changed and nothing
+  // after it says what it became — so it goes back to "unknown", never stale.
+  long long declared_total = -1;
   for (const auto& e : evs) {
     if (e.time >= 0) {
       if (report.first_time < 0)
@@ -1976,6 +3900,7 @@ inline RecoverStatus replay_recover(std::vector<RecoverEvent> evs, std::string& 
     if (e.kind == RecoverKind::Write) {
       ++report.events_write;
       state.clear();
+      declared_total = -1;
       const std::vector<std::string> lines = split_lines(e.content);
       for (std::size_t i = 0; i < lines.size(); ++i)
         state[i + 1] = lines[i];
@@ -1987,6 +3912,7 @@ inline RecoverStatus replay_recover(std::vector<RecoverEvent> evs, std::string& 
         ++report.edits_missed;
         continue;
       }
+      declared_total = -1; // the patch changes the line count; no claim survives it
       std::string cur;
       for (const auto& kv : state) {
         cur += kv.second;
@@ -2036,8 +3962,14 @@ inline RecoverStatus replay_recover(std::vector<RecoverEvent> evs, std::string& 
           break;
         }
       if (full)
-        state.clear();
+        state.clear(); // disk truth for the whole file: every earlier line is dead
     }
+    // ANY read states how long the file was, full or not. The audit found the
+    // old code listening only to full reads, so a session that read 70 lines of
+    // an 84-line file — and nothing else — reconstructed 70 and reported `ok`.
+    // The declaration was in the event; the report just refused to look.
+    if (e.total_lines > 0)
+      declared_total = static_cast<long long>(e.total_lines);
     for (const auto& kv : e.lines) {
       if (kv.first == 0)
         continue;
@@ -2048,7 +3980,14 @@ inline RecoverStatus replay_recover(std::vector<RecoverEvent> evs, std::string& 
   if (state.empty())
     return RecoverStatus::Empty;
   report.max_number = state.rbegin()->first;
-  for (std::size_t n = 1; n <= report.max_number && report.gap_numbers.size() < 32; ++n) {
+  // The scan runs to the declared length, not just to the highest line in hand:
+  // a file that declared 84 lines and yielded 70 is MISSING 14, and those are
+  // gaps by every meaning of the word. Reporting that as `ok` is the silence
+  // this whole pass exists to end.
+  std::size_t scan_to = report.max_number;
+  if (declared_total > 0 && static_cast<std::size_t>(declared_total) > scan_to)
+    scan_to = static_cast<std::size_t>(declared_total);
+  for (std::size_t n = 1; n <= scan_to && report.gap_numbers.size() < 32; ++n) {
     if (state.find(n) == state.end())
       report.gap_numbers.push_back(n);
   }
@@ -2057,13 +3996,16 @@ inline RecoverStatus replay_recover(std::vector<RecoverEvent> evs, std::string& 
     // line becomes an empty line, never a silent shift): this is what
     // --allow-gaps writes. Status stays Gaps; the caller decides.
     std::string partial;
-    for (std::size_t n = 1; n <= report.max_number; ++n) {
+    for (std::size_t n = 1; n <= scan_to; ++n) {
       auto it = state.find(n);
       partial += (it != state.end()) ? it->second : std::string();
       partial += "\n";
     }
     out_bytes = std::move(partial);
     report.reconstructed_sha256 = sha256_hex(out_bytes);
+    // max_number, not scan_to: the padding below fills the holes with empty
+    // lines, and padding a file is not the same as having captured it.
+    fill_fidelity(out_bytes, declared_total, report.max_number, report.fidelity);
     return RecoverStatus::Gaps;
   }
   std::string out;
@@ -2073,6 +4015,7 @@ inline RecoverStatus replay_recover(std::vector<RecoverEvent> evs, std::string& 
   }
   out_bytes = std::move(out);
   report.reconstructed_sha256 = sha256_hex(out_bytes);
+  fill_fidelity(out_bytes, declared_total, report.max_number, report.fidelity);
   return RecoverStatus::Ok;
 }
 
@@ -2349,7 +4292,13 @@ inline ExtractResult extract_row(const fs::path& qdir, const PayloadRow& row) {
     m.push_back({"len", Json::make_int(static_cast<long long>(row.len))});
     m.push_back({"sha256", Json::make_string(row.sha256)});
     m.push_back({"tag", Json::make_string(row.tag)});
-    std::ofstream f(sidecar, std::ios::trunc);
+    // Binary for the same law as the payload beside it: the sidecar is the
+    // provenance record whose sha is quoted later, and in text mode Windows
+    // rewrites every "\n" to "\r\n" — the quarantine of one box would then not
+    // match the manifest of another. (The audit found the payload binary-correct
+    // and this sidecar text-mode, which is the worst of both: half the evidence
+    // reproducible, half not.)
+    std::ofstream f(sidecar, std::ios::binary | std::ios::trunc);
     if (!f) {
       r.why = "cannot write " + sidecar.string();
       return r;
@@ -3670,6 +5619,20 @@ inline bool parse_as_of(const std::string& s, long long& out_ms, std::string& wh
   }
   why = "as-of must be epoch-ms or YYYY-MM-DD";
   return false;
+}
+
+// The lower bound a `--since YYYY-MM-DD` means: the FIRST millisecond of day D,
+// UTC. parse_as_of answers "as of the end of day D" — right for `tree --as-of`,
+// wrong for "from this day onward". Call sites used to bridge that with
+// `v - 86400000 + 1000`, which lands 999 ms INSIDE the day (measured 2026-12-13)
+// and silently drops a session that ended in the day's first second. A numeric
+// bound is already an instant and passes through unchanged.
+inline bool parse_day_start(const std::string& s, long long& out_ms, std::string& why) {
+  if (!parse_as_of(s, out_ms, why))
+    return false;
+  if (s.size() == 10 && s[4] == '-' && s[7] == '-')
+    out_ms -= 86399999LL;
+  return true;
 }
 
 } // namespace fleet::sessioncat

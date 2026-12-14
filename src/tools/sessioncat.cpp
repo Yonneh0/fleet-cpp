@@ -89,6 +89,11 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h> // _O_BINARY
+#include <io.h>    // _fileno, _setmode
+#endif
+
 namespace {
 
 namespace sc = fleet::sessioncat;
@@ -106,7 +111,7 @@ void usage(std::FILE* out) {
              "                [--origin root|subagent] [--parent S] [--since MS|DATE]\n"
              "                [--until MS|DATE] [--out FILE] [--strict] [--jsonl]\n"
              "                [--include GLOB] [--exclude GLOB]\n"
-             "  sessioncat detail <file> [--out FILE]\n"
+             "  sessioncat detail <file> [--out FILE] [--full]\n  sessioncat dump <session-file> --out DIR\n"
              "  sessioncat verify <quarantine-dir> [--out FILE]\n"
              "  sessioncat inventory <root> [--floor N] [--tag TAG] [--session ID]\n"
              "                [--out FILE] [--strict] [--jsonl] [--include GLOB]\n"
@@ -177,7 +182,12 @@ bool write_out(const std::string& text, const std::string& out_path, std::string
     std::fflush(stdout);
     return true;
   }
-  std::ofstream f(out_path, std::ios::trunc);
+  // Binary on purpose. In text mode Windows rewrites every "\n" to "\r\n", so
+  // the same index of the same corpus yields different bytes on the two
+  // platforms and any sha taken over an index artifact is platform-dependent.
+  // zstdcat.cpp:61-67 states the same law for the decoder's stdout; the audit
+  // of 2026-12-13 measured this tool's --out JSONL carrying 0d 0a row endings.
+  std::ofstream f(out_path, std::ios::binary | std::ios::trunc);
   if (!f) {
     why = "cannot write " + out_path;
     return false;
@@ -236,6 +246,21 @@ bool file_filters(const Args& a, std::vector<std::string>& include,
       return false;
     }
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// A reconstruction's "ok" is only as good as what the line model can see, and
+// the line model cannot see a file's final terminator, its line endings, or a
+// BOM (sessioncat.hpp, FidelityNote). So every stitch/recover report carries
+// the note in JSON (sc::fidelity_json, in the header, so both roads emit one
+// shape), and the notes are also spoken to stderr here: an operator who reads
+// only the word "ok" must still be told that the file's last byte was invented
+// by this tool.
+void fidelity_stderr(const char* who, const sc::FidelityNote& f) {
+  std::fprintf(stderr, "%s: line endings recovered: %s (%zu line(s) carried a \\r)\n", who,
+               f.line_endings.c_str(), f.crlf_lines);
+  for (const auto& n : f.notes)
+    std::fprintf(stderr, "%s: FIDELITY %s\n", who, n.c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -407,13 +432,11 @@ int cmd_search(const Args& a) {
   if (a.has("since")) {
     long long v = 0;
     std::string w;
-    if (!sc::parse_as_of(a.get("since"), v, w)) {
+    if (!sc::parse_day_start(a.get("since"), v, w)) {
       std::fprintf(stderr, "search: --since: %s\n", w.c_str());
       return 2;
     }
-    // a DATE bound means the START of that day (parse_as_of gives the end)
-    const bool date_bound = a.get("since").size() == 10 && a.get("since")[4] == '-';
-    since = date_bound ? v - 86400000LL + 1000 : v;
+    since = v; // a DATE bound is the FIRST millisecond of that day, UTC
   }
   if (a.has("until")) {
     long long v = 0;
@@ -521,72 +544,55 @@ int cmd_detail(const Args& a) {
     std::fprintf(stderr, "detail: %s\n", why.c_str());
     return 1;
   }
-  auto msg_arr = [](const std::vector<sc::DetailMessage>& msgs) {
-    std::vector<Json> out;
-    for (const auto& m : msgs) {
-      std::vector<Json::Pair> p;
-      p.push_back({"line", Json::make_int(static_cast<long long>(m.line))});
-      p.push_back({"time", Json::make_int(m.time)});
-      p.push_back({"text", Json::make_string(m.text)});
-      p.push_back({"truncated", Json::make_bool(m.truncated)});
-      out.push_back(Json::make_object(std::move(p)));
-    }
-    return Json::make_array(std::move(out));
-  };
-  std::vector<Json> calls;
-  for (const auto& c : d.tool_calls) {
-    std::vector<Json::Pair> p;
-    p.push_back({"line", Json::make_int(static_cast<long long>(c.line))});
-    p.push_back({"time", Json::make_int(c.time)});
-    p.push_back({"name", Json::make_string(c.name)});
-    p.push_back({"call_id", Json::make_string(c.call_id)});
-    p.push_back({"args", Json::make_string(c.args)});
-    p.push_back({"args_truncated", Json::make_bool(c.args_truncated)});
-    p.push_back({"file", Json::make_string(c.file)});
-    calls.push_back(Json::make_object(std::move(p)));
-  }
-  std::vector<Json> results;
-  for (const auto& r : d.tool_results) {
-    std::vector<Json::Pair> p;
-    p.push_back({"line", Json::make_int(static_cast<long long>(r.line))});
-    p.push_back({"time", Json::make_int(r.time)});
-    p.push_back({"call_id", Json::make_string(r.call_id)});
-    p.push_back({"preview", Json::make_string(r.preview)});
-    p.push_back({"truncated", Json::make_bool(r.truncated)});
-    results.push_back(Json::make_object(std::move(p)));
-  }
-  std::vector<Json> files;
-  for (const auto& f : d.files)
-    files.push_back(Json::make_string(f));
-  std::vector<Json::Pair> root_obj;
-  root_obj.push_back({"file", Json::make_string(d.file)});
-  root_obj.push_back({"session_id", Json::make_string(d.session_id)});
-  root_obj.push_back({"cwd", Json::make_string(d.cwd)});
-  root_obj.push_back({"created", Json::make_string(d.created)});
-  root_obj.push_back({"total_events", Json::make_int(static_cast<long long>(d.total_events))});
-  root_obj.push_back({"salvaged_lines", Json::make_int(static_cast<long long>(d.salvaged_lines))});
-  root_obj.push_back({"user_messages", msg_arr(d.user_messages)});
-  root_obj.push_back({"assistant_messages", msg_arr(d.assistant_messages)});
-  root_obj.push_back({"tool_calls", Json::make_array(std::move(calls))});
-  root_obj.push_back({"tool_results", Json::make_array(std::move(results))});
-  root_obj.push_back({"files", Json::make_array(std::move(files))});
-  std::vector<Json::Pair> totals;
-  totals.push_back({"user_messages", Json::make_int(static_cast<long long>(d.user_messages_total))});
-  totals.push_back(
-      {"assistant_messages", Json::make_int(static_cast<long long>(d.assistant_messages_total))});
-  totals.push_back({"tool_calls", Json::make_int(static_cast<long long>(d.tool_calls_total))});
-  totals.push_back({"tool_results", Json::make_int(static_cast<long long>(d.tool_results_total))});
-  root_obj.push_back({"totals", Json::make_object(std::move(totals))});
-  std::vector<Json::Pair> caps;
-  caps.push_back({"text", Json::make_int(static_cast<long long>(sc::kDetailTextCap))});
-  caps.push_back({"args", Json::make_int(static_cast<long long>(sc::kDetailArgsCap))});
-  caps.push_back({"result_preview", Json::make_int(static_cast<long long>(sc::kDetailResultCap))});
-  caps.push_back({"rows_per_type", Json::make_int(static_cast<long long>(sc::kDetailRowsCap))});
-  root_obj.push_back({"caps", Json::make_object(std::move(caps))});
+  // ONE serializer for both doors (the CLI here, /api/sessions/detail in
+  // sessionweb). It used to be two hand-copied emitters of different shapes.
+  // --full lifts every cap: the preview road and the recovery road are the same
+  // code, differing only in how much of the file they are allowed to show.
+  const sc::DetailOptions o = a.has("full") ? sc::DetailOptions::full() : sc::DetailOptions{};
   std::string why2;
-  if (!write_out(Json::make_object(std::move(root_obj)).dump(), a.get("out"), why2)) {
+  if (!write_out(sc::detail_to_json(d, o), a.get("out"), why2)) {
     std::fprintf(stderr, "detail: %s\n", why2.c_str());
     return 1;
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
+// dump — the whole-session recovery road (events verbatim + transcript + manifest)
+// ---------------------------------------------------------------------------
+int cmd_dump(const Args& a) {
+  if (a.positional.empty()) {
+    std::fputs("dump: <session-file> is required\n", stderr);
+    return 2;
+  }
+  const std::string out_dir = a.get("out");
+  if (out_dir.empty()) {
+    std::fputs("dump: --out DIR is required (the recovery dir; it must not sit inside "
+               "the session file's own directory)\n",
+               stderr);
+    return 2;
+  }
+  sc::DumpReport rep;
+  std::string why;
+  if (!sc::dump_session(a.positional[0], out_dir, rep, why)) {
+    std::fprintf(stderr, "dump: %s\n", why.c_str());
+    return 1;
+  }
+  if (!quiet_mode(a)) {
+    std::fprintf(stderr,
+                 "dump: %s\n  events.jsonl %llu bytes (sha256 %s…)\n  transcript %zu rows\n"
+                 "  manifest  %s\n",
+                 rep.out_dir.c_str(),
+                 static_cast<unsigned long long>(rep.decoded_bytes),
+                 rep.stream_sha256.substr(0, 16).c_str(), rep.transcript_rows,
+                 rep.manifest_path.c_str());
+    if (rep.salvaged_lines != 0)
+      std::fprintf(stderr,
+                   "  NOTE %zu line(s) in this file carry unpaired surrogates; events.jsonl keeps "
+                   "them verbatim, the parse roads replace them with U+FFFD\n",
+                   rep.salvaged_lines);
+    if (rep.bom_present)
+      std::fprintf(stderr, "  NOTE the decoded stream opens with a UTF-8 BOM\n");
   }
   return 0;
 }
@@ -959,18 +965,32 @@ int cmd_stitch(const Args& a) {
   for (const auto& c : report.conflicts)
     conflicts.push_back(Json::make_string(c));
   rep.push_back({"conflicts", Json::make_array(std::move(conflicts))});
+  // The note goes with EVERY status, not just Ok: the refusal is where an
+  // operator needs to know how long the file was and how far the evidence
+  // reaches. The sha256/output pair is the only Ok-exclusive part, because a
+  // refusal has neither.
+  sc::fidelity_json(rep, report.fidelity);
+  fidelity_stderr("stitch", report.fidelity);
   if (status == sc::StitchStatus::Ok) {
     rep.push_back({"sha256", Json::make_string(report.reconstructed_sha256)});
     rep.push_back({"output", Json::make_string(out_path.string())});
   }
   if (status != sc::StitchStatus::Ok) {
-    // an anomaly is REPORTED and the write is refused — never patched, never picked
+    // an anomaly is REPORTED and the write is refused — never patched, never
+    // picked. --report is honored HERE too: a refusal is exactly when the report
+    // is worth keeping (a conflict list runs to hundreds of entries), and
+    // splattering it across a terminal instead is how the answer gets lost.
+    const std::string rep_path = a.get("report");
     std::string why2;
-    write_out(Json::make_object(std::move(rep)).dump(), "", why2); // stdout: the report
-    std::fprintf(stderr, "stitch: %s — the reconstruction is refused\n",
+    if (!write_out(Json::make_object(std::move(rep)).dump(), rep_path, why2)) {
+      std::fprintf(stderr, "stitch: %s\n", why2.c_str());
+      return 1;
+    }
+    std::fprintf(stderr, "stitch: %s — the reconstruction is refused%s\n",
                  status == sc::StitchStatus::Empty  ? "no numbered block matches the path"
                  : status == sc::StitchStatus::Gaps ? "the line numbers leave gaps"
-                                                    : "duplicate reads disagree");
+                                                    : "duplicate reads disagree",
+                 rep_path.empty() ? "" : ("; report written to " + rep_path).c_str());
     return 1;
   }
   if (!dry_run) {
@@ -1118,6 +1138,8 @@ int cmd_recover(const Args& a) {
   jrep.push_back({"gap_numbers", Json::make_array(std::move(gaps))});
   jrep.push_back({"first_time", Json::make_int(rep.first_time)});
   jrep.push_back({"last_time", Json::make_int(rep.last_time)});
+  sc::fidelity_json(jrep, rep.fidelity);
+  fidelity_stderr("recover", rep.fidelity);
   const bool write_ok =
       (status == sc::RecoverStatus::Ok) || (status == sc::RecoverStatus::Gaps && allow_gaps);
   if (write_ok && !dry_run) {
@@ -1141,12 +1163,18 @@ int cmd_recover(const Args& a) {
       jrep.push_back({"sha256", Json::make_string(sc::sha256_hex(reconstructed))});
   }
   if (!write_ok) {
+    // Same law as stitch: --report is honored on the refusal, where it matters.
+    const std::string rep_path = a.get("report");
     std::string why2;
-    write_out(Json::make_object(std::move(jrep)).dump(), "", why2); // stdout: the report
-    std::fprintf(stderr, "recover: %s — no file was written\n",
+    if (!write_out(Json::make_object(std::move(jrep)).dump(), rep_path, why2)) {
+      std::fprintf(stderr, "recover: %s\n", why2.c_str());
+      return 1;
+    }
+    std::fprintf(stderr, "recover: %s — no file was written%s\n",
                  status == sc::RecoverStatus::Empty
                      ? "no write, edit, or read evidence matches the path"
-                     : "gaps or missed edits remain (pass --allow-gaps to write anyway)");
+                     : "gaps or missed edits remain (pass --allow-gaps to write anyway)",
+                 rep_path.empty() ? "" : ("; report written to " + rep_path).c_str());
     return 1;
   }
   std::string why2;
@@ -1267,6 +1295,14 @@ int main(int argc, char** argv) {
     usage(stderr);
     return 2;
   }
+#ifdef _WIN32
+  // The byte-faithfulness law of zstdcat.cpp:61-67, applied to this tool's own
+  // stdout. With the default text mode, a `--jsonl` stream piped to a file
+  // arrives with \r\n endings on Windows and \n endings on Linux — measured
+  // 2026-12-13 — so an index captured here is not byte-reproducible anywhere
+  // else. Forensic output is bytes, not display text.
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
   const std::string cmd = argv[1];
   if (cmd == "help" || cmd == "-h" || cmd == "--help") {
     usage(stdout);
@@ -1283,6 +1319,8 @@ int main(int argc, char** argv) {
     return cmd_search(a);
   if (cmd == "detail")
     return cmd_detail(a);
+  if (cmd == "dump")
+    return cmd_dump(a);
   if (cmd == "verify")
     return cmd_verify(a);
   if (cmd == "inventory")

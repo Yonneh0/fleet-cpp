@@ -21,14 +21,21 @@
 //   * /api/sessions/stitch reports gaps/conflicts and NEVER silently patches or
 //     picks winners; an anomaly refuses the write.
 //
-// usage: sessionweb <corpus-root> [port] [quarantine-dir]
+// usage: sessionweb <corpus-root> [port] [quarantine-dir] [--store <memoryd store root>]
 //   corpus-root     directory to index (session *.zstd files, recursively)
 //   port            listen port (default 9333); binds 127.0.0.1 only
 //   quarantine-dir  extract/stitch output (default <tmp>/sessioncat-quarantine)
+//   --store         a memoryd store root to ALSO serve: the sessions memoryd has
+//                   consolidated (sessions/index.jsonl + blobs/) become readable at
+//                   /api/store/sessions and /api/store/sessions/detail, through the
+//                   same parser and serializer a corpus file uses — one renderer, so
+//                   a session does not look different because of which half of the
+//                   system happens to hold its bytes.
 //
 // The page is served from the static web root at /sessions.html.
 #include "core/http_server.hpp"
 #include "tools/sessioncat.hpp"
+#include "tools/store_sessions.hpp"
 #include "tools/sessionweb_policy.hpp"
 
 #include <algorithm>
@@ -40,6 +47,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -47,6 +55,7 @@
 #include <vector>
 
 namespace sc = fleet::sessioncat;
+namespace ss = fleet::storesess;
 namespace fs = std::filesystem;
 using fleet::Json;
 using fleet::http::Request;
@@ -60,6 +69,10 @@ namespace {
 struct Config {
   fs::path corpus_root;
   fs::path quarantine_dir;
+  // A memoryd store root to ALSO read (its sessions/ tables and blobs/). Empty means
+  // the consolidated doors answer 503 with the reason — a different sentence from an
+  // empty list: "not wired up on this host" versus "nothing has ever been pushed".
+  fs::path store_root;
 };
 Config g_cfg;
 
@@ -213,70 +226,15 @@ void handle_detail(const Request& req, Response& res) {
     res = error_res(500, "detail: " + why);
     return;
   }
-  auto msg_arr = [](const std::vector<sc::DetailMessage>& msgs) {
-    std::vector<Json> out;
-    for (const auto& m : msgs) {
-      std::vector<Json::Pair> p;
-      p.push_back({"line", Json::make_int(static_cast<long long>(m.line))});
-      p.push_back({"time", Json::make_int(m.time)});
-      p.push_back({"text", Json::make_string(m.text)});
-      p.push_back({"truncated", Json::make_bool(m.truncated)});
-      out.push_back(Json::make_object(std::move(p)));
-    }
-    return Json::make_array(std::move(out));
-  };
-  std::vector<Json> calls;
-  for (const auto& c : d.tool_calls) {
-    std::vector<Json::Pair> p;
-    p.push_back({"line", Json::make_int(static_cast<long long>(c.line))});
-    p.push_back({"time", Json::make_int(c.time)});
-    p.push_back({"name", Json::make_string(c.name)});
-    p.push_back({"call_id", Json::make_string(c.call_id)});
-    p.push_back({"args", Json::make_string(c.args)});
-    p.push_back({"args_truncated", Json::make_bool(c.args_truncated)});
-    p.push_back({"file", Json::make_string(c.file)});
-    calls.push_back(Json::make_object(std::move(p)));
-  }
-  std::vector<Json> results;
-  for (const auto& r : d.tool_results) {
-    std::vector<Json::Pair> p;
-    p.push_back({"line", Json::make_int(static_cast<long long>(r.line))});
-    p.push_back({"time", Json::make_int(r.time)});
-    p.push_back({"call_id", Json::make_string(r.call_id)});
-    p.push_back({"preview", Json::make_string(r.preview)});
-    p.push_back({"truncated", Json::make_bool(r.truncated)});
-    results.push_back(Json::make_object(std::move(p)));
-  }
-  std::vector<Json> files;
-  for (const auto& f : d.files)
-    files.push_back(Json::make_string(f));
-  std::vector<Json::Pair> root_obj;
-  root_obj.push_back({"file", Json::make_string(d.file)});
-  root_obj.push_back({"session_id", Json::make_string(d.session_id)});
-  root_obj.push_back({"cwd", Json::make_string(d.cwd)});
-  root_obj.push_back({"created", Json::make_string(d.created)});
-  root_obj.push_back({"total_events", Json::make_int(static_cast<long long>(d.total_events))});
-  root_obj.push_back({"salvaged_lines", Json::make_int(static_cast<long long>(d.salvaged_lines))});
-  root_obj.push_back({"user_messages", msg_arr(d.user_messages)});
-  root_obj.push_back({"assistant_messages", msg_arr(d.assistant_messages)});
-  root_obj.push_back({"tool_calls", Json::make_array(std::move(calls))});
-  root_obj.push_back({"tool_results", Json::make_array(std::move(results))});
-  root_obj.push_back({"files", Json::make_array(std::move(files))});
-  std::vector<Json::Pair> totals;
-  totals.push_back(
-      {"user_messages", Json::make_int(static_cast<long long>(d.user_messages_total))});
-  totals.push_back(
-      {"assistant_messages", Json::make_int(static_cast<long long>(d.assistant_messages_total))});
-  totals.push_back({"tool_calls", Json::make_int(static_cast<long long>(d.tool_calls_total))});
-  totals.push_back({"tool_results", Json::make_int(static_cast<long long>(d.tool_results_total))});
-  root_obj.push_back({"totals", Json::make_object(std::move(totals))});
-  std::vector<Json::Pair> caps;
-  caps.push_back({"text", Json::make_int(static_cast<long long>(sc::kDetailTextCap))});
-  caps.push_back({"args", Json::make_int(static_cast<long long>(sc::kDetailArgsCap))});
-  caps.push_back({"result_preview", Json::make_int(static_cast<long long>(sc::kDetailResultCap))});
-  caps.push_back({"rows_per_type", Json::make_int(static_cast<long long>(sc::kDetailRowsCap))});
-  root_obj.push_back({"caps", Json::make_object(std::move(caps))});
-  res = json_res(200, Json::make_object(std::move(root_obj)).dump());
+  // The SAME serializer the CLI's `detail` command runs (sessioncat.hpp). The
+  // page and the CLI therefore cannot disagree about a session's shape; the
+  // audit of 2026-12-13 found two hand-copied emitters here, and the web copy
+  // was the one silently missing reasoning, images, plans, Q&A and coverage.
+  // ?full=1 lifts every cap: the page's "recover this session" action.
+  const bool full = q.count("full") != 0 &&
+                    (q.at("full") == "1" || q.at("full") == "true" || q.at("full") == "yes");
+  const sc::DetailOptions o = full ? sc::DetailOptions::full() : sc::DetailOptions{};
+  res = json_res(200, sc::detail_to_json(d, o));
 }
 
 // ---------------------------------------------------------------------------
@@ -470,6 +428,11 @@ void handle_stitch(const Request& req, Response& res) {
   for (const auto& c : report.conflicts)
     conflicts.push_back(Json::make_string(c));
   rep.push_back({"conflicts", Json::make_array(std::move(conflicts))});
+  // Same note, both statuses — including the 409 refusals, where the caller most
+  // needs to know WHY (a declared 84-line file whose evidence holds 70 is a
+  // different repair than a mid-file hole). One serializer in the header, so the
+  // door and the CLI cannot drift into two shapes of the same claim.
+  sc::fidelity_json(rep, report.fidelity);
 
   if (status == sc::StitchStatus::Ok) {
     // derived content is evidence — it lands in the quarantine dir, never the tree
@@ -495,31 +458,356 @@ void handle_stitch(const Request& req, Response& res) {
                  Json::make_object(std::move(rep)).dump());
 }
 
+// ---------------------------------------------------------------------------
+// The consolidated road: sessions that live in a memoryd store (sessions/index.jsonl
+// + blobs/) rather than as .zstd files under the corpus root. This is the point of
+// pushing sessions at all — they have to be readable here, not only restorable.
+//
+// It reads the FILES, never the daemon: a consolidated session must be readable with
+// memoryd stopped, and asking the daemon would make the page depend on a process
+// whose job is to be busy draining. Where an object lives is asked of session_wire
+// (tools/store_sessions.hpp), so the reader and the writer cannot disagree about the
+// fan-out.
+//
+// The detail road answers with EXACTLY detail_to_json's shape — the same call the
+// ?file= door and the CLI make — so there is ONE renderer and a session does not
+// look different because of which half of the system holds its bytes. The store-only
+// facts (declared versus held, the attachment account) ride on /api/store/sessions,
+// which the page loads for its list.
+//
+// Same law as the file road: it binds 127.0.0.1 only, answers are bounded, and
+// truncation is flagged rather than hidden.
+// ---------------------------------------------------------------------------
+std::mutex g_store_mu;
+std::shared_ptr<ss::Store> g_store;  // the parsed tables, re-read when they change
+std::string g_store_sig;
+
+// The cache key is the tables' own fingerprint (size + last write), not a TTL: the
+// drain appends while the page is open, and "refresh to see the session that landed
+// a second ago" is the behaviour the operator expects.
+std::string store_signature() {
+  std::string sig;
+  for (const char* t : {"sessions/index.jsonl", "sessions/manifests.jsonl",
+                        "sessions/objects.jsonl"}) {
+    std::error_code ec;
+    const fs::path p = g_cfg.store_root / t;
+    const auto sz = fs::file_size(p, ec);
+    if (ec) {
+      sig += "absent|";
+      continue;
+    }
+    const auto wt = fs::last_write_time(p, ec);
+    sig += std::to_string(static_cast<unsigned long long>(sz)) + "@" +
+           std::to_string(wt.time_since_epoch().count()) + "|";
+  }
+  return sig;
+}
+
+std::shared_ptr<ss::Store> store_cached(std::string& why) {
+  std::lock_guard<std::mutex> lk(g_store_mu);
+  const std::string sig = store_signature();
+  if (g_store && g_store_sig == sig)
+    return g_store;
+  auto fresh = std::make_shared<ss::Store>();
+  if (!ss::load(g_cfg.store_root, *fresh, why))
+    return nullptr;
+  g_store = fresh;
+  g_store_sig = sig;
+  return g_store;
+}
+
+Json store_object_json(const ss::Attachment& a) {
+  std::vector<Json::Pair> p;
+  p.push_back({"id", Json::make_string(a.id)});
+  p.push_back({"declared", Json::make_bool(a.declared)});
+  p.push_back({"row_present", Json::make_bool(a.row_present)});
+  // MEASURED here: a row claiming an object the disk does not have answers "absent".
+  p.push_back({"held", Json::make_bool(a.held)});
+  p.push_back({"bytes_declared", Json::make_uint(a.bytes_declared)});
+  p.push_back({"bytes_on_disk", Json::make_uint(a.bytes_on_disk)});
+  p.push_back({"chunks_total", Json::make_uint(a.chunks_total)});
+  p.push_back({"chunks_seen", Json::make_uint(a.chunks_seen)});
+  p.push_back({"complete", Json::make_bool(a.complete)});
+  p.push_back({"hash_agrees", Json::make_bool(a.hash_agrees)});
+  if (!a.why.empty())
+    p.push_back({"why", Json::make_string(a.why)});
+  return Json::make_object(std::move(p));
+}
+
+// GET /api/store/sessions — every consolidated session with the store's own account:
+// chunks and bytes HELD (summed from the rows that arrived), chunks and bytes
+// DECLARED by the pusher's manifest, and the attachment account. A session with no
+// manifest yet answers manifest:false — completeness UNKNOWN, which is not the claim
+// "complete", and the page says so.
+void handle_store_sessions(const Request& req, Response& res) {
+  if (req.method != "GET") {
+    res = error_res(405, "use GET");
+    return;
+  }
+  if (g_cfg.store_root.empty()) {
+    res = error_res(503, "this host has no session store: start it with --store <store root>");
+    return;
+  }
+  std::string why;
+  const auto store = store_cached(why);
+  if (!store) {
+    res = error_res(503, "cannot read the store at " + g_cfg.store_root.string() + ": " + why);
+    return;
+  }
+  std::vector<Json::Pair> root;
+  root.push_back({"store_root", Json::make_string(g_cfg.store_root.string())});
+  std::vector<Json> rows;
+  std::uint64_t bytes_held_total = 0, bytes_declared_total = 0;
+  for (const ss::Session& s : store->sessions) {
+    std::vector<Json::Pair> p;
+    p.push_back({"session", Json::make_string(s.label)});
+    p.push_back({"chunks_held", Json::make_uint(static_cast<std::uint64_t>(s.chunks.size()))});
+    p.push_back({"bytes_held", Json::make_uint(s.bytes_held)});
+    p.push_back({"chunks_declared", Json::make_uint(s.chunks_declared)});
+    p.push_back({"bytes_declared", Json::make_uint(s.bytes_declared)});
+    p.push_back({"manifest", Json::make_bool(s.manifest_present)});
+    p.push_back({"stream_sha256", Json::make_string(s.stream_sha256)});
+    // ARITHMETIC, and named as such. Comparing chunk COUNTS was the first version of
+    // this field and it lied: measured on the reference corpus a session held 6,814
+    // rows for a stream its manifest declared in 6,810, and was still 114,689 bytes
+    // short of its own declared content. Only the hash says more, and /api/store/
+    // sessions/verify is where that is paid for.
+    p.push_back({"covers_declared", Json::make_bool(s.covers_declared())});
+    std::vector<Json> atts;
+    std::uint64_t att_held = 0;
+    for (const std::string& id : s.attachments) {
+      const auto it = store->objects.find(id);
+      const bool held = it != store->objects.end() && it->second.held;
+      if (held)
+        ++att_held;
+      std::vector<Json::Pair> ap;
+      ap.push_back({"id", Json::make_string(id)});
+      ap.push_back({"held", Json::make_bool(held)});
+      if (it != store->objects.end()) {
+        ap.push_back({"bytes", Json::make_uint(it->second.bytes_declared)});
+        if (!it->second.why.empty())
+          ap.push_back({"why", Json::make_string(it->second.why)});
+      } else {
+        ap.push_back({"why", Json::make_string("no chunk of this object has ever arrived")});
+      }
+      atts.push_back(Json::make_object(std::move(ap)));
+    }
+    p.push_back({"attachments", Json::make_array(std::move(atts))});
+    p.push_back({"attachments_held", Json::make_uint(att_held)});
+    if (!s.notes.empty()) {
+      std::vector<Json> ns;
+      for (const std::string& n : s.notes)
+        ns.push_back(Json::make_string(n));
+      p.push_back({"notes", Json::make_array(std::move(ns))});
+    }
+    rows.push_back(Json::make_object(std::move(p)));
+    bytes_held_total += s.bytes_held;
+    bytes_declared_total += s.bytes_declared;
+  }
+  root.push_back({"sessions", Json::make_array(std::move(rows))});
+  std::vector<Json> objs;
+  std::uint64_t obj_held = 0;
+  for (const auto& kv : store->objects) {
+    if (kv.second.held)
+      ++obj_held;
+    objs.push_back(store_object_json(kv.second));
+  }
+  root.push_back({"objects", Json::make_array(std::move(objs))});
+  root.push_back(
+      {"session_count", Json::make_uint(static_cast<std::uint64_t>(store->sessions.size()))});
+  root.push_back({"bytes_held_total", Json::make_uint(bytes_held_total)});
+  root.push_back({"bytes_declared_total", Json::make_uint(bytes_declared_total)});
+  root.push_back(
+      {"attachment_count", Json::make_uint(static_cast<std::uint64_t>(store->objects.size()))});
+  root.push_back({"attachments_held_total", Json::make_uint(obj_held)});
+  root.push_back({"rows_bad", Json::make_uint(store->rows_bad)});
+  std::vector<Json> notes;
+  for (const std::string& n : store->notes)
+    notes.push_back(Json::make_string(n));
+  root.push_back({"notes", Json::make_array(std::move(notes))});
+  res = json_res(200, Json::make_object(std::move(root)).dump());
+}
+
+// GET /api/store/sessions/detail?session=<label>  [&full=1]
+// Rebuild the transcript from its blobs, then run the SHARED parse and serializer, so
+// a consolidated session renders exactly like the file it was pushed from. Assembly
+// refuses by name when a chunk's bytes contradict the sha its row recorded; absent
+// chunks are answered with the gap named instead of a transcript that looks whole.
+void handle_store_detail(const Request& req, Response& res) {
+  if (req.method != "GET") {
+    res = error_res(405, "use GET");
+    return;
+  }
+  if (g_cfg.store_root.empty()) {
+    res = error_res(503, "this host has no session store: start it with --store <store root>");
+    return;
+  }
+  const auto q = query_of(req);
+  const auto it = q.find("session");
+  if (it == q.end() || it->second.empty()) {
+    res = error_res(400, "query needs ?session=<label as pushed>; /api/store/sessions lists them");
+    return;
+  }
+  std::string why;
+  const auto store = store_cached(why);
+  if (!store) {
+    res = error_res(503, "cannot read the store at " + g_cfg.store_root.string() + ": " + why);
+    return;
+  }
+  const ss::Session* s = store->find(it->second);
+  if (s == nullptr) {
+    res = error_res(404, "no session \"" + it->second + "\" in this store; /api/store/sessions "
+                         "lists every label it holds");
+    return;
+  }
+  const bool full = q.count("full") != 0 &&
+                    (q.at("full") == "1" || q.at("full") == "true" || q.at("full") == "yes");
+  ss::Assembly as;
+  if (!ss::assemble(*store, *s, full ? 0 : (64ull << 20), as, why)) {
+    std::vector<Json::Pair> p;
+    p.push_back({"error", Json::make_string(why)});
+    p.push_back({"session", Json::make_string(s->label)});
+    std::vector<Json> miss, mism, unh;
+    for (const std::string& m : as.missing)
+      miss.push_back(Json::make_string(m));
+    for (const std::string& m : as.mismatched)
+      mism.push_back(Json::make_string(m));
+    for (const std::string& m : as.unhashed)
+      unh.push_back(Json::make_string(m));
+    p.push_back({"chunks_missing", Json::make_array(std::move(miss))});
+    p.push_back({"chunks_mismatched", Json::make_array(std::move(mism))});
+    p.push_back({"chunks_unhashed", Json::make_array(std::move(unh))});
+    res = json_res(409, Json::make_object(std::move(p)).dump());
+    return;
+  }
+  sc::SessionDetail d;
+  if (!sc::parse_session_detail_text(fs::path(s->label), as.text, d, why)) {
+    res = error_res(500, "detail: " + why);
+    return;
+  }
+  const sc::DetailOptions o = full ? sc::DetailOptions::full() : sc::DetailOptions{};
+  res = json_res(200, sc::detail_to_json(d, o));
+}
+
+// GET /api/store/sessions/verify?session=<label>
+// The one door that can answer "is this the session that was pushed": rebuild every
+// chunk, hash the result, compare against the stream hash the pusher declared. Paid per
+// session because it reads every byte of it — a list cannot afford this, which is
+// exactly why the list answer above is arithmetic and says so.
+void handle_store_verify(const Request& req, Response& res) {
+  if (req.method != "GET") {
+    res = error_res(405, "use GET");
+    return;
+  }
+  if (g_cfg.store_root.empty()) {
+    res = error_res(503, "this host has no session store: start it with --store <store root>");
+    return;
+  }
+  const auto q = query_of(req);
+  const auto it = q.find("session");
+  if (it == q.end() || it->second.empty()) {
+    res = error_res(400, "query needs ?session=<label as pushed>; /api/store/sessions lists them");
+    return;
+  }
+  std::string why;
+  const auto store = store_cached(why);
+  if (!store) {
+    res = error_res(503, "cannot read the store at " + g_cfg.store_root.string() + ": " + why);
+    return;
+  }
+  const ss::Session* s = store->find(it->second);
+  if (s == nullptr) {
+    res = error_res(404, "no session \"" + it->second + "\" in this store; /api/store/sessions "
+                         "lists every label it holds");
+    return;
+  }
+  ss::StreamProof p;
+  ss::Assembly as;
+  if (!ss::verify_stream(*store, *s, p, as, why)) {
+    res = error_res(409, "cannot rebuild this session to hash it: " + why);
+    return;
+  }
+  std::vector<Json::Pair> out;
+  out.push_back({"session", Json::make_string(s->label)});
+  out.push_back({"has_declaration", Json::make_bool(p.has_declaration)});
+  out.push_back({"declared_sha256", Json::make_string(p.declared_sha)});
+  out.push_back({"assembled_sha256", Json::make_string(p.assembled_sha)});
+  // False with a reason when there is no declaration to compare against — UNKNOWN, not
+  // a verdict.
+  out.push_back({"agrees", Json::make_bool(p.agrees)});
+  out.push_back({"assembled_bytes", Json::make_uint(p.assembled_bytes)});
+  out.push_back({"declared_bytes", Json::make_uint(p.declared_bytes)});
+  out.push_back({"bytes_off_declared", Json::make_int(static_cast<long long>(p.bytes_off_declared))});
+  out.push_back({"chunks_held", Json::make_uint(static_cast<std::uint64_t>(s->chunks.size()))});
+  out.push_back({"chunks_declared", Json::make_uint(s->chunks_declared)});
+  if (!as.missing.empty()) {
+    std::vector<Json> miss;
+    for (const std::string& m : as.missing)
+      miss.push_back(Json::make_string(m));
+    out.push_back({"chunks_missing", Json::make_array(std::move(miss))});
+  }
+  if (!as.unhashed.empty()) {
+    std::vector<Json> unh;
+    for (const std::string& m : as.unhashed)
+      unh.push_back(Json::make_string(m));
+    out.push_back({"chunks_unhashed", Json::make_array(std::move(unh))});
+  }
+  res = json_res(200, Json::make_object(std::move(out)).dump());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::fprintf(stderr, "sessionweb — SF-3 extraction/management host\n"
-                         "usage: sessionweb <corpus-root> [port] [quarantine-dir]\n");
+                         "usage: sessionweb <corpus-root> [port] [quarantine-dir] "
+                         "[--store <memoryd store root>]\n");
     return 2;
   }
-  g_cfg.corpus_root = argv[1];
+  // Flags come out of argv first, so every existing positional invocation keeps its
+  // exact meaning.
+  std::vector<std::string> pos;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--store") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "sessionweb: --store wants a memoryd store root directory\n");
+        return 2;
+      }
+      g_cfg.store_root = argv[++i];
+    } else {
+      pos.push_back(a);
+    }
+  }
+  if (pos.empty()) {
+    std::fprintf(stderr, "sessionweb: a corpus root is required\n");
+    return 2;
+  }
+  g_cfg.corpus_root = pos[0];
   int port = 9333;
-  if (argc >= 3) {
+  if (pos.size() >= 2) {
     try {
-      port = std::stoi(argv[2]);
+      port = std::stoi(pos[1]);
     } catch (...) {
       port = 9333;
     }
   }
-  if (argc >= 4) {
-    g_cfg.quarantine_dir = argv[3];
+  if (pos.size() >= 3) {
+    g_cfg.quarantine_dir = pos[2];
   } else {
     g_cfg.quarantine_dir = fs::temp_directory_path() / "sessioncat-quarantine";
   }
   std::error_code ec;
   if (!fs::is_directory(g_cfg.corpus_root, ec)) {
-    std::fprintf(stderr, "sessionweb: corpus root \"%s\" is not a directory\n", argv[1]);
+    std::fprintf(stderr, "sessionweb: corpus root \"%s\" is not a directory\n",
+                 g_cfg.corpus_root.string().c_str());
+    return 1;
+  }
+  // --store was asked for explicitly, so a store that is not there is refused at
+  // startup — loudly — instead of answering an empty session list on every refresh.
+  if (!g_cfg.store_root.empty() && !fs::is_directory(g_cfg.store_root, ec)) {
+    std::fprintf(stderr, "sessionweb: store root \"%s\" is not a directory\n",
+                 g_cfg.store_root.string().c_str());
     return 1;
   }
   fleet::httpsrv::Server srv;
@@ -528,6 +816,9 @@ int main(int argc, char** argv) {
   srv.route("/api/sessions/inventory", handle_inventory);
   srv.route("/api/sessions/extract", handle_extract);
   srv.route("/api/sessions/stitch", handle_stitch);
+  srv.route("/api/store/sessions", handle_store_sessions);
+  srv.route("/api/store/sessions/detail", handle_store_detail);
+  srv.route("/api/store/sessions/verify", handle_store_verify);
   // F0: the static-restriction gate — one line, no door literals. The policy is the
   // allowlist the header hands to the Server; the check sits inside serve_static
   // (after the traversal refusals, before the file open), and routes are consulted
@@ -545,6 +836,8 @@ int main(int argc, char** argv) {
   }
   std::printf("sessionweb: corpus %s\n", g_cfg.corpus_root.string().c_str());
   std::printf("sessionweb: quarantine %s\n", g_cfg.quarantine_dir.string().c_str());
+  if (!g_cfg.store_root.empty())
+    std::printf("sessionweb: store  %s\n", g_cfg.store_root.string().c_str());
   std::printf("sessionweb: page  http://127.0.0.1:%d/sessions.html\n", srv.chosen_port());
   std::fflush(stdout);
   for (;;)

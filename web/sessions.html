@@ -39,6 +39,13 @@
         <div class="meta">
           session forensics · browse · recover instructions · extract · stitch · SF-3
         </div>
+        <div class="meta">
+          Two sources, one renderer: the corpus files on this disk, and the sessions
+          memoryd has consolidated in its store (the host's
+          <span class="mono">--store</span> flag). A session reads the same either
+          way — the store road rebuilds its transcript from the stored chunks and
+          runs the identical parser and serializer.
+        </div>
         <div
           class="meta"
           title="This page belongs to the session forensics tool, not to the board host: the board and the studio live on a different host, reachable from that host, not from here."
@@ -51,6 +58,8 @@
         <div class="panel-title">sessions</div>
         <div class="meta"><span id="sessions-count"></span></div>
         <div class="pill-row">
+          <button id="src-corpus" class="pill on">corpus</button>
+          <button id="src-store" class="pill">store</button>
           <button id="reload-sessions">Reload</button>
           <input
             id="sessions-search"
@@ -60,7 +69,7 @@
           <span id="sessions-status" class="meta"></span>
         </div>
         <table id="sessions-table">
-          <thead>
+          <thead id="sessions-head">
             <tr>
               <th>project</th>
               <th>session</th>
@@ -79,6 +88,13 @@
           detail: chat, user messages, tool calls, files, file tree. The first
           load decodes the whole corpus once (server cache); later loads answer
           from memory.
+          <span id="store-foot" hidden>
+            The store column set is what a store actually knows: what it HOLDS
+            against what the pusher DECLARED (a manifest that has not arrived
+            means completeness is UNKNOWN, which is not a claim of completeness),
+            and the attachment account — measured from the bytes on disk, not
+            granted by a row.
+          </span>
         </div>
       </section>
 
@@ -86,6 +102,7 @@
         <div class="panel-title">session detail</div>
         <div id="detail-head"></div>
         <div id="detail-trunc" class="meta"></div>
+        <div id="detail-store" hidden></div>
 
         <div class="panel-title">chat</div>
         <div id="chat">
@@ -271,6 +288,121 @@
       let sessions = [];
       let selId = "";
 
+      // Which half of the system the table is showing right now: the corpus files on
+      // this disk, or the sessions memoryd has consolidated. One table, one detail
+      // renderer — the column set and the door answer change with the source.
+      let source = "corpus";
+      let storeInfo = null; // the last /api/store/sessions answer: totals, notes, objects
+
+      const HEADS = {
+        corpus: [
+          "project",
+          "session",
+          "created",
+          "size",
+          "events",
+          "user msgs",
+          "tool calls",
+          "preview",
+        ],
+        store: [
+          "source",
+          "session",
+          "chunks held / declared",
+          "bytes held / declared",
+          "manifest",
+          "attachments",
+          "state",
+          "stream sha256",
+        ],
+      };
+
+      function renderHead() {
+        $("#sessions-head tr").innerHTML = HEADS[source]
+          .map((h) => "<th>" + h + "</th>")
+          .join("");
+      }
+
+      // A store row carries the fields the shared table renderer drives on, plus the
+      // only facts a store can give: held against declared, and the attachment
+      // account. No created time, no preview text here — a store keeps chunk bytes
+      // and an account, not a parsed summary, and the page says that instead of
+      // inventing a value for it.
+      function storeRow(s) {
+        return {
+          src: "store",
+          id: s.session,
+          file: "",
+          project: "memoryd",
+          bytes: Number(s.bytes_held || 0),
+          bytes_declared: Number(s.bytes_declared || 0),
+          chunks_held: Number(s.chunks_held || 0),
+          chunks_declared: Number(s.chunks_declared || 0),
+          manifest: !!s.manifest,
+          attachments: s.attachments || [],
+          attachments_held: Number(s.attachments_held || 0),
+          notes: s.notes || [],
+          sha: s.stream_sha256 || "",
+        };
+      }
+
+      function storeState(s) {
+        // The store's own numbers, phrased as what they mean. "Holds its declared
+        // total" is ARITHMETIC: measured on the reference corpus a session can hold
+        // its declared byte count and still not hold its declared content, so the
+        // proof is the hash — one click below, not a claim on every row.
+        if (!s.manifest) return "UNKNOWN — no manifest has arrived";
+        if (s.bytes_declared > 0 && s.bytes === s.bytes_declared)
+          return "holds its declared total (content not hash-checked here)";
+        const off = s.bytes_declared - s.bytes;
+        return off > 0
+          ? "short " + fmtBytes(off) + " of " + fmtBytes(s.bytes_declared) + " declared"
+          : "holds " + fmtBytes(-off) + " MORE than declared";
+      }
+
+      function storeRowEl(s) {
+        const tr = document.createElement("tr");
+        tr.dataset.id = s.id;
+        tr.dataset.file = "";
+        if (s.id === selId) tr.classList.add("sel");
+        const att = s.attachments.length
+          ? s.attachments_held + " / " + s.attachments.length
+          : "—";
+        tr.innerHTML =
+          '<td class="mono dim">memoryd store</td>' +
+          '<td class="mono" title="' +
+          esc(s.id) +
+          '">' +
+          esc(s.id.slice(0, 13)) +
+          "…</td>" +
+          '<td class="num">' +
+          esc(s.chunks_held) +
+          " / " +
+          esc(s.chunks_declared || "—") +
+          "</td>" +
+          '<td class="num">' +
+          esc(fmtBytes(s.bytes)) +
+          " / " +
+          esc(s.bytes_declared ? fmtBytes(s.bytes_declared) : "—") +
+          "</td>" +
+          "<td>" +
+          (s.manifest ? "yes" : "no") +
+          "</td>" +
+          '<td class="num" title="held / declared">' +
+          esc(att) +
+          "</td>" +
+          '<td class="dim">' +
+          esc(storeState(s)) +
+          "</td>" +
+          '<td class="mono dim" title="' +
+          esc(s.sha) +
+          '">' +
+          esc(s.sha ? s.sha.slice(0, 12) + "…" : "—") +
+          "</td>";
+        tr.addEventListener("click", () => selectSession(s));
+        return tr;
+      }
+
       function sessionRow(s) {
         const tr = document.createElement("tr");
         tr.dataset.id = s.id;
@@ -313,6 +445,8 @@
       }
 
       function renderSessions() {
+        renderHead();
+        $("#store-foot").hidden = source !== "store";
         const q = $("#sessions-search").value.trim().toLowerCase();
         const tb = $("#sessions-table tbody");
         tb.innerHTML = "";
@@ -324,11 +458,15 @@
               " " +
               (s.project || "") +
               " " +
-              (s.preview || "")
+              (s.preview || "") +
+              " " +
+              (s.sha || "") +
+              " " +
+              (s.attachments || []).map((a) => a.id).join(" ")
             ).toLowerCase();
             if (!hay.includes(q)) continue;
           }
-          tb.appendChild(sessionRow(s));
+          tb.appendChild(source === "store" ? storeRowEl(s) : sessionRow(s));
           shown++;
         }
         $("#sessions-count").textContent =
@@ -337,6 +475,10 @@
         const prev = sel.value;
         sel.innerHTML = '<option value="">all sessions</option>';
         for (const s of sessions) {
+          // The payloads door reads corpus files, so its session filter lists corpus
+          // sessions only — a store label would answer that door with nothing, and a
+          // filter that answers nothing is how a page teaches you not to trust it.
+          if (s.src === "store") continue;
           const o = document.createElement("option");
           o.value = s.id;
           o.textContent =
@@ -349,10 +491,40 @@
       async function loadSessions() {
         const status = $("#sessions-status");
         status.textContent =
-          "loading — the first call decodes the whole corpus once…";
+          source === "store"
+            ? "reading the store's tables…"
+            : "loading — the first call decodes the whole corpus once…";
         $("#reload-sessions").disabled = true;
         try {
           const t0 = Date.now();
+          if (source === "store") {
+            const r = await api("/api/store/sessions");
+            storeInfo = r;
+            sessions = (r.sessions || []).map(storeRow); // the store answers by label
+            $("#sessions-count").textContent =
+              sessions.length +
+              " consolidated session(s) · " +
+              fmtBytes(r.bytes_held_total || 0) +
+              " held of " +
+              fmtBytes(r.bytes_declared_total || 0) +
+              " declared · attachments " +
+              (r.attachments_held_total || 0) +
+              " / " +
+              (r.attachment_count || 0);
+            // A table-level oddity is not the door's private business: the store
+            // named it, so the page says it, and the log keeps it.
+            for (const n of (r.notes || []).slice(0, 4)) log("store: " + n, "warn");
+            if ((r.rows_bad || 0) > 0)
+              log(
+                "store: " + r.rows_bad + " row(s) refused the table's own shape",
+                "warn",
+              );
+            renderSessions();
+            status.textContent =
+              "read in " + ((Date.now() - t0) / 1000).toFixed(1) + "s";
+            log("store: " + sessions.length + " sessions", "ok");
+            return;
+          }
           sessions = await api("/api/sessions");
           sessions.sort(
             (a, b) => Number(b.created || 0) - Number(a.created || 0),
@@ -365,7 +537,7 @@
           // The status row stands the host's own words: a host with no sessions
           // door says so in its quartet, and the page must not fall silent over it.
           status.textContent = String(e && e.message ? e.message : e);
-          log("sessions: " + e.message, "err");
+          log(source + ": " + e.message, "err");
         } finally {
           $("#reload-sessions").disabled = false;
         }
@@ -384,18 +556,136 @@
           '<div class="row"><span class="k">loading…</span><span></span></div>';
         $("#detail-trunc").textContent = "";
         try {
-          const d = await api(
-            "/api/sessions/detail?file=" + encodeURIComponent(s.file || ""),
-          );
+          const d =
+            s.src === "store"
+              ? await api(
+                  "/api/store/sessions/detail?session=" +
+                    encodeURIComponent(s.id),
+                )
+              : await api(
+                  "/api/sessions/detail?file=" +
+                    encodeURIComponent(s.file || ""),
+                );
+          renderStoreAccount(s);
           renderDetail(d);
           sec.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (e) {
+          $("#detail-store").hidden = true;
           $("#detail-head").innerHTML =
             '<div class="row"><span class="k">error</span><span class="mono">' +
             esc(e.message) +
             "</span></div>";
           log("detail: " + e.message, "err");
         }
+      }
+
+      // What the store says about the session on screen: what it holds against what
+      // the pusher declared, and every attachment the transcript references with its
+      // bytes measured from disk. None of this is visible from the transcript itself —
+      // a session can read perfectly and still be missing the image it points at, and
+      // "missing" is the fact that matters the morning it does.
+      function renderStoreAccount(s) {
+        const box = $("#detail-store");
+        if (s.src !== "store") {
+          box.hidden = true;
+          box.innerHTML = "";
+          return;
+        }
+        const row = (k, v) =>
+          '<div class="row"><span class="k">' +
+          esc(k) +
+          '</span><span class="mono">' +
+          esc(v) +
+          "</span></div>";
+        let h =
+          '<div class="panel-title">from the store</div>' +
+          row("held", s.chunks_held + " chunks, " + fmtBytes(s.bytes)) +
+          row(
+            "declared",
+            (s.chunks_declared || "—") +
+              " chunks, " +
+              (s.bytes_declared ? fmtBytes(s.bytes_declared) : "—"),
+          ) +
+          row("state", storeState(s)) +
+          row("stream sha256", s.sha || "—");
+        // The proof, per session, on request: rebuild every chunk, hash it, compare
+        // against what the pusher declared. Not done for the list — a list cannot
+        // afford to read every byte of every session, which is exactly why the row
+        // above states arithmetic and calls it arithmetic.
+        h +=
+          '<div class="row"><span class="k">integrity</span><span>' +
+          '<button id="verify-sha">hash the stored bytes against the declared stream</button>' +
+          '<span id="verify-out" class="meta"></span></span></div>';
+        if (s.attachments.length) {
+          h += row(
+            "attachments",
+            s.attachments_held + " of " + s.attachments.length + " present",
+          );
+          for (const a of s.attachments) {
+            h +=
+              '<div class="row"><span class="k dim mono">' +
+              esc(String(a.id).slice(7, 25)) +
+              '…</span><span class="' +
+              (a.held ? "" : "dim") +
+              '">' +
+              esc(
+                a.held
+                  ? fmtBytes(a.bytes || 0) + " held"
+                  : "ABSENT — " + (a.why || "no bytes"),
+              ) +
+              "</span></div>";
+          }
+        }
+        for (const n of s.notes) h += '<div class="meta">' + esc(n) + "</div>";
+        box.innerHTML = h;
+        box.hidden = false;
+        const btn = $("#verify-sha");
+        if (!btn) return;
+        btn.addEventListener("click", async () => {
+          const out = $("#verify-out");
+          out.textContent = "reading every chunk of this session…";
+          btn.disabled = true;
+          try {
+            const v = await api(
+              "/api/store/sessions/verify?session=" + encodeURIComponent(s.id),
+            );
+            const cut = (x) => String(x || "—").slice(0, 16) + "…";
+            if (!v.has_declaration) {
+              out.textContent =
+                "UNKNOWN — no manifest declares a stream sha256 for this session";
+              log("verify " + s.id.slice(0, 13) + ": " + out.textContent, "warn");
+            } else if (v.agrees) {
+              out.textContent =
+                "MATCH — " +
+                fmtBytes(v.assembled_bytes) +
+                " assembled hashes to " +
+                cut(v.assembled_sha256) +
+                ", the declared stream";
+              log("verify " + s.id.slice(0, 13) + ": MATCH", "ok");
+            } else {
+              const off = Number(v.bytes_off_declared || 0);
+              out.textContent =
+                "NO MATCH — assembled " +
+                fmtBytes(v.assembled_bytes) +
+                " (" +
+                cut(v.assembled_sha256) +
+                ") vs declared " +
+                cut(v.declared_sha256) +
+                ", off by " +
+                (off < 0 ? "+" : "-") +
+                fmtBytes(Math.abs(off)) +
+                (v.chunks_missing && v.chunks_missing.length
+                  ? "; " + v.chunks_missing.length + " referenced chunk(s) absent"
+                  : "");
+              log("verify " + s.id.slice(0, 13) + ": NO MATCH", "warn");
+            }
+          } catch (e) {
+            out.textContent = String(e && e.message ? e.message : e);
+            log("verify: " + e.message, "err");
+          } finally {
+            btn.disabled = false;
+          }
+        });
       }
 
       function renderDetail(d) {
@@ -863,6 +1153,18 @@
         $("#stitch-path").addEventListener("keydown", (e) => {
           if (e.key === "Enter") doStitch();
         });
+
+        // The two sources are not two pages: the same table, the same detail panel,
+        // and the door each row was read from travels with the row.
+        function setSource(want) {
+          if (source === want) return;
+          source = want;
+          $("#src-corpus").classList.toggle("on", want === "corpus");
+          $("#src-store").classList.toggle("on", want === "store");
+          loadSessions();
+        }
+        $("#src-corpus").addEventListener("click", () => setSource("corpus"));
+        $("#src-store").addEventListener("click", () => setSource("store"));
 
         loadSessions();
         });
