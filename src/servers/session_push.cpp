@@ -11,10 +11,12 @@
 // carried to the next tick (the queue IS the unadvanced offsets).
 // No getenv anywhere: config = argv + compiled-in X1 defaults (scan law).
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -686,7 +688,12 @@ int main(int argc, char** argv) {
     const std::string tmp = statefile + ".tmp";
     std::ofstream o(tmp, std::ios::binary);
     if (!o) {
-      log_line(logfile, "state temp write failed — offsets NOT persisted this run (dedup absorbs)");
+      // The reason travels with the line: a state write that fails without a
+      // reason is a state write nobody can debug (measured 2026-12-13: two
+      // task-context runs failed here with no cause on record).
+      log_line(logfile, "state temp write failed (" + tmp + ": errno " + std::to_string(errno) +
+                            " " + std::strerror(errno) +
+                            ") - offsets NOT persisted this run (dedup absorbs)");
       return exit_code;
     }
     o << doc;
