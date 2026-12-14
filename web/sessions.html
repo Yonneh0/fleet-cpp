@@ -217,12 +217,16 @@
       window.FLEET_AUTH_PROBE = "/api/sessions";
     </script>
     <script>
-      // This tool serves the forensics page only; the rest of the fleet's
-      // surfaces live on the control daemon, same host, :9120 (the measured
-      // convention). The header's nav rides that origin; without it the links
-      // would name paths this host refuses by policy.
-      window.OLS_FLEET_ORIGIN =
-        location.protocol + "//" + location.hostname + ":9120";
+      // This host mounts one page and its assets: the forensics tool binds
+      // its own port and stands no board, studio, image or voice door. The
+      // nav therefore carries exactly that one entry — the law nav-existence
+      // read against this host. Measured before the rule: on a box without
+      // the control daemon every other tab named "http://127.0.0.1:9120/…",
+      // where nothing answered, and the operator read the bar as broken.
+      // Where the daemon does stand (the deployed box), it is reached from
+      // that machine's own pages, and this page says so in its words: the
+      // "board · studio" line under the heading names the tool, not a link.
+      window.FLEET_NAV_ONLY = ["http://127.0.0.1:9333/sessions.html"];
     </script>
     <script src="auth.js"></script>
     <script src="common.js"></script>

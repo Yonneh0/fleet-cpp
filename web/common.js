@@ -1584,9 +1584,23 @@
       chips +=
         '  <span class="chip" id="' + chip[0] + '">' + rows + "</span>\n";
     }
-    const origin = String(window.OLS_FLEET_ORIGIN || "");
+    // A host mounts what it answers: a page states its host's mounted set
+    // with FLEET_NAV_ONLY and the nav carries exactly those entries. The
+    // forensics host declares one — its own page — and every host that
+    // carries the doors keeps the full row. Measured before the rule: the
+    // forensics page on a box without the control daemon carried four
+    // links at "127.0.0.1:9120", where nothing answered. The origin guess
+    // that produced them is gone; hrefs ride exactly as NAV declares them
+    // — a relative name means this page's host, an absolute name means
+    // the host whose page it is, and nothing is ever glued between.
+    let nav = NAV;
+    if (Array.isArray(window.FLEET_NAV_ONLY)) {
+      nav = NAV.filter(function (link) {
+        return window.FLEET_NAV_ONLY.indexOf(link[0]) >= 0;
+      });
+    }
     let links = "";
-    for (const link of NAV) {
+    for (const link of nav) {
       // The current-page mark compares the page name, not the whole href:
       // an entry that names its own origin (sessions) is still this page
       // when the browser stands at that page.
@@ -1596,23 +1610,13 @@
         (link[0].indexOf("://") >= 0 &&
           at >= 0 &&
           link[0].slice(at + 1) === served);
-      // The fleet origin carries only entries that stand on its host: a
-      // relative entry joins it with exactly one "/", and an entry that
-      // names its own origin rides untouched. Measured on a forensics page
-      // before this rule existed: "http://127.0.0.1:9120index.html" and
-      // "http://127.0.0.1:9120http://127.0.0.1:9333/sessions.html" — URLs
-      // no door can answer, and every tab of that nav was dead.
-      const href =
-        origin && link[0].indexOf("://") < 0
-          ? origin + "/" + link[0]
-          : link[0];
       links +=
         "    <a" +
         (current
           ? ' class="on" title="You are here."'
           : ' title="' + link[2] + '"') +
         ' href="' +
-        href +
+        link[0] +
         '">' +
         link[1] +
         "</a>\n";
