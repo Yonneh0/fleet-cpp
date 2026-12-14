@@ -857,7 +857,12 @@ SD_ENGINE_FORCED := -include set
 # them on that one TU). The C objects take the engine's include path and
 # GGML_MAX_NAME, but NOT the C++-only forced include above: -include set is
 # a C++ header fix, and a C compiler cannot read <set>.
-SD_ENGINE_C_FLAGS := $(filter-out -std=%,$(CXXFLAGS)) -std=gnu11
+#
+# -D_GNU_SOURCE joins them measured the same day: without it glibc hides the
+# CPU-affinity declarations ggml-cpu.c stands on (CPU_ZERO, pthread_getaffinity_np,
+# getcpu, CPU_ALLOC_SIZE - four implicit-declaration errors). The flag matrix
+# on the box: no -std, gnu11, gnu17 all FAIL; -D_GNU_SOURCE alone passes.
+SD_ENGINE_C_FLAGS := $(filter-out -std=%,$(CXXFLAGS)) -std=gnu11 -D_GNU_SOURCE
 
 # Two headers upstream generates at CMake-configure time, reproduced here so the
 # make door needs no CMake (measured 2026-12-14: the first per-TU build died on
