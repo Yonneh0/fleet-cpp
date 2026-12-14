@@ -128,6 +128,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | src/engine/engine_api.h | the dlopen seam to the image-engine library — never linked into the server | iea_quant_count, iea_quant_at |
 | src/seam/sd_backend.cpp | image engine seam source; builds libfleet-engine.so (make engine) over vendored stable-diffusion.cpp | none |
 | src/tts/seam.hpp | qwen3-TTS dlopen seam; builds libfleet-tts.so, qwen3-TTS only | none |
+| src/tts/wav.hpp | the RIFF/WAVE byte-shape helper of the voice surface — one fmt chunk, one data chunk, 16-bit LE PCM mono; header-only, owns no door | none |
 | src/runner/main.cpp | runner entry: llama-aware extract/judge/chat; model paths arrive as required argv | none |
 | src/runner/route.cpp | runner model routing | none |
 | src/runner/route.hpp | runner routing API | none |
@@ -168,6 +169,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | build-rel.bat | the Windows release door: committed-code check, version stamp, artifacts under Release\ with sha256 sums | none |
 | build-rel.sh | the Linux release door, the same laws | none |
 | hasWeather/ | the weather dashboard source tree: the page sources (index.html, donkey.html), css/, js/, docs and build.js — the release doors build web/weather.html from it | none |
+| web/weather.html | the generated weather page — built by hasWeather/build.js through the release doors and placed here; gitignored, the doors carry the output (SPEC#weather-page) | none |
 
 ## surface
 
