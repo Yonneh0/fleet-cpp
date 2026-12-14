@@ -169,3 +169,43 @@ FLEET_CASE(engineq, absent_engine_seam_fails_open_with_words) {
   FLEET_CHECK(!open_lib(e, why, "build/libfleet-engine-NO-SUCH-LIB.so"));
   FLEET_CHECK(!why.empty());
 }
+
+// The load options are read, not carried: the parse stands before anything is
+// resident, so these refusals need no weights and no device. SPEC#run-inherits-
+// page-switch makes the standing switches ride iea_load's opts_json; a switch
+// this seam does not carry must fail loudly by name, not drop silently.
+FLEET_CASE(engineq, load_options_unknown_switches_are_refused_by_name) {
+  engine_lib e;
+  std::string why;
+  FLEET_CHECK(open_lib(e, why));
+  char err[IMAGE_ENGINE_ERR_BYTES] = {0};
+
+  // An unknown key: refused, and the key itself named in the refusal.
+  std::memset(err, 0, sizeof(err));
+  void* h = e.load("t_seam_never_resident.gguf", nullptr,
+                   "{\"tiling\":false,\"watermark\":true}", err, sizeof(err));
+  FLEET_CHECK(h == nullptr);
+  FLEET_CHECK(std::strlen(err) > 0);
+  FLEET_CHECK(std::strstr(err, "watermark") != nullptr);
+
+  // A value that is not a boolean: refused, the key named.
+  std::memset(err, 0, sizeof(err));
+  h = e.load("t_seam_never_resident.gguf", nullptr, "{\"tiling\":\"yes\"}", err, sizeof(err));
+  FLEET_CHECK(h == nullptr);
+  FLEET_CHECK(std::strlen(err) > 0);
+  FLEET_CHECK(std::strstr(err, "tiling") != nullptr);
+
+  // A malformed object: refused with words.
+  std::memset(err, 0, sizeof(err));
+  h = e.load("t_seam_never_resident.gguf", nullptr, "{tiling true", err, sizeof(err));
+  FLEET_CHECK(h == nullptr);
+  FLEET_CHECK(std::strlen(err) > 0);
+
+  // Null opts stand as they always have: the load's own first sentence,
+  // untouched by the parse this unit added.
+  std::memset(err, 0, sizeof(err));
+  h = e.load(nullptr, nullptr, nullptr, err, sizeof(err));
+  FLEET_CHECK(h == nullptr);
+  FLEET_CHECK(std::strlen(err) > 0);
+  FLEET_CHECK(std::strstr(err, "no model path named") != nullptr);
+}

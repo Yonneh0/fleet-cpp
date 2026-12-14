@@ -64,6 +64,107 @@ bool has_suffix(const std::string& s, const char* suffix) {
   return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
 }
 
+// The standing switches of SPEC#run-inherits-page-switch, parsed from iea_load's
+// opts_json: the object is flat and small by law - known keys carry booleans,
+// and nothing else is read. A malformed object, a value that is not a boolean,
+// or a key this seam does not carry is refused by name: the next switch the page
+// adds must fail loudly here, not drop silently (the seam's law: one human
+// sentence per failure). The parser is the seam's own because the engine library
+// links no fleet object - json.cpp is not among them (the Makefile's SD_SRCS is
+// the vendored tree only) - and a flat boolean object needs no general parser
+// to read honestly.
+struct page_switches {
+  bool tiling = false;
+  bool sage_attn = false;
+  bool cpu = false;
+};
+
+bool parse_page_switches(const std::string& json, page_switches& out, std::string& why) {
+  std::size_t i = 0;
+  const auto ws = [&] {
+    while (i < json.size() &&
+           (json[i] == ' ' || json[i] == '\t' || json[i] == '\n' || json[i] == '\r'))
+      ++i;
+  };
+  ws();
+  if (i >= json.size() || json[i] != '{') {
+    why = "the load options are not the JSON object this seam reads";
+    return false;
+  }
+  ++i;
+  ws();
+  if (i < json.size() && json[i] == '}')
+    return true; // the empty object: every switch stands false
+  for (;;) {
+    ws();
+    if (i >= json.size() || json[i] != '"') {
+      why = "the load options name no key where this seam reads one";
+      return false;
+    }
+    ++i;
+    const std::size_t key_start = i;
+    while (i < json.size() && json[i] != '"') {
+      if (json[i] == '\\' && i + 1 < json.size())
+        i += 2;
+      else
+        ++i;
+    }
+    if (i >= json.size()) {
+      why = "the load options leave a key open";
+      return false;
+    }
+    const std::string key = json.substr(key_start, i - key_start);
+    ++i; // the closing quote
+    ws();
+    if (i >= json.size() || json[i] != ':') {
+      why = "the load options give " + key + " no value";
+      return false;
+    }
+    ++i;
+    ws();
+    bool value = false;
+    bool parsed = false;
+    if (i + 4 <= json.size() && json.compare(i, 4, "true") == 0) {
+      value = true;
+      parsed = true;
+      i += 4;
+    } else if (i + 5 <= json.size() && json.compare(i, 5, "false") == 0) {
+      value = false;
+      parsed = true;
+      i += 5;
+    }
+    if (!parsed) {
+      why = "the load options give " + key + " a value that is not a boolean";
+      return false;
+    }
+    if (key == "tiling")
+      out.tiling = value;
+    else if (key == "sage_attn")
+      out.sage_attn = value;
+    else if (key == "cpu")
+      out.cpu = value;
+    else {
+      why = "the load options name a switch this seam does not carry: " + key;
+      return false;
+    }
+    ws();
+    if (i < json.size() && json[i] == ',') {
+      ++i;
+      continue;
+    }
+    if (i < json.size() && json[i] == '}') {
+      ++i;
+      ws();
+      if (i == json.size())
+        return true;
+      why = "the load options carry text after the object";
+      return false;
+    }
+    why = "the load options end mid-object";
+    return false;
+  }
+}
+
 // The seam's handle: one sd context per loaded card. The context owns the model
 // configuration and the component cache; generation is serialised per handle by
 // the server (engine_api.h:44-46), so no lock lives here on purpose.
@@ -76,6 +177,11 @@ struct sd_handle {
   // two fields are written before sd_generate_image and read during it.
   iea_progress_fn fn = nullptr;
   void* user = nullptr;
+  // The generation-scope switch carried from the load (SPEC#run-inherits-page-
+  // switch): tiling rides the run, not the context - options.cpp:470-472 binds
+  // it to the image generation options - so the handle keeps it and iea_generate
+  // sets it per call.
+  bool tiling = false;
 };
 
 void sd_progress_tramp(const sd_generation_progress_t* p, void* data) {
@@ -289,10 +395,21 @@ std::int32_t iea_quant_at(const char* gguf_path, std::int32_t index, iea_quant* 
 
 void* iea_load(const char* gguf_path, const char* quant, const char* opts_json, char* err,
                std::size_t err_bytes) {
-  (void)opts_json;
   if (gguf_path == nullptr) {
     write_err(err, err_bytes, "iea_load: no model path named");
     return nullptr;
+  }
+  // The standing switches ride the load (SPEC#run-inherits-page-switch): the
+  // server composes them through switches_opts_json (imagesvc.cpp:646) and this
+  // seam is the only door between them and the engine. A bad object is refused
+  // here, by name, before anything is resident.
+  page_switches sw;
+  if (opts_json != nullptr && opts_json[0] != '\0') {
+    std::string why;
+    if (!parse_page_switches(opts_json, sw, why)) {
+      write_err(err, err_bytes, why);
+      return nullptr;
+    }
   }
   sd_ctx_opt_t* opt = sd_ctx_opt_create();
   if (opt == nullptr) {
@@ -313,13 +430,46 @@ void* iea_load(const char* gguf_path, const char* quant, const char* opts_json, 
     sd_opt_free(opt);
     return nullptr;
   }
+  // cpu is placement, and placement is context scope: the library carries no
+  // literal cpu key - placement is backend (options.cpp:346) and params_backend
+  // (:360) - and a placement change invalidates what the context already cached
+  // (imagesvc.cpp:592-596; the vendored line: a nonempty params_backend
+  // assignment disables auto_fit, docs/guides/backend.md:549-550). So it is set
+  // at open, where the context has nothing cached to invalidate, never after.
+  if (sw.cpu) {
+    if (sd_opt_set_string(opt, "backend", "cpu") != SD_STATUS_OK ||
+        sd_opt_set_string(opt, "params_backend", "cpu") != SD_STATUS_OK) {
+      write_err(err, err_bytes, "the cpu switch could not be set on the load options");
+      sd_opt_free(opt);
+      return nullptr;
+    }
+  }
   sd_ctx_t* ctx = nullptr;
   const sd_status_t st = sd_ctx_create(opt, &ctx);
-  sd_opt_free(opt);
   if (st != SD_STATUS_OK || ctx == nullptr) {
     write_err(err, err_bytes, sd_sentence(st));
+    sd_opt_free(opt);
     return nullptr;
   }
+  // sage_attn is context scope too, and the engine's own door for an idle
+  // context's model options is sd_ctx_set_model_options (api.cpp:132): it
+  // try-locks the engine (api.cpp:115) and answers SD_STATUS_BUSY at :117
+  // while a job runs - those words, not a paraphrase, are this load's refusal
+  // when they come.
+  if (sw.sage_attn) {
+    if (sd_opt_set_bool(opt, "sage_attn", true) != SD_STATUS_OK) {
+      write_err(err, err_bytes, "the sage_attn switch could not be set on the load options");
+      sd_ctx_free(ctx);
+      return nullptr;
+    }
+    const sd_status_t ast = sd_ctx_set_model_options(ctx, opt);
+    if (ast != SD_STATUS_OK) {
+      write_err(err, err_bytes, sd_sentence(ast));
+      sd_ctx_free(ctx);
+      return nullptr;
+    }
+  }
+  sd_opt_free(opt);
   sd_handle* h = new (std::nothrow) sd_handle();
   if (h == nullptr) {
     sd_ctx_free(ctx);
@@ -334,6 +484,7 @@ void* iea_load(const char* gguf_path, const char* quant, const char* opts_json, 
     // rather than failing a load over a event stream.
     h->quant = "native (no progress stream: " + sd_sentence(pst) + ")";
   }
+  h->tiling = sw.tiling;
   return h;
 }
 
@@ -419,6 +570,12 @@ std::int32_t iea_generate(void* handle, iea_kind kind, const char* prompt, const
     if (sd_opt_set_float(opt, "sample.guidance.text_cfg", guidance) != SD_STATUS_OK)
       sd_opt_set_float(opt, "sample.guidance.cfg", guidance);
   }
+  // The standing tiling switch rides the run (options.cpp:472 binds the key to
+  // the image generation options); if this vendored build does not know the key,
+  // the set leaves the model's own default in force - the same honest law the
+  // setter above lives by.
+  if (h->tiling)
+    set("vae_tiling.enabled", sd_opt_set_bool(opt, "vae_tiling.enabled", true));
 
   sd_result_t* result = nullptr;
   const sd_status_t st = sd_generate_image(h->ctx, opt, &result);
