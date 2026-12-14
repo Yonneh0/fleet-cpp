@@ -33,8 +33,8 @@ rem usage: build-rel.bat                build every target this box can build
 rem        build-rel.bat <target>...   build only the named targets
 rem        build-rel.bat --fresh       wipe build\rel first, full recompile
 rem
-rem targets: fleet-probe zstdcat sessioncat sessionweb fleet-push memoryd
-rem          memoryctl fleet-webd
+rem targets: zstdcat sessioncat sessionweb fleet-push memoryd memoryctl
+rem          fleet-webd
 rem
 rem what this box does NOT build, and why - probed, not assumed:
 rem   fleet-control - its collector rides src/core/sshx.cpp over libssh2, and
@@ -44,6 +44,9 @@ rem     recipe input, and no OpenSSL or mbedTLS stands here. The
 rem     Git-for-Windows libssh2-1.dll is not a sanctioned dependency.
 rem   fleet-test - it links the whole suite including test_sshx (libssh2) and
 rem     the ggml archive; the engine lane is a Linux-box lane.
+rem   fleet-probe - Linux-only by its own design: it reads /proc and /sys,
+rem     and the collector refuses a windows probe (collector.cpp:453). The
+rem     Linux door builds it - make probe.
 rem   runner - its Makefile link names /home/yonneh/llama.cpp, a tree purged
 rem     2026-12-04; the vendored-engine migration is queued work, not this door.
 rem   safetensors2gguf - links the ggml archive (engine lane).
@@ -67,7 +70,7 @@ if /I "%~1"=="--fresh" (
   rem accepted for symmetry with the ols script: it means "build everything"
 ) else (
   set KNOWN=0
-  for %%T in (fleet-probe zstdcat sessioncat sessionweb fleet-push memoryd memoryctl fleet-webd) do if /I "%%T"=="%~1" set KNOWN=1
+  for %%T in (zstdcat sessioncat sessionweb fleet-push memoryd memoryctl fleet-webd) do if /I "%%T"=="%~1" set KNOWN=1
   if "!KNOWN!"=="0" (
     set BAD_ARG=1
   ) else (
@@ -79,7 +82,7 @@ goto next_arg
 :args_read
 if defined BAD_ARG (
   echo this script does not know a target name - the names are:
-  echo   fleet-probe zstdcat sessioncat sessionweb fleet-push memoryd memoryctl fleet-webd
+  echo   zstdcat sessioncat sessionweb fleet-push memoryd memoryctl fleet-webd
   echo plus --fresh and build.
   exit /b 1
 )
@@ -261,18 +264,6 @@ if errorlevel 1 (
 
 rem ========================================================= the targets ====
 
-call :want fleet-probe
-if errorlevel 1 goto done_probe
-set T_FLAGS=%T_FLAGS_BASE%
->build\rel\fleet-probe.srcs echo src\probe\probe.cpp
-call :compile_targets fleet-probe
-if errorlevel 1 exit /b 1
-echo   linking fleet-probe
-%CXX% %T_FLAGS% build\rel\obj\src_probe_probe.cpp.obj -o build\fleet-probe.exe
-if errorlevel 1 exit /b 1
-call :mark_built fleet-probe
-:done_probe
-
 call :want zstdcat
 if errorlevel 1 goto done_zstdcat
 set T_FLAGS=%T_FLAGS_BASE% %T_ZSTD%
@@ -446,9 +437,6 @@ rem says the same words with dashes instead.
   echo compiler: clang++ on this box, x64
   echo.
   echo what stands in win-x64:
-  echo   fleet-probe.exe    the collector's probe - one self-contained TU. It carries
-  echo     no version stamp by its own law - no fleet headers; its version is
-  echo     this tree, recorded here.
   echo   zstdcat.exe        .zstd to stdout, exit law 2/1/0
   echo   sessioncat.exe     the session-forensics scan/stitch surface
   echo   sessionweb.exe     the forensics host for web/sessions.html
@@ -468,6 +456,8 @@ rem says the same words with dashes instead.
   echo     not a sanctioned dependency.
   echo   fleet-test      links the whole suite including test_sshx (libssh2) and
   echo     the ggml archive; the engine lane is a Linux-box lane.
+  echo   fleet-probe      Linux-only by its own design - it reads /proc and /sys
+  echo     and the collector refuses a windows probe; the Linux door builds it.
   echo   runner          its Makefile link names /home/yonneh/llama.cpp, purged
   echo     2026-12-04; the vendored-engine migration is queued work.
   echo   safetensors2gguf links the ggml archive (engine lane).
@@ -497,6 +487,7 @@ echo.
 echo not built here, and why - the full words are in Release\build-info.txt:
 echo   fleet-control    libssh2 has no runtime and no crypto backend on this box
 echo   fleet-test       needs libssh2 (test_sshx) and the ggml archive
+echo   fleet-probe      Linux-only by design - the Linux door builds it
 echo   runner           its link names a tree purged 2026-12-04
 echo   safetensors2gguf needs the ggml archive (engine lane)
 echo   engine/tts seams opt-in, built by the Linux door
