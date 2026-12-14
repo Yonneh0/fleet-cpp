@@ -192,10 +192,58 @@ struct Whitelist {
   }
 };
 
+// The recipe-fetched vendored trees (third_party/*) are .gitignore'd by design -
+// VENDORED.md carries the pins and the fetch commands - so their files stand on
+// disk without ever entering the tracked set. A cite into one (the Makefile's
+// build-evidence comments, sd_backend's options/api cites) can therefore never
+// resolve against the scan set, and this pair is the only place that knows the
+// difference: after the tracked attempts fail with no match, match against the
+// tree AS IT STANDS - path-suffix for path-shaped cites ("core/ggml_extend.h",
+// "docs/guides/backend.md"), basename for bare ones ("ggml.h"). `stop` is the
+// cite's range end: where two vendored trees carry the same name, the candidate
+// that actually holds the cited range wins, so a cite does not fail on an
+// arbitrarily-chosen twin. The caller's range check still bites whatever comes
+// back: a stale vendored line number fails like any other stale cite.
+const std::vector<std::string>& vendored_files() {
+  static const std::vector<std::string> files = [] {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator("third_party", ec))
+      if (entry.is_regular_file()) {
+        const std::u8string u8 = entry.path().generic_u8string();
+        out.emplace_back(reinterpret_cast<const char*>(u8.data()), u8.size());
+      }
+    std::sort(out.begin(), out.end());
+    return out;
+  }();
+  return files;
+}
+
+std::string vendored_resolve(const std::string& cite, long stop) {
+  const std::filesystem::path base(cite);
+  std::string first;
+  for (const std::string& v : vendored_files()) {
+    const std::filesystem::path vp(v);
+    const bool suffix = v.size() >= cite.size() &&
+                        v.compare(v.size() - cite.size(), cite.size(), cite) == 0 &&
+                        (v.size() == cite.size() || v[v.size() - cite.size() - 1] == '/');
+    if (!suffix && vp.filename() != base.filename())
+      continue;
+    if (first.empty())
+      first = v;
+    if (stop <= 0 || static_cast<long>(line_count(read_all(v))) >= stop)
+      return v;
+  }
+  return first;
+}
+
 // Resolve a cite path the way the repo writes them: root-relative first, then
 // src/-relative (comments inside src/ often drop the src/ prefix), then basename among
-// the scanned files plus the root docs that carry cites (AGENTS.md, README.md).
-std::string resolve(const std::string& cite, const std::vector<std::string>& basenames) {
+// the scanned files plus the root docs that carry cites (AGENTS.md, README.md), and
+// only when none of those match with no ambiguity, the vendored trees as they stand
+// on disk.
+std::string resolve(const std::string& cite, const std::vector<std::string>& basenames,
+                    long stop = 0) {
   std::error_code ec;
   if (std::filesystem::exists(cite, ec))
     return cite;
@@ -213,7 +261,9 @@ std::string resolve(const std::string& cite, const std::vector<std::string>& bas
   }
   if (hits == 1)
     return hit;
-  return {};
+  if (hits > 0)
+    return {}; // ambiguous inside the tracked set: not the vendored trees' call
+  return vendored_resolve(cite, stop);
 }
 
 // Anchor extraction for the content check (B4b): conservative on purpose — only
@@ -596,7 +646,7 @@ std::vector<std::string> cite_verdicts(const std::string& citing_file, const std
       const long stop = sp.last;
       if (wl.whitelisted(citing_file, cite_path))
         continue;
-      const std::string target = resolve(cite_path, files);
+      const std::string target = resolve(cite_path, files, stop);
       if (target.empty()) {
         out.push_back(citing_file + ": cite " + cite + " resolves to no tracked file");
         continue;
