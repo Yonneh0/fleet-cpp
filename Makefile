@@ -761,8 +761,15 @@ SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/amx/*)
 # ...). Enumerated at parse time, so a backend directory this tree has never
 # heard of joins the skip without another measurement. ggml-cpu stays: it is
 # the backend the library exists for.
-SD_GGML_BACKEND_DIRS := $(filter-out $(SD_ROOT)/ggml/src/ggml-cpu,$(wildcard $(SD_ROOT)/ggml/src/ggml-*/))
-SD_ENGINE_SKIP += $(foreach d,$(SD_GGML_BACKEND_DIRS),$(d)*)
+# Two measured traps in one line, both found the hard way on 2026-12-14:
+# (1) GNU Make 4.4.1's filter/filter-out treat '*' as NOT matching - '%' is
+#     the cross-segment wildcard there (measured: filter a/b/* keeps a/b/c.cpp;
+#     filter a/b/% keeps it) - so the skip pattern is dir/% , not dir/*;
+# (2) wildcard() returns directory names WITH a trailing slash, so the
+#     ggml-cpu filter-out carries the slash too - without it the CPU backend
+#     would join the skip list and the library would lose its reason to exist.
+SD_GGML_BACKEND_DIRS := $(filter-out $(SD_ROOT)/ggml/src/ggml-cpu/,$(wildcard $(SD_ROOT)/ggml/src/ggml-*/))
+SD_ENGINE_SKIP += $(foreach d,$(SD_GGML_BACKEND_DIRS),$(d)%)
 # sd's vulkan kernels include generated shader headers (rms_modulate.h and
 # kin) that upstream's CMake writes at configure time
 # (src/core/vulkan/CMakeLists.txt:43); the flat tree carries none of them,
