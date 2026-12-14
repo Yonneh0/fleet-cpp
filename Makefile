@@ -811,6 +811,14 @@ SD_ONIG_CFG      := $(BUILD)/generated/oniguruma/config.h
 SD_ONIG_SRCS     := $(filter-out $(SD_ONIG_DIR)/unicode_egcb_data.c $(SD_ONIG_DIR)/unicode_fold_data.c $(SD_ONIG_DIR)/unicode_property_data.c $(SD_ONIG_DIR)/unicode_wb_data.c,$(wildcard $(SD_ONIG_DIR)/*.c))
 SD_ONIG_OBJS     := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(SD_ONIG_SRCS))
 
+# utf8proc: the second vendored C library sd links beside oniguruma
+# (CMakeLists.txt:400 "onig sd-utf8proc"). Measured 2026-12-14: the engine
+# .so stood missing five utf8proc symbols - encode_char, errmsg, iterate,
+# map, tolower - and dlopen refused the library over the first of them.
+# The lane compiles the two files the directory carries, as C, like onig.
+SD_UTF8PROC_DIR  := $(SD_ROOT)/thirdparty/utf8proc
+SD_UTF8PROC_OBJS := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(wildcard $(SD_UTF8PROC_DIR)/*.c))
+
 # The vendor tree is a C++17 tree upstream: its CMakeLists.txt:118-119 sets
 # CMAKE_CXX_STANDARD 17, REQUIRED. Measured 2026-12-14: compiling the vendor
 # TUs at this door's C++23 drifts - dgl/context.cpp indexes a json map with
@@ -968,9 +976,13 @@ $(SD_ONIG_OBJS): $(BUILD)/obj/engine/%.c.o: %.c $(SD_ONIG_CFG)
 	@mkdir -p $(@D)
 	$(CC) $(SD_ENGINE_C_FLAGS) -fPIC -I$(SD_ONIG_DIR) -I$(BUILD)/generated/oniguruma -MMD -MP -c $< -o $@
 
-$(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS)
+$(SD_UTF8PROC_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC -shared $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) -o $@ $(LIBS) -lpthread -ldl
+	$(CC) $(SD_ENGINE_C_FLAGS) -fPIC -I$(SD_UTF8PROC_DIR) -MMD -MP -c $< -o $@
+
+$(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) $(SD_UTF8PROC_OBJS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fPIC -shared $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) $(SD_UTF8PROC_OBJS) -o $@ $(LIBS) -lpthread -ldl
 
 # ============================================================================
 # APPEND-ONLY (the law at :266-269 — new blocks land at file end) — runner
