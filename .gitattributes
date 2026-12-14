@@ -1,0 +1,6 @@
+# Line endings that matter to the doors:
+# - the .bat runs under cmd.exe and wants CRLF on every checkout;
+# - the .sh runs under sh on the Linux boxes and wants LF on every checkout.
+# Everything else keeps whatever git's core.autocrlf does today.
+*.bat text eol=crlf
+*.sh  text eol=lf
