@@ -764,7 +764,8 @@ SD_ENGINE_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.o,$(filter %.c,$(SD_E
 SD_ENGINE_OBJS     := $(SD_ENGINE_CPP_OBJS) $(SD_ENGINE_C_OBJS)
 
 SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty \
-                      -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src
+                      -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src \
+                      -I$(BUILD)/generated
 
 # The vendored ggml defaults GGML_MAX_NAME to 64 under #ifndef (ggml.h:55-56);
 # sd's core asserts at least 160 (core/ggml_extend.h:30) - measured 2026-12-14,
@@ -773,6 +774,45 @@ SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/t
 # the name is a struct member (ggml.h:542), and a TU at 64 against one at 160
 # is a layout mismatch, not a warning.
 SD_ENGINE_DEFS := -DGGML_MAX_NAME=160
+
+# Two headers upstream generates at CMake-configure time, reproduced here so the
+# make door needs no CMake (measured 2026-12-14: the first per-TU build died on
+# the first of them, generation_template.cpp's include of api_templates.h).
+#
+# 1. api_templates.h - CMakeLists.txt:243-251 assembles it from
+#    src/api/templates/*.dgl: a prelude, one raw-string map entry per template,
+#    a postlude. The recipe below writes the same shape; the .dgl files are the
+#    source of truth.
+# 2. sd_backend_extensions.h - a fixed template with @SD_BACKEND_REGISTRATIONS@
+#    substituted. This build enables no backend extensions (no metal, no
+#    CUDA/HIP/MUSA, no Vulkan), so upstream's configure_file leaves the
+#    placeholder empty and sed does the same. If a backend is ever enabled,
+#    this rule must grow a registration list: the empty list is correct only
+#    while every backend is off.
+SD_API_HEADER      := $(BUILD)/generated/api_templates.h
+SD_BACKEND_EXT_HDR := $(BUILD)/generated/sd_backend_extensions.h
+
+$(SD_API_HEADER): $(wildcard $(SD_ROOT)/src/api/templates/*.dgl)
+	@mkdir -p $(@D)
+	@{ \
+	  printf '%s\n' '#ifndef __SD_API_TEMPLATES_H__' '#define __SD_API_TEMPLATES_H__' \
+	                '#include <map>' '#include <string>' '#include <string_view>' \
+	                'namespace sd::api::templates {' \
+	                'inline const std::map<std::string, std::string_view> sources = {'; \
+	  for f in $^; do \
+	    printf '{"%s", R"SD_DGL(' "$$(basename "$$f" .dgl)"; cat "$$f"; printf ')SD_DGL"},\n'; \
+	  done; \
+	  printf '};\n}\n#endif\n'; \
+	} > $@
+
+$(SD_BACKEND_EXT_HDR): $(SD_ROOT)/cmake/backend_extensions.h.in
+	@mkdir -p $(@D)
+	sed 's/@SD_BACKEND_REGISTRATIONS@//' $< > $@
+
+# The -MMD dep files record a generated include only after a first successful
+# compile, so a clean build needs these two edges named up front.
+$(BUILD)/obj/engine/third_party/stable-diffusion.cpp/src/api/generation_template.o: $(SD_API_HEADER)
+$(BUILD)/obj/engine/third_party/stable-diffusion.cpp/src/core/ggml_extensions.o: $(SD_BACKEND_EXT_HDR)
 
 $(SD_ENGINE_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 	@mkdir -p $(@D)
