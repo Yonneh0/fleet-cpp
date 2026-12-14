@@ -386,8 +386,8 @@ std::int32_t iea_quant_at(const char* gguf_path, std::int32_t index, iea_quant* 
                   std::to_string(n) + ")");
     return -1;
   }
-  std::snprintf(out->name, sizeof(out->name), "%s", index == 0 ? "native" : "gguf-quant");
-  out->bits = index == 0 ? 0 : 0; // "as the file carries it": the server shows unknown, not zero
+  std::snprintf(out->name, sizeof(out->name), "%s", index == 0 ? "native" : "q2");
+  out->bits = index == 0 ? 0 : 2; // the second rung is 2-bit by the spec's table
   out->vram_mib = 0;              // this engine does not estimate residency per rung
   out->supported = 1;
   return 0;
