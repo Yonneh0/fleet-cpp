@@ -1,0 +1,56 @@
+/* ===== RESET & BASE ===== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* The NWS "ghost" readings peek out to the right of each city card; on the
+   last column that overhang runs past the viewport and gave the whole
+   document a horizontal scrollbar. Clip at the root (body's overflow-x is
+   propagated to the viewport and does not stop documentElement from
+   scrolling). Vertical scrolling is unaffected. */
+html { overflow-x: clip; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background: #000;
+  color: #fff;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+#particle-canvas {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ===== RADAR BACKGROUND ===== */
+/* `inset: 0` rather than `100vw/100vh`: a fixed element's percentage insets
+   resolve against the viewport *excluding* the classic scrollbar, which is the
+   same basis #radar-map-container uses for its `left: 50%` centring. Using
+   100vw here would make the radar centre land half a scrollbar-width away from
+   the storm markers on any page that scrolls. */
+#radar-background {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.35;
+  overflow: hidden;
+}
+
+/* The radar bitmap is square, so `object-fit: cover` reduces to a centred
+   square whose side is the larger viewport dimension — which is exactly what
+   100vmax gives us, with no JS resize handling and no reliance on object-fit
+   applying to <canvas>. Keeping this in sync with js/main.js's marker maths
+   (scale = max(vw, vh) / RADAR_IMAGE_SIZE) is what makes storm markers line up
+   with the echo they describe. */
+#radar-background .radar-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100vmax;
+  height: 100vmax;
+  transform: translate(-50%, -50%);
+  display: block;
+}

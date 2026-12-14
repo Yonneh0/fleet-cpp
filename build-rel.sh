@@ -35,6 +35,11 @@
 # targets: fleet-test fleet-control memoryd memoryctl fleet-webd fleet-probe
 #          fleet-push zstdcat sessioncat sessionweb safetensors2gguf
 #
+# every run also builds the weather page: hasWeather/build.js is driven from
+# this door (the build-script exception, RULES R-M7) and its output is placed
+# at web/weather.html, gitignored, and travels with the pages. A box without
+# node names the miss in the build-info, as every unbuilt target is named.
+#
 # not in this door, and why:
 #   runner           its Makefile link names /home/yonneh/llama.cpp, a tree
 #                    purged 2026-12-04; the vendored-engine migration is
@@ -80,12 +85,12 @@ fi
 # committed before it can be released. The paths checked are the ones that
 # land in an artifact: the sources, the served pages, the build definition,
 # and the release doors themselves.
-DIRTY=$(git status --porcelain -- src web Makefile build-rel.sh build-rel.bat 2>/dev/null)
+DIRTY=$(git status --porcelain -- src web hasWeather Makefile build-rel.sh build-rel.bat 2>/dev/null)
 if [ -n "$DIRTY" ]; then
   echo "the code is not committed - the lines below name what changed."
   echo "a release version is a commit, so this build is refused. Commit the"
   echo "code, then build again."
-  git status --short -- src web Makefile build-rel.sh build-rel.bat
+  git status --short -- src web hasWeather Makefile build-rel.sh build-rel.bat
   exit 1
 fi
 CODE_VERSION=$(git rev-parse HEAD 2>/dev/null)
@@ -122,6 +127,40 @@ bool stamped() { return std::string(kCommit) != "unknown"; }
 
 } // namespace fleet::version
 EOF
+
+# ---------------------------------------------------- the weather page ------
+# The weather page is built from hasWeather/ by its own build script - the
+# build-script exception the doors drive (RULES R-M7). Node is found on PATH,
+# by FLEET_NODE, or at the DSH runtime's node; a box with none names the miss
+# in the build-info, as every unbuilt target is named. The page is placed at
+# web/weather.html - gitignored, built here, and carried by the pages copy
+# below - so the collect phase needs no new door of its own.
+WEATHER=missing
+NODE_EXE=""
+if command -v node >/dev/null 2>&1; then
+  NODE_EXE=node
+elif [ -n "$FLEET_NODE" ] && [ -x "$FLEET_NODE" ]; then
+  NODE_EXE="$FLEET_NODE"
+elif [ -x "$HOME/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node" ]; then
+  NODE_EXE="$HOME/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node"
+fi
+if [ -n "$NODE_EXE" ]; then
+  echo "  building the weather page: hasWeather/build.js"
+  if ! "$NODE_EXE" hasWeather/build.js; then
+    echo "the weather build failed - its own words are above. Refusing."
+    exit 1
+  fi
+  if [ -f hasWeather/build/weather-full.html ]; then
+    cp -f hasWeather/build/weather-full.html web/weather.html
+    echo "  placed: web/weather.html"
+    WEATHER=placed
+  else
+    echo "the weather build wrote no weather-full.html - the page is not placed. Refusing."
+    exit 1
+  fi
+else
+  echo "no node on this box - the weather page is not built. Named in the build-info."
+fi
 
 # ------------------------------------------------------------ toolchain ----
 if ! command -v make >/dev/null 2>&1; then
@@ -242,6 +281,11 @@ fi
     echo "  $T"
   done
   echo "  web/               the pages the hosts serve, as they stand in this tree"
+  if [ "$WEATHER" = placed ]; then
+    echo "  web/weather.html   the generated weather page - built this run from hasWeather/ by build.js"
+  else
+    echo "  web/weather.html   NOT built this run - no node on this box; the page stands as it last stood, or not at all"
+  fi
   echo ""
   if [ -n "$FAILED" ]; then
     echo "what did not build, and why - the lines above are its own words:"

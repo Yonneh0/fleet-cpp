@@ -24,3 +24,4 @@
 - suite gate tier 1 — ◑ PARTIAL (FIX PLANNED)
 - suite gate tier 2 — ◑ PARTIAL (FIX PLANNED)
 - release doors — ● COMPLETE
+- weather page — ● COMPLETE

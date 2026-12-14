@@ -119,6 +119,19 @@ compile `src/tools/sessioncat.cpp` and `src/core/json.cpp` with
 `third_party/zstd/lib`. The recover pin suite (`src/tests/test_sessioncat_recover.cpp`,
 11 cases) builds the same way against `src/core/test.cpp`.
 
+## The weather page
+
+The fleet's sixth page and its only generated one: the hasWeather dashboard — city cards, canvas
+charts, the radar background, the local-sensor bar, the Donkey Runner minigame — moved in whole
+into [hasWeather/](hasWeather/) from the standalone repo (its history stands at
+`Yonneh0/hasWeather`). `hasWeather/build.js` (Node, build-time only) bundles the sources into a
+self-contained single file; the release doors (`build-rel.bat` / `build-rel.sh`) run that build and
+place the page at `web/weather.html` — generated output, gitignored, built wherever the doors run,
+named in the build-info on a box without Node. The page carries the fleet's bar and nav (matched in
+position, size and layout, `hasWeather/css/fleet-nav.css`), and every sheet page carries the weather
+navitem (`web/common.js`'s NAV). It keeps its own sheet and its own header below the nav — the
+chrome is matched, not merged. The declaration: [SPEC.md](SPEC.md#weather-page).
+
 ## Known not-done
 
 The live queue is [PLAN.md](PLAN.md); per-piece state is [PROGRESS.md](PROGRESS.md).
@@ -148,6 +161,9 @@ control-mcp server outside this repo (operator ruling 2026-12-11).
   translation units compile through direct compiler invocations — the sessioncat
   recipe above is the working example — and `build-rel.bat` is the door.
   `build/` and `Release/` outputs are not committed.
+  The doors also build the weather page: they run `hasWeather/build.js` and place the
+  generated `web/weather.html` (a box without Node names the miss, as every
+  unbuilt target is named).
 - **Setup:** `config/board.example.toml` + `config/memoryd.example.toml` — the strict loader
   refuses unknown keys, so read the comment blocks; live TOMLs carry real addresses and are
   untracked. Run `fleet-control` **from the repo root**: `web/` is served cwd-relative and

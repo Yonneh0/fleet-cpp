@@ -1,0 +1,98 @@
+/* ===== fleet-nav.css - the fleet-cpp page chrome, carried by the weather page =====
+   The weather page stands inside the fleet: it carries the same bar and the same
+   nav the fleet pages carry, matched in position (the top of the page), size
+   (the 50px bar, the 12px nav text, the tab padding) and layout (the brand at
+   the left, the tabs in a row under it, the emoji marks behind the words). The
+   fleet's own sheet is not loaded here — the page is a self-contained single
+   file — so the fleet's metrics and colours are stated here, and only here.
+   The weather app's own header stands below this chrome, unchanged. */
+
+.fn-topbar {
+  position: relative;
+  /* above the page's fixed radar background and particle canvas, below the
+     app's own overlays (z-index 100+) */
+  z-index: 40;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 4px 14px;
+  min-height: 50px;
+  background: #14181e; /* fleet --bg2 */
+  border-bottom: 1px solid #262e38; /* fleet --line */
+  font-family: "Segoe UI", "Segoe UI Variable", system-ui, sans-serif;
+}
+
+.fn-brand {
+  white-space: nowrap;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: 15px;
+  color: #dde3ea; /* fleet --fg */
+}
+
+.fn-status {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #8a95a5; /* fleet --fg-dim */
+}
+
+.fn-nav {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* the left pad stands the row 100px off the edge, so home sits under the
+     brand words — the fleet nav's own number, carried here */
+  padding: 0 14px 0 114px;
+  background: #14181e; /* fleet --bg2 */
+  border-top: 1px solid #262e38; /* fleet --line */
+  border-bottom: 1px solid #262e38; /* fleet --line */
+  font-size: 12px;
+  font-family: "Segoe UI", "Segoe UI Variable", system-ui, sans-serif;
+}
+
+.fn-nav a {
+  position: relative;
+  z-index: 0;
+  color: #8a95a5; /* fleet --fg-dim */
+  text-decoration: none;
+  padding: 6px 22px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.fn-nav a:hover {
+  color: #dde3ea; /* fleet --fg */
+}
+
+/* The tab's mark: an emoji watermark behind the words, the fleet nav's own
+   shape — 36px, faint, centred in the tab. */
+.fn-nav a::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  font-family:
+    "Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji",
+    "Segoe UI", system-ui, sans-serif;
+  font-size: 36px;
+  opacity: 0.22;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.fn-nav a.fn-home::before     { content: "📊"; }
+.fn-nav a.fn-studio::before   { content: "📁"; }
+.fn-nav a.fn-image::before    { content: "🖌"; }
+.fn-nav a.fn-voice::before    { content: "🎙"; }
+.fn-nav a.fn-weather::before  { content: "🌦"; }
+.fn-nav a.fn-sessions::before { content: "🔍"; }
+
+.fn-nav a.on {
+  color: #dde3ea; /* fleet --fg */
+  background: rgba(78, 151, 221, 0.3); /* fleet --accent mixed toward transparent */
+  border-color: #262e38; /* fleet --line */
+}

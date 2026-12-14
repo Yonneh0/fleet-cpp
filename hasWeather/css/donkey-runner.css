@@ -1,0 +1,809 @@
+/* ===== DONKEY RUNNER MINIGAME ===== */
+.donkey-panel {
+  position: fixed;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 640px;
+  max-width: 95vw;
+  z-index: 200;
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 60px rgba(100, 200, 100, 0.05);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease, top 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: top center;
+  will-change: transform, opacity;
+}
+
+.donkey-panel.donkey-visible {
+  top: 80px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.donkey-panel.donkey-hidden {
+  top: -200px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Header - full width titlebar with scores */
+.donkey-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.8rem;
+  background: rgba(0, 0, 0, 0.35);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 0.6rem;
+}
+
+/* Touch-friendly buttons */
+.donkey-panel-header button {
+  background: rgba(255, 255, 255, 0.1);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.85);
+  min-width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  flex-shrink: 0;
+}
+
+.donkey-panel-header button:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.donkey-panel-header button:active {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.donkey-close-btn {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.donkey-close-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #ef4444;
+}
+
+/* Score section (left side) */
+.donkey-header-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Score display - 7-segment look */
+.donkey-score {
+  font-size: 1.8rem;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  text-shadow:
+    0 0 8px rgba(255, 255, 255, 0.3),
+    0 2px 4px rgba(0, 0, 0, 0.5);
+  font-family: 'Courier New', 'Lucida Console', monospace;
+}
+
+/* Title (center) */
+.donkey-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.6);
+  letter-spacing: 0.05em;
+  text-align: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* High score section (right side) */
+.donkey-header-highscore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+/* High score display */
+.donkey-highscore {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.6);
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  font-family: 'Courier New', 'Lucida Console', monospace;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.1);
+}
+
+/* Body */
+.donkey-panel-body {
+  padding: 0.3rem 0.8rem 0.8rem;
+  position: relative;
+}
+
+/* Scanline overlay — same style as about panel */
+.donkey-panel-body::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 2px,
+    rgba(0, 0, 0, 0.15) 2px,
+    rgba(0, 0, 0, 0.15) 4px
+  );
+  z-index: 1;
+}
+
+/* Sound toggle button - muted state (inherits header button base styles) */
+.donkey-sound-btn.muted {
+  color: rgba(255, 255, 255, 0.35);
+  opacity: 0.65;
+}
+
+/* Play area — canvas + overlays, positioned relative */
+.donkey-play-area {
+  position: relative;
+  width: 100%;
+  height: 180px;
+  overflow: hidden;
+}
+
+/* Canvas inside play area */
+#donkey-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: pointer;
+}
+
+#donkey-canvas:hover {
+  box-shadow:
+    0 0 15px rgba(100, 200, 100, 0.15),
+    inset 0 0 15px rgba(100, 200, 100, 0.03);
+  border-color: rgba(100, 200, 100, 0.25);
+}
+
+/* Start screen overlay (canvas area only, centered) */
+.donkey-startscreen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 14, 24, 0.88);
+  z-index: 5;
+  padding: 1.2rem;
+  text-align: center;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.donkey-startscreen.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(1.05);
+}
+
+.ds-subtitle {
+  font-size: 0.65rem;
+  color: rgba(255, 255, 255, 0.3);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 0.6rem;
+}
+
+.ds-objective {
+  font-size: 0.65rem;
+  color: rgba(255, 255, 255, 0.25);
+  line-height: 1.6;
+  margin: 0 auto 1rem;
+  text-align: center;
+}
+
+.ds-controls {
+  margin-bottom: 0.7rem;
+}
+
+.ds-ctrl-row {
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.4);
+  margin-bottom: 0.25rem;
+  letter-spacing: 0.03em;
+}
+
+.ds-ctrl-row kbd {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-family: 'Courier New', monospace;
+  font-size: 0.65rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.ds-prompt {
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.35);
+  animation: startPromptBlink 1.8s ease-in-out infinite;
+  letter-spacing: 0.04em;
+}
+
+@keyframes startPromptBlink {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.7; }
+}
+
+/* Game over overlay (canvas area only) */
+.donkey-gameover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 8, 16, 0.85);
+  backdrop-filter: blur(3px);
+  z-index: 10;
+  transition: opacity 0.2s ease;
+}
+
+.donkey-gameover.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* GAME OVER title — the hero of the panel, big and dramatic */
+.donkey-gameover-text {
+  font-size: 2.8rem;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  color: #e05555;
+  margin-bottom: 0.3rem;
+  font-family: 'Courier New', monospace;
+  text-shadow: 0 0 20px rgba(224, 85, 85, 0.6), 0 0 40px rgba(224, 85, 85, 0.3), 0 0 60px rgba(224, 85, 85, 0.15);
+  animation: gameoverShake 0.6s cubic-bezier(0.36, 0.07, 0.19, 0.97) both, gameoverPulse 2.5s ease-in-out 0.6s infinite;
+}
+
+@keyframes gameoverShake {
+  0% { transform: scale(2) translateY(-20px); opacity: 0; }
+  20% { transform: scale(1.4) translateY(5px); opacity: 0.8; }
+  40% { transform: scale(1.1) translateY(-3px); opacity: 1; }
+  60% { transform: scale(1.02) translateY(1px); }
+  80% { transform: scale(0.99) translateY(-1px); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+@keyframes gameoverPulse {
+  0%, 100% { text-shadow: 0 0 20px rgba(224, 85, 85, 0.6), 0 0 40px rgba(224, 85, 85, 0.3), 0 0 60px rgba(224, 85, 85, 0.15); }
+  50% { text-shadow: 0 0 30px rgba(224, 85, 85, 0.8), 0 0 50px rgba(224, 85, 85, 0.4), 0 0 80px rgba(224, 85, 85, 0.2); }
+}
+
+/* New high score badge — clean, compact */
+.donkey-gameover-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  padding: 0.15rem 0.5rem;
+  background: linear-gradient(135deg, rgba(74, 222, 128, 0.15), rgba(74, 222, 128, 0.08));
+  border: 1px solid rgba(74, 222, 128, 0.3);
+  border-radius: 20px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #4ade80;
+  animation: newBadgePulse 1.5s ease-in-out 0.6s infinite;
+}
+
+.donkey-gameover-new.hidden {
+  display: none;
+}
+
+.donkey-gameover-new-label {
+  letter-spacing: 0.12em;
+}
+
+.donkey-gameover-new-score {
+  font-size: 0.75rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #4ade80;
+  font-family: 'Courier New', monospace;
+  text-shadow: 0 0 8px rgba(74, 222, 128, 0.4);
+}
+
+@keyframes newBadgePulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(74, 222, 128, 0.1); }
+  50% { box-shadow: 0 0 16px rgba(74, 222, 128, 0.25); }
+}
+
+/* Corner stat blocks — compact, no overlap with center heroes */
+.donkey-gameover-stats-top-left,
+.donkey-gameover-stats-top-right,
+.donkey-gameover-stats-bottom-left,
+.donkey-gameover-stats-bottom-right {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  padding: 0.25rem 0.4rem;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 4px;
+}
+
+.donkey-gameover-stats-top-left {
+  left: 8px;
+  top: 8px;
+}
+
+.donkey-gameover-stats-top-right {
+  right: 8px;
+  top: 8px;
+}
+
+.donkey-gameover-stats-bottom-left {
+  left: 8px;
+  bottom: 8px;
+}
+
+.donkey-gameover-stats-bottom-right {
+  right: 8px;
+  bottom: 8px;
+}
+
+/* Corner stat row */
+.donkey-gameover-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  line-height: 1.1;
+}
+
+/* Corner stat label — right-aligned for left blocks, left-aligned for right blocks */
+.donkey-gameover-stat-label {
+  font-size: 0.35rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.3);
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.donkey-gameover-stats-top-right .donkey-gameover-stat-label,
+.donkey-gameover-stats-bottom-right .donkey-gameover-stat-label {
+  text-align: left;
+}
+
+.donkey-gameover-stat-value {
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.65);
+  font-family: 'Courier New', 'Lucida Console', monospace;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+/* Restart text — the other hero, big and inviting */
+.donkey-restart-text {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.4);
+  animation: restartBlink 2s ease-in-out infinite;
+  letter-spacing: 0.08em;
+  margin-top: 0.5rem;
+}
+
+@keyframes restartBlink {
+  0%, 100% { opacity: 0.3; transform: translateY(0); }
+  50% { opacity: 0.6; transform: translateY(-2px); }
+}
+
+/* Score milestone flash */
+@keyframes milestoneFlash {
+  0% { color: rgba(255, 255, 255, 0.9); }
+  30% { color: #4ade80; text-shadow: 0 0 12px rgba(74, 222, 128, 0.5); transform: scale(1.1); }
+  100% { color: rgba(255, 255, 255, 0.9); transform: scale(1); }
+}
+
+.donkey-score.milestone-flash {
+  animation: milestoneFlash 0.3s ease-out;
+}
+
+/* Dumb Luck flash text overlay */
+.donkey-dumb-luck {
+  position: absolute;
+  top: 35%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 1.2rem;
+  font-weight: 900;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 0.2em;
+  color: #FFD700;
+  text-shadow: 0 0 15px rgba(255, 215, 0, 0.8), 0 0 30px rgba(255, 215, 0, 0.5), 0 0 45px rgba(255, 215, 0, 0.3);
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+  transition: none;
+}
+
+.donkey-dumb-luck.flash {
+  animation: dumbLuckFlash 0.8s ease-out forwards;
+}
+
+@keyframes dumbLuckFlash {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.5); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1.4); }
+  30% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  60% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -70%) scale(0.8); }
+}
+
+/* Near-miss flash text overlay */
+.donkey-near-miss {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 1rem;
+  font-weight: 900;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 0.15em;
+  color: #4ade80;
+  text-shadow: 0 0 12px rgba(74, 222, 128, 0.6), 0 0 24px rgba(74, 222, 128, 0.3);
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+  transition: none;
+}
+
+.donkey-near-miss.flash {
+  animation: nearMissFlash 0.5s ease-out forwards;
+}
+
+@keyframes nearMissFlash {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.3); }
+  100% { opacity: 0; transform: translate(-50%, -70%) scale(0.8); }
+}
+
+/* Bonus text (e.g., +50 NEAR MISS) */
+.donkey-bonus-text {
+  position: absolute;
+  top: 50%;
+  left: 55%;
+  transform: translate(-50%, -50%);
+  font-size: 0.6rem;
+  font-weight: 700;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 0.1em;
+  color: #f59e0b;
+  text-shadow: 0 0 8px rgba(245, 158, 11, 0.4);
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.donkey-bonus-text.flash {
+  animation: bonusFlash 0.7s ease-out forwards;
+}
+
+@keyframes bonusFlash {
+  0% { opacity: 1; transform: translate(-50%, -50%) translateY(0); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translateY(-25px); }
+}
+
+/* Property damage bonus text animation — positioned at obstacle, green, prominent */
+.property-damage-bonus {
+  position: absolute;
+  font-size: 0.9rem;
+  font-weight: 900;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 0.1em;
+  color: #4ade80;
+  text-shadow: 0 0 8px rgba(74, 222, 128, 0.8), 0 0 16px rgba(74, 222, 128, 0.4), 0 0 24px rgba(74, 222, 128, 0.2);
+  z-index: 9;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.5);
+}
+
+.property-damage-bonus.active {
+  animation: propertyDamageBonusAnim 1.2s ease-out forwards;
+}
+
+@keyframes propertyDamageBonusAnim {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.4);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(-40px) scale(0.6);
+  }
+}
+
+/* Speed lines overlay */
+.donkey-speed-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+.donkey-speed-lines.visible {
+  opacity: 1;
+}
+
+/* ===== OBSTACLE COUNT TABLE ===== */
+.donkey-gameover-obstacle-table {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 0.3rem 0.5rem;
+  margin-bottom: 0.4rem;
+  width: 100%;
+}
+
+.obstacle-count-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.2rem 0.35rem;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  min-width: 40px;
+  transition: background 0.2s ease;
+}
+
+/* Obstacle icon styling */
+.obstacle-count-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.obstacle-count-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.obstacle-count-item.obstacle-kill-highlight {
+  background: rgba(224, 85, 85, 0.25);
+  border: 1px solid rgba(224, 85, 85, 0.4);
+}
+
+.obstacle-count-label {
+  font-size: 0.3rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.35);
+  margin-bottom: 0.1rem;
+}
+
+.obstacle-count-item.obstacle-kill-highlight .obstacle-count-label {
+  color: rgba(224, 85, 85, 0.7);
+}
+
+.obstacle-count-value {
+  font-size: 0.55rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.7);
+  font-family: 'Courier New', 'Lucida Console', monospace;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.1);
+}
+
+.obstacle-count-item.obstacle-kill-highlight .obstacle-count-value {
+  color: #e05555;
+  text-shadow: 0 0 8px rgba(224, 85, 85, 0.4);
+}
+
+/* ===== SNARKY MESSAGE OVERLAY ===== */
+.donkey-snarky-message {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.8rem;
+  font-weight: 800;
+  font-family: 'Courier New', 'Lucida Console', monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  pointer-events: none;
+  opacity: 0;
+  transition: none;
+  z-index: 7;
+  text-shadow: 0 0 8px rgba(0, 0, 0, 0.5), 0 0 16px rgba(0, 0, 0, 0.3);
+  text-align: center;
+  white-space: nowrap;
+  max-width: 90%;
+}
+
+.donkey-snarky-message.active {
+  animation: snarkyMessageFlash 2s ease-out forwards;
+}
+
+@keyframes snarkyMessageFlash {
+  0% {
+    opacity: 1;
+    transform: translateX(-50%) scale(0.7);
+  }
+  15% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.15);
+  }
+  30% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.85);
+  }
+}
+
+/* Color variants for snarky messages */
+.donkey-snarky-message.snarky-green {
+  color: #4ade80;
+  text-shadow: 0 0 12px rgba(74, 222, 128, 0.6), 0 0 24px rgba(74, 222, 128, 0.3);
+}
+
+.donkey-snarky-message.snarky-blue {
+  color: #60a5fa;
+  text-shadow: 0 0 12px rgba(96, 165, 250, 0.6), 0 0 24px rgba(96, 165, 250, 0.3);
+}
+
+.donkey-snarky-message.snarky-orange {
+  color: #fb923c;
+  text-shadow: 0 0 12px rgba(251, 146, 60, 0.6), 0 0 24px rgba(251, 146, 60, 0.3);
+}
+
+.donkey-snarky-message.snarky-gold {
+  color: #FFD700;
+  text-shadow: 0 0 12px rgba(255, 215, 0, 0.6), 0 0 24px rgba(255, 215, 0, 0.3);
+}
+
+/* ===== LUCK METER ===== */
+.donkey-luck-meter {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px 3px 0 0;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.donkey-luck-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 25%; /* starts at 25% (matching luckMeterValue of 25) */
+  transition: width 2s ease-in-out, background 0.3s ease, box-shadow 0.3s ease;
+  border-radius: 3px 0 0 0;
+}
+
+/* Faster transition for reductions — added via "reducing" class */
+.donkey-luck-fill.reducing {
+  transition: width 0.3s ease-out, background 0.3s ease, box-shadow 0.3s ease;
+}
+
+/* Color gradient based on luck value (0-100 scale) */
+.donkey-luck-fill.luck-danger {
+  /* 0-25: Red — danger zone */
+  background: linear-gradient(90deg, #ef4444, #dc2626);
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.4), inset 0 0 4px rgba(255, 100, 100, 0.2);
+}
+
+.donkey-luck-fill.luck-low {
+  /* 25-35: Orange — building up */
+  background: linear-gradient(90deg, #f97316, #ea580c);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.4), inset 0 0 4px rgba(255, 180, 100, 0.2);
+}
+
+.donkey-luck-fill.luck-mid {
+  /* 35-50: Yellow — moderate */
+  background: linear-gradient(90deg, #eab308, #ca8a04);
+  box-shadow: 0 0 8px rgba(234, 179, 8, 0.4), inset 0 0 4px rgba(255, 230, 100, 0.2);
+}
+
+.donkey-luck-fill.luck-high {
+  /* 50-65: Yellow-green — good */
+  background: linear-gradient(90deg, #84cc16, #65a30d);
+  box-shadow: 0 0 8px rgba(132, 204, 22, 0.4), inset 0 0 4px rgba(200, 255, 100, 0.2);
+}
+
+.donkey-luck-fill.luck-excellent {
+  /* 65-75: Green — excellent */
+  background: linear-gradient(90deg, #22c55e, #16a34a);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.4), inset 0 0 4px rgba(150, 255, 150, 0.2);
+}
+
+.donkey-luck-fill.luck-cap {
+  /* 75+ cap: Bright green with glow */
+  background: linear-gradient(90deg, #4ade80, #22c55e);
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.6), inset 0 0 4px rgba(200, 255, 200, 0.3);
+}
+
+/* Shake animation for double-jump fail */
+@keyframes luckMeterShake {
+  0% { transform: translateX(0); }
+  10% { transform: translateX(-4px); }
+  20% { transform: translateX(4px); }
+  30% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  50% { transform: translateX(-2px); }
+  60% { transform: translateX(2px); }
+  70% { transform: translateX(-1px); }
+  80% { transform: translateX(1px); }
+  90% { transform: translateX(-1px); }
+  100% { transform: translateX(0); }
+}
+
+.donkey-luck-fill.shake {
+  animation: luckMeterShake 0.3s ease-in-out;
+}
+
+/* Cap indicator — subtle glow at full cap */
+@keyframes capPulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(74, 222, 128, 0.6), inset 0 0 4px rgba(200, 255, 200, 0.3); }
+  50% { box-shadow: 0 0 20px rgba(74, 222, 128, 0.8), inset 0 0 6px rgba(200, 255, 200, 0.4); }
+}
+
+.donkey-luck-fill.luck-cap {
+  animation: capPulse 2s ease-in-out infinite;
+}
+
+/* Near-miss flash — brief green pulse on instant +25% */
+@keyframes nearMissFlashPulse {
+  0% { box-shadow: 0 0 12px rgba(74, 222, 128, 0.6), inset 0 0 4px rgba(200, 255, 200, 0.3); }
+  50% { box-shadow: 0 0 24px rgba(74, 222, 128, 1), inset 0 0 8px rgba(200, 255, 200, 0.6); }
+  100% { box-shadow: 0 0 12px rgba(74, 222, 128, 0.6), inset 0 0 4px rgba(200, 255, 200, 0.3); }
+}
+
+.donkey-luck-fill.nearmiss-flash {
+  animation: nearMissFlashPulse 0.6s ease-out;
+}

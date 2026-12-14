@@ -1552,6 +1552,11 @@
       "Speak text with the audio.cpp engines: voices, models, renders.",
     ],
     [
+      "weather.html",
+      "weather",
+      "The weather dashboard: city cards, charts, radar and the Donkey Runner — hasWeather, built from hasWeather/ by the release doors.",
+    ],
+    [
       "http://10.255.0.9:9333/sessions.html",
       "sessions",
       "Browse the session corpus: chats, tool calls, files and trees — the sessionweb tool, which runs on the NUC.",

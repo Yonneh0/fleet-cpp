@@ -9,10 +9,10 @@ feature, status symbol last.
 
 fleet-cpp is a C++23 monorepo: memoryd (git-backed store and the fleet's MCP
 memory surface), fleet-control (board web, collector, and the single host of
-every studio door), the project, image and audio studio surfaces, session
-forensics, and the toolchain (probe, session pusher, engine runner, sessioncat,
-sessionweb, zstdcat, memoryctl). One product; every surface answers the same
-door law (SPEC `## endpoints`).
+every studio door), the project, image and audio studio surfaces, the weather
+dashboard, session forensics, and the toolchain (probe, session pusher, engine
+runner, sessioncat, sessionweb, zstdcat, memoryctl). One product; every surface
+answers the same door law (SPEC `## endpoints`).
 
 ## Where things live
 
@@ -22,6 +22,7 @@ door law (SPEC `## endpoints`).
 | how work proceeds | [RULES.md](RULES.md) — gates, instruments, patterns, endpoints, commit discipline, rulings |
 | what is shipped | [PROGRESS.md](PROGRESS.md) |
 | the build doors | `build-rel.bat` (Windows/X1) · `build-rel.sh` + `Makefile` (Linux/NUC) — the release doors |
+| the weather page | `hasWeather/` — the dashboard source tree; the release doors build it into the generated `web/weather.html` (SPEC#weather-page) |
 | the test suite | `src/tests/*.cpp` — one binary (`fleet-test`), JSON on stdout, argv[1] is a substring filter; zero matched cases is a failure |
 | vendored code | `third_party/VENDORED.md` — revisions, fetch recipes, licences |
 | service shapes | `systemd/*.service.example` — tracked unit shapes; installed copies are machine state, never tracked |
@@ -41,7 +42,9 @@ work lives.
 Each is declared in the documents above; none is negotiable at the edges:
 
 - **Zero scripts** — nothing but C++ in the build, gate and probe path; the
-  two release doors are the only exceptions (SPEC `## stack`).
+  two release doors are the exceptions, and the doors drive the weather build
+  (`hasWeather/build.js`, Node, build-time only) as part of that exception
+  (SPEC `## stack`).
 - **Zero-getenv** under `src/servers/` and `src/core/` — every knob arrives
   via argv plus one strict TOML that refuses unknown keys.
 - **Secrets** live outside the repo as mode-0600 token files; token bytes never

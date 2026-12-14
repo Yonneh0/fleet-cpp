@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Half-Assed Solution: Donkey Runner</title>
+<link rel="stylesheet" href="css/main.css">
+<style>
+  /* Standalone page setup */
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #1a1a2e;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Override the hidden state - always show the game panel */
+  .donkey-panel.donkey-hidden {
+    top: auto !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  /* Donkey info buttons - positioned below the game */
+  .donkey-info-buttons {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 12px;
+    z-index: 300;
+  }
+
+  .donkey-info-btn {
+    background: rgba(0, 20, 0, 0.7);
+    border: 1px solid rgba(51, 255, 51, 0.3);
+    color: #33ff33;
+    padding: 8px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    letter-spacing: 0.05em;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+
+  .donkey-info-btn:hover {
+    background: rgba(51, 255, 51, 0.15);
+    border-color: rgba(51, 255, 51, 0.5);
+    color: #66ff66;
+  }
+
+  /* Donkey info panel - reuse about-panel styling */
+  .donkey-info-panel {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 780px;
+    max-width: 92vw;
+    z-index: 300;
+    background: rgba(255, 255, 255, 0.04);
+    backdrop-filter: blur(20px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 60px rgba(100, 200, 100, 0.05);
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease, top 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    transform-origin: top center;
+  }
+
+  .donkey-info-panel.donkey-info-hidden {
+    top: -400px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .donkey-info-panel.donkey-info-visible {
+    top: 64px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Close button inside info panels */
+  .donkey-info-close-btn {
+    background: rgba(255, 255, 255, 0.1);
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    color: rgba(255, 255, 255, 0.85);
+    min-width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+  }
+
+  .donkey-info-close-btn:hover {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.5);
+    color: #ef4444;
+  }
+
+  /* Panel title (center) */
+  .donkey-info-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: rgba(51, 255, 51, 0.6);
+    letter-spacing: 0.05em;
+    text-align: center;
+    white-space: nowrap;
+    flex: 1;
+    flex-shrink: 0;
+    text-shadow: 0 0 8px rgba(51, 255, 51, 0.2);
+  }
+
+  /* Donkey Cheats button - orange themed */
+  .donkey-cheats-btn {
+    background: rgba(20, 10, 0, 0.7);
+    border: 1px solid rgba(255, 140, 0, 0.3);
+    color: #ff8c00;
+  }
+
+  .donkey-cheats-btn:hover {
+    background: rgba(255, 140, 0, 0.15);
+    border-color: rgba(255, 140, 0, 0.5);
+    color: #ffaa33;
+  }
+
+  /* Donkey Cheats panel - orange themed variant */
+  .donkey-cheats-panel {
+    border-color: rgba(255, 140, 0, 0.2) !important;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 60px rgba(255, 140, 0, 0.05) !important;
+  }
+
+  .donkey-cheats-panel .donkey-info-title {
+    color: rgba(255, 140, 0, 0.6) !important;
+    text-shadow: 0 0 8px rgba(255, 140, 0, 0.2) !important;
+  }
+
+  /* Cheat checkboxes */
+  .cheat-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .cheat-item:hover {
+    background: rgba(255, 140, 0, 0.08);
+  }
+
+  .cheat-checkbox {
+    width: 16px;
+    height: 16px;
+    accent-color: #ff8c00;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .cheat-label {
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.75rem;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    flex: 1;
+  }
+
+  .cheat-desc {
+    color: rgba(255, 140, 0, 0.6);
+    font-size: 0.65rem;
+    letter-spacing: 0.02em;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+
+  /* Responsive */
+  @media (max-width: 600px) {
+    .donkey-info-panel {
+      width: 96vw;
+      left: 2%;
+      transform: none;
+    }
+
+    .donkey-info-inner-panel {
+      padding: 1rem;
+    }
+
+    .cheat-desc {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body>
+<script src="js/donkey-runner.js"></script>
+<script>
+  // === Donkey Cheats System ===
+  var CHEAT_STATES = {};
+
+  // True original methods - captured at page load BEFORE any cheat can modify them
+  var TRUE_ORIGINAL_METHODS = {
+    handleInput: null,
+    checkCollision: null,
+    checkAirCollision: null,
+    clampLuck: null,
+    resetLuckMeter: null,
+    triggerDumbLuck: null
+  };
+
+  var CHEATS_STORAGE_KEY = 'donkey_cheats';
+
+  // Load saved cheat states from localStorage
+  function loadCheats() {
+    try {
+      var saved = localStorage.getItem(CHEATS_STORAGE_KEY);
+      if (saved) {
+        CHEAT_STATES = JSON.parse(saved);
+        console.log('[Donkey Cheats] Loaded cheat states:', CHEAT_STATES);
+      } else {
+        console.log('[Donkey Cheats] No saved cheat states found');
+      }
+    } catch (e) {
+      console.warn('[Donkey Cheats] Failed to load cheats from localStorage:', e);
+      CHEAT_STATES = {};
+    }
+  }
+
+  // Save current cheat states to localStorage
+  function saveCheats() {
+    try {
+      localStorage.setItem(CHEATS_STORAGE_KEY, JSON.stringify(CHEAT_STATES));
+      console.log('[Donkey Cheats] Saved cheat states:', CHEAT_STATES);
+    } catch (e) {
+      console.warn('[Donkey Cheats] Failed to save cheats to localStorage:', e);
+    }
+  }
+
+  // Toggle the Donkey Cheats panel visibility
+  function toggleCheatsPanel() {
+    var panel = document.getElementById('donkey-cheats-panel');
+    if (!panel) return;
+
+    document.querySelectorAll('.donkey-info-panel').forEach(p => {
+      p.classList.remove('donkey-info-visible');
+      p.classList.add('donkey-info-hidden');
+    });
+
+    if (panel.classList.contains('donkey-info-visible')) {
+      panel.classList.remove('donkey-info-visible');
+      panel.classList.add('donkey-info-hidden');
+    } else {
+      panel.classList.remove('donkey-info-hidden');
+      panel.classList.add('donkey-info-visible');
+    }
+  }
+
+  // Hide the Donkey Cheats panel
+  function hideCheatsPanel() {
+    var panel = document.getElementById('donkey-cheats-panel');
+    if (panel) {
+      panel.classList.remove('donkey-info-visible');
+      panel.classList.add('donkey-info-hidden');
+    }
+  }
+
+  // Toggle a specific cheat on/off
+  function toggleCheat(cheatName) {
+    if (!CHEAT_STATES.hasOwnProperty(cheatName)) {
+      CHEAT_STATES[cheatName] = false;
+    }
+    var checkbox = document.getElementById('cheat-' + cheatName);
+    if (!checkbox) {
+      console.error('[Donkey Cheats] Checkbox not found for:', cheatName);
+      return;
+    }
+    var newState = checkbox.checked;
+    console.log('[Donkey Cheats] Toggled cheat:', cheatName, '->', newState ? 'ON' : 'OFF');
+    CHEAT_STATES[cheatName] = newState;
+    saveCheats();
+
+    if (newState) {
+      applyCheat(cheatName);
+    } else {
+      removeCheat(cheatName);
+    }
+  }
+
+  // Apply a specific cheat effect by overriding DONKEY_RUNNER methods
+  function applyCheat(cheatName) {
+    if (!DONKEY_RUNNER) return;
+    console.log('[Donkey Cheats] Applying cheat:', cheatName);
+
+    switch (cheatName) {
+      case 'stiffLip':
+        // God mode - donkey never dies from any collisions
+        DONKEY_RUNNER.checkCollision = function(obs) {
+          return false;
+        };
+        DONKEY_RUNNER.checkAirCollision = function(type) {
+          return false;
+        };
+        break;
+
+      case 'luckyAss':
+        // Luck never drops below 25%
+        DONKEY_RUNNER.clampLuck = function(value) {
+          return Math.max(25, Math.min(100, value));
+        };
+        DONKEY_RUNNER.resetLuckMeter = function() {
+          this.luckMeterValue = 25;
+          this.luckTimerStart = performance.now();
+          this.luckRechargeAccum = 0;
+          this.updateLuckMeterDisplay();
+        };
+        break;
+
+      case 'knotDumb':
+        // Skip the -50% score penalty on dumb luck
+        DONKEY_RUNNER.triggerDumbLuck = function(obs, index) {
+          const px = obs.x + obs.width / 2;
+          const py = obs.y + obs.height / 2;
+
+          this.obstacles.splice(index, 1);
+          this.obstacleCounts[obs.type]++;
+          this.dumbLuckCount++;
+
+          console.log('[Donkey Cheats] Knot Dumb: Dumb luck with no penalty');
+
+          this.spawnDumbLuckParticles(px, py);
+          this.spawnKnockParticles(px, py, obs.type);
+          this.playSound('dumbluck');
+
+          this.resetLuckMeter();
+
+          if (!this.donkey.stumbling) {
+            this.donkey.stumbling = true;
+            this.donkey.stumbleTimer = 0;
+            this.donkey.stumbleDuration = 0.5;
+          }
+
+          this.showSnarkyMessage('dumb-luck');
+        };
+        break;
+
+      case 'allTheBeans':
+        // Double jump without spending luck — mirror original handleInput but remove luck check
+        DONKEY_RUNNER.handleInput = function() {
+          this.initAudio();
+
+          if (!this.gameStarted) {
+            this.start();
+          } else if (!this.gameRunning && !this.gameOverActive) {
+            return;
+          } else if (!this.gameRunning && this.gameOverActive) {
+            if (this.restartCooldown) return;
+            this.restart();
+          } else if (this.donkey.grounded && !this.donkey.stumbling && !this.gameOverActive) {
+            // First jump — from ground
+            this.playSound('jump');
+            this.totalJumps++;
+            this.donkey.vy = this.JUMP_FORCE;
+            this.donkey.grounded = false;
+            this.donkey.currentJumpCount = 1;
+            if (Math.random() < 0.08) {
+              this.donkey.backflipping = true;
+              this.donkey.backflipProgress = 0;
+              this.showSnarkyMessage('backflip');
+            }
+            this.showSnarkyMessage('jump');
+          } else if (!this.donkey.grounded && !this.donkey.stumbling && this.donkey.currentJumpCount < this.MAX_JUMPS && !this.gameOverActive) {
+            // Double jump without luck check (removed the < 5% check)
+            if (this.jumpCooldownTimer <= 0) {
+              this.playSound('fart');
+              this.totalJumps++;
+              this.doubleJumps++;
+              this.donkey.vy = this.DOUBLE_JUMP_FORCE;
+              this.donkey.currentJumpCount++;
+              this.spawnDoubleJumpParticles();
+              this.jumpCooldownTimer = this.jumpCooldownDuration;
+              this.showSnarkyMessage('double-jump');
+            } else {
+              this.ignoredJumps++;
+              this.showSnarkyMessage('ignored-jump');
+            }
+          } else if (!this.gameOverActive) {
+            // Jump attempted but rejected for any reason:
+            this.ignoredJumps++;
+            this.showSnarkyMessage('ignored-jump');
+          }
+        };
+        break;
+    }
+  }
+
+  // Remove a specific cheat effect by restoring TRUE original methods
+  function removeCheat(cheatName) {
+    if (!DONKEY_RUNNER) return;
+    console.log('[Donkey Cheats] Removing cheat:', cheatName);
+
+    switch (cheatName) {
+      case 'stiffLip':
+        DONKEY_RUNNER.checkCollision = TRUE_ORIGINAL_METHODS.checkCollision;
+        DONKEY_RUNNER.checkAirCollision = TRUE_ORIGINAL_METHODS.checkAirCollision;
+        break;
+
+      case 'luckyAss':
+        DONKEY_RUNNER.clampLuck = TRUE_ORIGINAL_METHODS.clampLuck;
+        DONKEY_RUNNER.resetLuckMeter = TRUE_ORIGINAL_METHODS.resetLuckMeter;
+        break;
+
+      case 'knotDumb':
+        DONKEY_RUNNER.triggerDumbLuck = TRUE_ORIGINAL_METHODS.triggerDumbLuck;
+        break;
+
+      case 'allTheBeans':
+        DONKEY_RUNNER.handleInput = TRUE_ORIGINAL_METHODS.handleInput;
+        break;
+    }
+  }
+
+  // Capture true original methods at page load time AND initialize cheats
+  document.addEventListener('DOMContentLoaded', function() {
+    // First, capture true originals (before any cheat can modify them)
+    TRUE_ORIGINAL_METHODS.handleInput = DONKEY_RUNNER.handleInput.bind(DONKEY_RUNNER);
+    TRUE_ORIGINAL_METHODS.checkCollision = DONKEY_RUNNER.checkCollision.bind(DONKEY_RUNNER);
+    TRUE_ORIGINAL_METHODS.checkAirCollision = DONKEY_RUNNER.checkAirCollision.bind(DONKEY_RUNNER);
+    TRUE_ORIGINAL_METHODS.clampLuck = DONKEY_RUNNER.clampLuck.bind(DONKEY_RUNNER);
+    TRUE_ORIGINAL_METHODS.resetLuckMeter = DONKEY_RUNNER.resetLuckMeter.bind(DONKEY_RUNNER);
+    TRUE_ORIGINAL_METHODS.triggerDumbLuck = DONKEY_RUNNER.triggerDumbLuck.bind(DONKEY_RUNNER);
+
+    // Then load saved cheats
+    loadCheats();
+
+    // Apply any cheats that were active when page was last loaded
+    for (var cheatName in CHEAT_STATES) {
+      if (CHEAT_STATES[cheatName]) {
+        applyCheat(cheatName);
+      }
+    }
+
+    // Update checkbox states to match loaded values
+    for (var name in CHEAT_STATES) {
+      var checkbox = document.getElementById('cheat-' + name);
+      if (checkbox) {
+        checkbox.checked = CHEAT_STATES[name];
+      }
+    }
+    console.log('[Donkey Cheats] Initialization complete');
+
+    // Also remove donkey-hidden class so the game panel is visible
+    var panel = document.querySelector('.donkey-panel');
+    if (panel) {
+      panel.classList.remove('donkey-hidden');
+      panel.classList.add('donkey-visible');
+    }
+
+    // Donkey info panel toggle handlers
+    window.showDonkeyInfo = function(id) {
+      var p = document.getElementById(id);
+      if (!p) return;
+      if (p.classList.contains('donkey-info-visible')) {
+        p.classList.remove('donkey-info-visible');
+        p.classList.add('donkey-info-hidden');
+        return;
+      }
+      document.querySelectorAll('.donkey-info-panel').forEach(el => {
+        el.classList.remove('donkey-info-visible');
+        el.classList.add('donkey-info-hidden');
+      });
+      p.classList.remove('donkey-info-hidden');
+      p.classList.add('donkey-info-visible');
+    };
+
+    window.hideDonkeyInfo = function(id) {
+      var p = document.getElementById(id);
+      if (p) {
+        p.classList.remove('donkey-info-visible');
+        p.classList.add('donkey-info-hidden');
+      }
+    };
+  });
+</script>
+
+<!-- Donkey README Panel -->
+<div id="donkey-readme-panel" class="donkey-info-panel donkey-info-hidden">
+  <div class="about-panel-header">
+    <span class="donkey-info-title">Donkey README</span>
+    <button class="donkey-info-close-btn" onclick="hideDonkeyInfo('donkey-readme-panel')" title="Close">✕</button>
+  </div>
+  <div class="about-panel-body">
+    <div class="about-inner-panel" id="donkey-readme-content">
+      <!-- START DONKEY-README.md -->
+      <h1>Half-Assed Solution: Donkey Runner</h1>
+      <p>A Chrome-dinosaur-style endless runner minigame featuring a donkey dodging obstacles on a procedurally generated landscape.</p>
+      <br>
+      <h2>[ <a href="donkey-readme.md">View donkey-readme.md</a> ]</h2>
+      <!-- END DONKEY-README.md -->
+    </div>
+  </div>
+</div>
+
+<!-- Donkey Gameplay Panel -->
+<div id="donkey-gameplay-panel" class="donkey-info-panel donkey-info-hidden">
+  <div class="about-panel-header">
+    <span class="donkey-info-title">Gameplay</span>
+    <button class="donkey-info-close-btn" onclick="hideDonkeyInfo('donkey-gameplay-panel')" title="Close">✕</button>
+  </div>
+  <div class="about-panel-body">
+    <div class="about-inner-panel" id="donkey-gameplay-content">
+      <!-- START DONKEY-GAMEPLAY.md -->
+      <h1>Gameplay Mechanics</h1>
+      <p>Detailed gameplay mechanics and rules for the donkey runner.</p>
+      <br>
+      <h2>[ <a href="donkey-gameplay.md">View donkey-gameplay.md</a> ]</h2>
+      <!-- END DONKEY-GAMEPLAY.md -->
+    </div>
+  </div>
+</div>
+
+<!-- Donkey Cheats Panel -->
+<div id="donkey-cheats-panel" class="donkey-info-panel donkey-info-hidden donkey-cheats-panel">
+  <div class="about-panel-header">
+    <span class="donkey-info-title">Donkey Cheats</span>
+    <button class="donkey-info-close-btn" onclick="hideCheatsPanel()" title="Close">✕</button>
+  </div>
+  <div class="about-panel-body">
+    <div class="about-inner-panel donkey-cheats-content">
+      <!-- Stiff Lip - God Mode -->
+      <div class="cheat-item">
+        <label for="cheat-stiffLip" style="display:flex;align-items:center;gap:12px;flex:1;padding:8px 0;margin:-4px 0;cursor:pointer;">
+          <input type="checkbox" id="cheat-stiffLip" class="cheat-checkbox" onchange="toggleCheat('stiffLip'); event.stopPropagation();">
+          <span class="cheat-label">Stiff Lip</span>
+          <span class="cheat-desc">God mode - donkey never dies from collisions</span>
+        </label>
+      </div>
+      <!-- Lucky Ass - Luck never below 25% -->
+      <div class="cheat-item">
+        <label for="cheat-luckyAss" style="display:flex;align-items:center;gap:12px;flex:1;padding:8px 0;margin:-4px 0;cursor:pointer;">
+          <input type="checkbox" id="cheat-luckyAss" class="cheat-checkbox" onchange="toggleCheat('luckyAss'); event.stopPropagation();">
+          <span class="cheat-label">Lucky Ass</span>
+          <span class="cheat-desc">Luck never drops below 25%</span>
+        </label>
+      </div>
+      <!-- Knot Dumb - No score penalty -->
+      <div class="cheat-item">
+        <label for="cheat-knotDumb" style="display:flex;align-items:center;gap:12px;flex:1;padding:8px 0;margin:-4px 0;cursor:pointer;">
+          <input type="checkbox" id="cheat-knotDumb" class="cheat-checkbox" onchange="toggleCheat('knotDumb'); event.stopPropagation();">
+          <span class="cheat-label">Knot Dumb</span>
+          <span class="cheat-desc">No -50% score penalty on dumb luck</span>
+        </label>
+      </div>
+      <!-- All The Beans - Free double jump -->
+      <div class="cheat-item">
+        <label for="cheat-allTheBeans" style="display:flex;align-items:center;gap:12px;flex:1;padding:8px 0;margin:-4px 0;cursor:pointer;">
+          <input type="checkbox" id="cheat-allTheBeans" class="cheat-checkbox" onchange="toggleCheat('allTheBeans'); event.stopPropagation();">
+          <span class="cheat-label">All The Beans</span>
+          <span class="cheat-desc">Double jump without spending luck</span>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Info buttons outside the game area -->
+<div class="donkey-info-buttons">
+  <button class="donkey-info-btn" onclick="showDonkeyInfo('donkey-readme-panel')">Donkey README</button>
+  <button class="donkey-info-btn" onclick="showDonkeyInfo('donkey-gameplay-panel')">Gameplay</button>
+  <button class="donkey-info-btn donkey-cheats-btn" onclick="toggleCheatsPanel()">Donkey Cheats</button>
+</div>
+
+</body>
+</html>

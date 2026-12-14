@@ -36,6 +36,11 @@ rem
 rem targets: zstdcat sessioncat sessionweb fleet-push memoryd memoryctl
 rem          fleet-webd
 rem
+rem every run also builds the weather page: hasWeather/build.js is driven from
+rem this door (the build-script exception, RULES R-M7) and its output is placed
+rem at web/weather.html, gitignored, and travels with the pages. A box without
+rem node names the miss in the build-info, as every unbuilt target is named.
+rem
 rem what this box does NOT build, and why - probed, not assumed:
 rem   fleet-control - its collector rides src/core/sshx.cpp over libssh2, and
 rem     this box has no libssh2 runtime and no crypto backend to build one
@@ -93,12 +98,12 @@ rem committed before it can be released. The paths checked are the ones that
 rem land in an artifact: the sources, the served pages, the build definition,
 rem and these scripts themselves.
 set DIRTY=
-for /f "delims=" %%L in ('git status --porcelain -- src web Makefile build-rel.bat build-rel.sh 2^>nul') do set DIRTY=%%L
+for /f "delims=" %%L in ('git status --porcelain -- src web hasWeather Makefile build-rel.bat build-rel.sh 2^>nul') do set DIRTY=%%L
 if defined DIRTY (
   echo the code is not committed - the lines below name what changed.
   echo a release version is a commit, so this build is refused. Commit the
   echo code, then build again.
-  git status --short -- src web Makefile build-rel.bat build-rel.sh
+  git status --short -- src web hasWeather Makefile build-rel.bat build-rel.sh
   exit /b 1
 )
 set CODE_VERSION=
@@ -167,6 +172,37 @@ setlocal disabledelayedexpansion
 >>build\version_stamp.cpp echo.
 >>build\version_stamp.cpp echo } // namespace fleet::version
 endlocal
+
+rem ===================================================== the weather page ====
+rem The weather page is built from hasWeather/ by its own build script — the
+rem build-script exception the doors drive (RULES R-M7). Node is found on PATH,
+rem by FLEET_NODE, or at the DSH runtime's node; a box with none names the miss
+rem in the build-info, as every unbuilt target is named. The page is placed at
+rem web/weather.html — gitignored, built here, and carried by the pages copy
+rem below — so the collect phase needs no new door of its own.
+set WEATHER=missing
+set NODE_EXE=
+where node >nul 2>nul && set NODE_EXE=node
+if not defined NODE_EXE if defined FLEET_NODE if exist "%FLEET_NODE%" set NODE_EXE=%FLEET_NODE%
+if not defined NODE_EXE if exist "%USERPROFILE%\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe" set NODE_EXE=%USERPROFILE%\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe
+if defined NODE_EXE (
+  echo   building the weather page: hasWeather\build.js
+  "%NODE_EXE%" hasWeather\build.js
+  if errorlevel 1 (
+    echo the weather build failed - its own words are above. Refusing.
+    exit /b 1
+  )
+  if exist hasWeather\build\weather-full.html (
+    copy /Y hasWeather\build\weather-full.html web\weather.html >nul
+    echo   placed: web\weather.html
+    set WEATHER=placed
+  ) else (
+    echo the weather build wrote no weather-full.html - the page is not placed. Refusing.
+    exit /b 1
+  )
+) else (
+  echo no node on this box - the weather page is not built. Named in the build-info.
+)
 
 rem ======================================================== toolchain ========
 rem the dumpbin that verifies the runtime carry, found the way the ols script
@@ -423,6 +459,8 @@ rem says the same words with dashes instead.
   echo   memoryctl.exe      claim init/lint/fold/commit from the CLI
   echo   fleet-webd.exe     the dev-only studio host - never deployed
   echo   web\               the pages they serve, as they stand in this tree
+  if "%WEATHER%"=="placed" echo   web\weather.html   the generated weather page - built this run from hasWeather\ by build.js
+  if "%WEATHER%"=="missing" echo   web\weather.html   NOT built this run - no node on this box; the page stands as it last stood, or not at all
   echo   the microsoft c++ runtime dlls the binaries import, read off the
   echo     studio redist, carried beside them
   echo.
@@ -461,6 +499,8 @@ echo Release\build-info.txt now says what every artifact here carries.
 echo.
 echo built and staged into Release\win-x64:
 for /f "usebackq delims=" %%T in ("build\rel\built.txt") do echo   %%T.exe
+if "%WEATHER%"=="placed" echo   web\weather.html - the generated weather page - built this run
+if "%WEATHER%"=="missing" echo   web\weather.html - NOT built this run: no node on this box
 echo.
 echo not built here, and why - the full words are in Release\build-info.txt:
 echo   fleet-control    libssh2 has no runtime and no crypto backend on this box

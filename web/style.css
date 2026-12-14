@@ -528,6 +528,10 @@ body {
   content: "🔍";
 }
 
+#nav a[href$="weather.html"]::before {
+  content: "🌦";
+}
+
 /* The gate card is page chrome, and the sheet that owns the chrome grid
    owns its place in that grid. auth.js builds, shows, hides and validates
    the card — nothing here touches any of that. */

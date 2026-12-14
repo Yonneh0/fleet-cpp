@@ -1,0 +1,5 @@
+node_modules/
+changes.diff
+# Generated single-file outputs (build.js) — artifacts of the build, shipped by
+# the fleet-cpp release doors; never committed.
+build/

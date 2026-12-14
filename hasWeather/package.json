@@ -1,0 +1,14 @@
+{
+  "name": "hasw-weather",
+  "version": "1.0.0",
+  "description": "Weather dashboard",
+  "main": "build.js",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "keywords": [],
+  "license": "MIT",
+  "dependencies": {
+    "html-minifier-terser": "^7.2.0"
+  }
+}

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>hasWeather</title>
+<link rel="icon" href="hasWeather-low.png" type="image/png">
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body translate="no">
+
+<!-- fleet-cpp page chrome: the bar and the nav the fleet pages carry, matched
+     in position, size and layout (css/fleet-nav.css). The weather app's own
+     header stands below it, unchanged. -->
+<header class="fn-topbar">
+  <span class="fn-brand">fleet-cpp</span>
+  <span class="fn-status">weather</span>
+</header>
+<nav class="fn-nav" aria-label="fleet-cpp pages">
+  <a class="fn-home" href="index.html" title="This machine: a card for every model with what it uses, and every job the engines have run.">home</a>
+  <a class="fn-studio" href="studio.html" title="The project studio: code, issues, pulls, builds and settings behind the project doors.">studio</a>
+  <a class="fn-image" href="imagegen.html" title="Generate images: models, prompts, gallery.">image studio</a>
+  <a class="fn-voice" href="voice.html" title="Speak text with the audio.cpp engines: voices, models, renders.">voice studio</a>
+  <a class="fn-weather on" href="weather.html" title="You are here.">weather</a>
+  <a class="fn-sessions" href="http://10.255.0.9:9333/sessions.html" title="Browse the session corpus: chats, tool calls, files and trees — the sessionweb tool, which runs on the NUC.">sessions</a>
+</nav>
+
+<!-- Radar background (fixed, behind everything) -->
+<div id="radar-background"></div>
+
+<canvas id="particle-canvas"></canvas>
+
+<header class="header">
+  <h1 class="logo">hasWeather</h1>
+   <button id="about-btn" class="btn btn-small" title="About hasWeather">?</button>
+   <button id="unit-toggle" class="btn btn-small" title="Toggle °F/°C">°F</button>
+   <div class="radar-toggle-group">
+     <button id="radar-toggle-btn" class="btn btn-small radar-toggle-btn" title="View Radar" aria-label="View Radar">👁</button>
+     <select id="radar-overlay-select" class="btn btn-small radar-overlay-select" title="Radar Overlay"></select>
+   </div>
+   <button id="refresh-btn" class="btn btn-small" title="Refresh data">⟳</button>
+   <button id="game-btn" class="btn btn-small" title="Donkey Runner Minigame">🫏</button>
+    <button id="nws-ghost-btn" class="btn btn-small btn-toggle-on" title="Toggle NWS comparison section" aria-pressed="true">NWS</button>
+  <span id="user-location" class="location-display"></span>
+  <select id="debug-location-select" class="btn btn-small debug-location-select" title="Select test location">
+    <option value="local">Local</option>
+    <option value="25.2854:51.5310">Qatar</option>
+    <option value="24.4539:54.3773">Abu Dhabi</option>
+    <option value="50.1109:8.6821">Frankfurt</option>
+    <option value="33.4709:-81.9648">Augusta, GA</option>
+    <option value="42.3601:-71.0589">Boston, MA</option>
+    <option value="35.2271:-80.8431">Charlotte, NC</option>
+  </select>
+</header>
+
+<!-- Local sensor bar (populated by js/local-sensor.js) -->
+<div id="local-sensor-bar" class="sensor-bar"></div>
+
+<main id="city-grid" class="city-grid">
+  <!-- City cards injected here -->
+</main>
+
+<!-- About Panel (VT100 terminal style) -->
+<div id="about-panel" class="about-panel about-hidden">
+  <div class="about-panel-header">
+    <span class="about-title">About hasWeather</span>
+    <button id="about-close-btn" class="about-close-btn" title="Close">✕</button>
+  </div>
+  <div class="about-panel-body">
+    <div class="about-inner-panel" id="about-content">
+      <!-- START README.md -->
+      <h1># hasWeather</h1>
+      <p>completely self-contained single file weather app, that uses public sources, with proper local caching, to provide reliable comprehensive weather information, with 0 ads.</p>
+      <p><em>— Brought to you by Carls Jr —</em></p>
+      <br>
+      <h2>[ <A HREF="README.md">View README.md</A> ]</h2>
+      <!-- END README.md -->
+    </div>
+  </div>
+</div>
+
+
+<script src="weather-local.js"></script>
+<script src="js/constants.js"></script>
+<script src="js/cache.js"></script>
+<script src="js/utils.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/api-openmeteo.js"></script>
+<script src="js/api-openstreetmap.js"></script>
+<script src="js/api-nws.js"></script>
+<script src="js/api-radar.js"></script>
+<script src="js/radar-motion.js"></script>
+<script src="js/radar-image.js"></script>
+<script src="js/radar-player.js"></script>
+<script src="js/render.js"></script>
+<script src="js/charts.js"></script>
+  <script src="js/network-monitor.js"></script>
+  <script src="js/donkey-runner.js"></script>
+ <script src="js/local-sensor.js"></script>
+ <script src="js/main.js"></script>
+</body>
+</html>

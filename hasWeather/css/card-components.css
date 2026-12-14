@@ -1,0 +1,689 @@
+/* ===== CARD-COMPONENTS - Card-related display components ===== */
+
+/* ===== RADAR MAP CONTAINER & MARKERS ===== */
+.radar-map-container {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 512px;
+  height: 512px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 0.4s ease;
+  will-change: transform, opacity;
+}
+
+.radar-map-container.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.radar-marker-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.radar-marker-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 2px solid rgba(70, 130, 255, 0.9);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity 0.4s ease, transform 0.3s ease;
+  box-shadow: 0 0 6px rgba(70, 130, 255, 0.4);
+}
+
+.radar-marker-dot:hover {
+  transform: translate(-50%, -50%) scale(1.8);
+  background: #fff;
+  box-shadow: 0 0 12px rgba(70, 130, 255, 0.8);
+  z-index: 100;
+}
+
+.radar-marker-dot .marker-city-name {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px rgba(0,0,0,1), 0 0 6px rgba(0,0,0,0.8);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.radar-marker-dot:hover .marker-city-name {
+  opacity: 1;
+  z-index: 200;
+}
+
+/* Always show city name on markers */
+.radar-marker-dot::after {
+  content: attr(data-cityname);
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px rgba(0,0,0,1), 0 0 6px rgba(0,0,0,0.8);
+  pointer-events: none;
+  opacity: 1;
+  z-index: 200;
+}
+
+.radar-marker-dot:hover .marker-city-name {
+  display: none;
+}
+
+.radar-marker-dot:hover .marker-distance {
+  opacity: 1;
+  z-index: 200;
+}
+
+.radar-marker-dot .marker-distance {
+  position: absolute;
+  top: calc(100% + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.6rem;
+  color: rgba(255,255,255,0.85);
+  text-shadow: 0 0 3px rgba(0,0,0,1), 0 0 6px rgba(0,0,0,0.8);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.radar-marker-dot:hover .marker-distance {
+  opacity: 1;
+}
+
+/* User location indicator (center marker) */
+.radar-user-marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  background: #fff;
+  border: 2px solid rgba(70, 130, 255, 1);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 50;
+  box-shadow: 0 0 8px rgba(70, 130, 255, 0.6);
+}
+
+.radar-user-marker::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  background: rgba(70, 130, 255, 0.15);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: radar-pulse 2s ease-in-out infinite;
+}
+
+@keyframes radar-pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.5; }
+  50% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
+}
+
+/* ===== CARD-COMPONENTS - Card-related display components ===== */
+
+/* ===== LOCAL SENSOR BAR ===== */
+.sensor-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem 1.5rem;
+  background: rgba(255,255,255,0.04);
+  backdrop-filter: blur(16px) saturate(188%);
+  border-top: 1px solid rgba(255,255,255,0.07);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+}
+
+/* Info line (note + timestamp + source) - centered */
+.sensor-bar > :first-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 0 0.5rem;
+  width: 100%;
+}
+
+.sensor-info-note,
+.sensor-info-timestamp,
+.sensor-info-source {
+  justify-content: center;
+  align-items: center;
+  font-size: 0.6rem;
+  color: rgba(255,255,255,0.35);
+  white-space: nowrap;
+  display: flex;
+}
+
+.sensor-expiry-warning {
+  font-size: 0.75rem;
+  color: rgba(255,80,80,0.8);
+  text-align: center;
+  padding: 0.3rem 0;
+}
+
+/* Sensor items - centered flex row */
+.sensor-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.5rem;
+}
+
+/* Individual sensor item - compact size */
+.sensor-item {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+  background: rgba(0,0,0,0.18);
+  flex-shrink: 0;
+  transition: opacity 0.3s ease;
+}
+
+/* Location item - wider to accommodate combined coords */
+.sensor-location {
+  flex-basis: auto;
+}
+
+.sensor-icon {
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
+.sensor-label {
+  font-size: 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255,255,255,0.35);
+  white-space: nowrap;
+}
+
+.sensor-value {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgba(255,255,255,0.85);
+  white-space: nowrap;
+}
+
+.sensor-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Sensor bar responsive */
+@media (max-width: 900px) {
+  .sensor-bar {
+    gap: 0.5rem;
+    padding: 0.4rem 1rem;
+  }
+}
+
+/* ===== CARD-COMPONENTS - Card-related display components ===== */
+
+/* ===== CITY CARD ===== */
+.city-card {
+  position: relative;
+  background: rgba(255,255,255,0.04);
+  backdrop-filter: blur(16px) saturate(188%);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 8px;
+  padding: 0.5rem;
+  overflow: visible;
+  transition: transform 0.3s, box-shadow 0.3s, opacity 0.4s ease;
+  animation: fadeInUp 0.6s ease forwards;
+  opacity: 0;
+}
+.city-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+
+.city-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.4;
+  transition: opacity 2s;
+  z-index: -1;
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ===== CARD HEADER ===== */
+.city-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 0.4rem;
+  position: relative;
+}
+.city-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  align-items: flex-end;
+}
+.city-name {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.city-state {
+  font-size: 0.65rem;
+  color: rgba(255,255,255,0.4);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-align: right;
+}
+.current-temp-inline {
+  font-size: 2.4rem;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1;
+  z-index: 1;
+}
+.current-weather-icon-inline {
+  width: 80px;
+  height: 80px;
+  position: absolute;
+  top: -50%;
+  left: 100%;
+  transform: translate(-50%, -50%);
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Source badge */
+.source-badge {
+  display: inline-block;
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.1rem 0.3rem;
+  border-radius: 8px;
+  margin-left: 0.3rem;
+  vertical-align: middle;
+  line-height: 1;
+}
+.source-badge.open-meteo {
+  background: rgba(100, 200, 100, 0.3);
+  color: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(100, 200, 100, 0.4);
+}
+
+/* Details Grid */
+.details-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin-bottom: 0.8rem;
+  padding: 0.6rem;
+  background: rgba(0,0,0,0.2);
+  border-radius: 8px;
+}
+.detail-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.detail-label {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgba(255,255,255,0.45);
+}
+.detail-value {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgba(255,255,255,0.9);
+  /* Keep values (e.g. "ESE 114° 9.7 km/h") on one line; ellipsis instead of
+     wrapping mid-value when the card is narrower than the string. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aqi-badge {
+  display: inline-block;
+  padding: 0.1rem 0.3rem;
+  border-radius: 8px;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.aqi-good { background: rgba(76,175,80,0.3); color: #81c784; }
+.aqi-moderate { background: rgba(255,193,7,0.3); color: #ffd54f; }
+.aqi-unhealthy { background: rgba(244,67,54,0.3); color: #e57373; }
+
+/* Hourly Forecast */
+.hourly-section {
+  position: relative;
+  margin-bottom: 0.8rem;
+}
+.hourly-title {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgba(255,255,255,0.45);
+  margin-bottom: 0.4rem;
+}
+.hourly-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(6, auto);
+  gap: 0.3rem;
+}
+.hour-slot {
+  text-align: center;
+  padding: 0.4rem 0.3rem;
+  border-radius: 8px;
+  background: rgba(0,0,0,0.15);
+  border: 1px solid transparent;
+  transition: border-color 0.2s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100px;
+}
+/* Daytime hours: a soft amber "sunlight" wash — warm and a touch lighter than
+   the night tiles, but low-alpha so it tints the card instead of shouting over
+   it. Placed after .current so daytime wins; .current.daytime below keeps the
+   current-hour border highlight. */
+.hour-slot.daytime {
+  background:
+    linear-gradient(180deg, rgba(255, 193, 92, 0.26) 0%, rgba(255, 193, 92, 0.10) 45%, rgba(255, 193, 92, 0.04) 100%),
+    rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 200, 110, 0.25);
+}
+.hour-slot.current.daytime {
+  background:
+    linear-gradient(180deg, rgba(255, 193, 92, 0.26) 0%, rgba(255, 193, 92, 0.10) 45%, rgba(255, 193, 92, 0.04) 100%),
+    rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+.hour-slot.current {
+  border-color: rgba(255,255,255,0.3);
+  background: rgba(255,255,255,0.08);
+}
+.hour-time {
+  font-size: 0.6rem;
+  color: rgba(255,255,255,0.5);
+  margin-bottom: 0.1rem;
+}
+.hour-icon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hour-icon .weather-svg {
+  width: 48px;
+  height: 48px;
+}
+.hour-temp {
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+.hour-precip {
+  font-size: 0.55rem;
+  color: #6cb4ee;
+  margin-top: 0.05rem;
+}
+.hour-wind {
+  font-size: 0.6rem;
+  color: rgba(255,255,255,0.55);
+  margin-top: 0.05rem;
+}
+
+/* Canvas chart (merged + ghost overlay canvases) */
+.chart-canvas {
+  width: 100%;
+  height: 100px;
+  display: block;
+  border-radius: 8px;
+  background: rgba(0,0,0,0.12);
+}
+
+/* Combined chart */
+.combined-chart-row {
+  position: relative;
+  margin-bottom: 0.6rem;
+  margin-top: 3rem;
+}
+.combined-chart-canvas {
+  top: 12px;
+  width: 100%;
+  height: 80px;
+  display: block;
+  border-radius: 8px;
+  background: rgba(0,0,0,0.12);
+}
+.combined-chart-stats {
+  position: absolute;
+  bottom: 0px;
+  left: 0px;
+  right: 0px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0.25rem 0.5rem;
+  background: rgba(0,0,0,0.5);
+  backdrop-filter: blur(4px);
+  border-radius: 8px;
+  z-index: 5;
+}
+.combined-chart-stats .stat-group {
+  flex: 1;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+}
+.combined-chart-stats .stat-group-title {
+  font-size: 0.45rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255,255,255,0.5);
+  margin-bottom: 0.05rem;
+}
+.combined-chart-stats .stat {
+  display: flex;
+  justify-content: center;
+  gap: 0.15rem;
+}
+.combined-chart-stats .stat-label {
+  font-size: 0.45rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255,255,255,0.45);
+  min-width: 12px;
+}
+.combined-chart-stats .stat-val {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: rgba(255,255,255,0.95);
+}
+.combined-chart-stats .divider {
+  width: 1px;
+  background: rgba(255,255,255,0.1);
+}
+
+/* ===== NWS GHOST OVERLAY - Section-specific ghost elements ===== */
+
+/* Ghost value styling - dark blue tint, reduced opacity */
+.nws-ghost {
+  pointer-events: none;
+  opacity: 0.25;
+  color: #003087 !important;
+}
+
+/* ===== GHOST HEADER ELEMENTS (positioned relative to city-header) ===== */
+
+/* Ghost temperature - offset from OM temp (which is at right side of header) */
+.nws-ghost-temp {
+  position: absolute;
+  top: calc(50% + 5px);
+  left: calc(100% - 16px);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Ghost weather icon - offset from OM icon (which is at left: 100%; top: -50%) */
+.nws-ghost-icon {
+  position: absolute;
+  top: -30%;
+  left: calc(100% + 8px);
+  width: 48px;
+  height: 48px;
+}
+
+/* Ghost NOAA badge */
+.nws-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 0.3rem;
+  vertical-align: middle;
+}
+
+.nws-badge svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Inline NWS comparison: a small secondary line inside each matching cell /
+   hour tile. Never a separate duplicated section, never printed on top of the
+   Open-Meteo value. The header NWS button hides these lines. */
+.detail-nws,
+.hour-nws {
+  font-size: 0.6rem;
+  font-weight: 500;
+  color: rgba(140, 170, 255, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.hour-nws {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+}
+.hour-nws svg { flex: 0 0 auto; }
+body.nws-ghost-off .detail-nws,
+body.nws-ghost-off .hour-nws {
+  display: none;
+}
+
+/* Ghost icon for weather */
+.nws-ghost-icon svg {
+  width: 48px;
+  height: 48px;
+}
+
+/* Ghost hourly icon */
+.nws-ghost-hour-icon {
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nws-ghost-hour-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+/* ===== PLACEHOLDER CARD (before data loads) ===== */
+.city-card.placeholder {
+  background: rgba(255,255,255,0.02);
+  border-color: rgba(255,255,255,0.04);
+}
+
+.city-card.placeholder::before {
+  display: none;
+}
+
+/* Placeholder city name with pulsing animation */
+.placeholder-name {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: rgba(255,255,255,0.5);
+  animation: placeholderPulse 2s ease-in-out infinite;
+}
+
+@keyframes placeholderPulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
+
+/* Placeholder state text */
+.placeholder-state {
+  font-size: 0.6rem;
+  color: rgba(255,255,255,0.25);
+  letter-spacing: 0.02em;
+  margin-top: 0.1rem;
+}
+
+/* Placeholder distance text */
+.placeholder-distance {
+  font-size: 0.6rem;
+  color: rgba(255,255,255,0.2);
+  margin-top: 0.1rem;
+}
+
+/* Placeholder card content layout */
+.placeholder-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  gap: 0.2rem;
+}

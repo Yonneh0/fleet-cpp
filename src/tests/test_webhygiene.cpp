@@ -260,6 +260,21 @@ std::vector<std::string> web_files(const char* ext, const std::string& root = "w
   return out;
 }
 
+// The generated-page set, shared by the markup-hygiene walks: the pages that
+// are build outputs, not sheet pages. web/weather.html is the weather
+// dashboard built by hasWeather/build.js through the release doors — a
+// self-contained single file carrying its own sheet inline by design (it runs
+// from file:/// with no server), with style= strings inside its own runtime
+// templates. The shared-sheet markup laws govern the tree's sheet pages; a
+// generated artifact answers to its own source tree (hasWeather/), not to this
+// suite's sheet law. Bounded and named: every other page walks as before. The
+// event-handler law does NOT take this exemption — the built page carries no
+// inline handler attribute, and the law keeps holding it to that.
+const std::set<std::string>& generated_pages() {
+  static const std::set<std::string> pages = {"weather.html"};
+  return pages;
+}
+
 // The comment/code split of a JavaScript source, string-aware: `//` line
 // comments and `/* */` block comments OUTSIDE string literals are removed and
 // everything else stands, newlines preserved so line numbers of what follows
@@ -1156,6 +1171,19 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
         to = "/" + to;
       if (to == "/")
         to = "/index.html"; // serve_static maps the root (http_server.cpp:649-650)
+      // A generated destination that has not been built: /weather.html is the
+      // weather page the release doors build (hasWeather/build.js). Where the
+      // doors have run it stands and is evaluated like any served page; where
+      // they have not, its absence is an unbuilt page, not a dead link — the
+      // nav names the product's page, and the product builds it. Present: the
+      // normal path below. Absent: skipped here, named, not ledged.
+      if (served.count(to) == 0) {
+        std::string bare = to;
+        if (!bare.empty() && bare[0] == '/')
+          bare = bare.substr(1);
+        if (generated_pages().count(bare) != 0)
+          continue;
+      }
       const std::string src_text = read_all(s.from);
       const bool absent = served.count(to) == 0;
       const bool a_fails = !absent && doorrefs_fail(src_text, routes);
@@ -1727,6 +1755,9 @@ FLEET_CASE(webhygiene, every_page_carries_no_inline_style_attribute) {
     bad.push_back(root + ": carries no .html page — the law sees nothing");
   const std::regex style_attr(R"re(\bstyle\s*=\s*["'])re", std::regex::icase);
   for (const std::string& name : names) {
+    if (generated_pages().count(name) != 0)
+      continue; // a generated artifact: its style= strings live inside its own
+                // runtime templates, and the law governs the sheet pages
     const std::string file = root + "/" + name;
     const std::string text = read_all(file);
     if (text.empty()) {
@@ -1894,6 +1925,9 @@ FLEET_CASE(webhygiene, every_literal_markup_class_is_defined_in_the_shared_sheet
   const std::regex attr_u(R"re(class\s*=\s*([^\s"'>]+))re", std::regex::icase);
 
   for (const std::string& name : names) {
+    if (generated_pages().count(name) != 0)
+      continue; // a generated artifact: its markup answers to its own source
+                // tree, not to the sheet law (generated_pages, above)
     const std::string file = root + "/" + name;
     std::string text = read_all(file);
     if (text.empty()) {
