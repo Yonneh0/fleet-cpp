@@ -31,11 +31,11 @@ answers the same door law (SPEC `## endpoints`).
 
 ## Working state is not in this tree
 
-PLAN.md (the queue), BLOCKED.md, STATE.md, `handoff/` (lane streams),
-`.secrets` and `.env` are working state: gitignored, standing only where the
-work runs. A clone carries SPEC, RULES, AGENTS, PROGRESS — and the product.
-Status is read from PROGRESS.md; the queue and the blockers live where the
-work lives.
+PLAN.md (the queue — an item that genuinely cannot proceed carries its
+`blocked-by:` line in place), `handoff/` (lane streams), `.secrets` and `.env`
+are working state: gitignored, standing only where the work runs. A clone
+carries SPEC, RULES, AGENTS, PROGRESS — and the product. Status is read from
+PROGRESS.md; the queue lives where the work lives.
 
 ## Laws a fresh agent needs before touching anything
 

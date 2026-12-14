@@ -30,7 +30,7 @@ User=fleet
 Group=fleet
 # --port 9120 and --bind 127.0.0.1 are the compiled-in defaults; the loopback bind is the
 # header's law, so pass --bind only when you have decided to expose the board.
-ExecStart=/srv/fleet-cpp/build/fleet-control --config /etc/fleet/board.toml --bind 127.0.0.1
+ExecStart=/usr/local/bin/fleet-control --config /etc/fleet/board.toml --bind 127.0.0.1
 # LOAD-BEARING. The board's static page is served from the CWD-relative directory "web"
 # (srv.set_static_dir("web")); there is no chdir in the binary. WorkingDirectory is the web
 # tree root (/usr/local/share/fleet), where web/ stands — without it the process starts fine

@@ -78,11 +78,9 @@ plan-history/
 # Pipeline lane mailbox (live hand-offs, not deliverables).
 /lanes/
 
-# Continuous-app-builder live files (orchestrator.md): LEAD's grounding, RECEIVING's
-# blocker ledger, and the per-lane streams are working state, not deliverables.
+# Continuous-app-builder live files (orchestrator.md): the per-lane streams and local
+# secrets are working state, not deliverables.
 # PROGRESS.md stays tracked: it is the published status surface.
-STATE.md
-BLOCKED.md
 .secrets
 .env
 handoff/

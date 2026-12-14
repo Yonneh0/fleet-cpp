@@ -151,7 +151,7 @@ control-mcp server outside this repo (operator ruling 2026-12-11).
   zero-getenv under `src/servers/` + `src/core/`, no scripts as functionality, 0600 secrets,
   message+hint refusals, forward-only git.
 - **Work state:** [PROGRESS.md](PROGRESS.md) (rows + gate figures measured on X1),
-  [PLAN.md](PLAN.md) (the queue), [BLOCKED.md](BLOCKED.md) (blockers).
+  [PLAN.md](PLAN.md) (the queue; a genuine blocker is a `blocked-by:` line inside its item).
 - **Build:** the release doors are `build-rel.bat` (Windows/X1) and `build-rel.sh`
   (Linux/NUC) — committed code first, the version stamp written into every binary
   (the version is the commit its code stands on, stamped with the moment of the

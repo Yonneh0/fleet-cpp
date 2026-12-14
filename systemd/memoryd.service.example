@@ -32,7 +32,7 @@ User=fleet
 Group=fleet
 # Loopback by default. Widening --bind prints a banner at startup and every guarded path
 # keeps its token law; do not widen it just because the board is on another box.
-ExecStart=/srv/fleet-cpp/build/memoryd --config /etc/fleet/memoryd.toml --bind 127.0.0.1
+ExecStart=/usr/local/bin/memoryd --config /etc/fleet/memoryd.toml --bind 127.0.0.1
 WorkingDirectory=/srv/fleet
 Restart=on-failure
 RestartSec=5
