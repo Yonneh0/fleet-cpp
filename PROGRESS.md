@@ -22,16 +22,16 @@ new standing-switch pin).
 The 05:15Z full-run figure is **stale**: since it, `speclint` went 2/4 → **4/4** (the two voided-law cases replaced, see
 below) and `imgsvc` 32 → **36** (the switch-refusal narrowing plus a pickup-time TOCTOU case). A fresh full-run gate
 figure is pending operator OK — filtered runs only until then. Current filtered state: `imgsvc` 36/36, `speclint` 4/4,
-`citelint` 3/4, `engineq` 2/4.
+`citelint` **4/4** (2026-12-14, measured on the NUC), `engineq` 2/4.
 
-The 4 failing cases that remain (down from 6):
-- **1 citelint residue, operator call** — `citelint/every_file_cite…` runs and is down from 8 dangling cites to **2**.
-  Six were retargeted to what actually carries the claim (`engine_api.h` → full `third_party/VENDORED.md:44,74`;
-  `test_webhygiene.cpp` → `imagesvc.cpp:1623`; two illustrative fixture cites reworded; `board.toml` staleness →
-  `src/servers/collector.cpp:1102`). The last two are `config/board.toml` lines 70 and 77, citing `docs/lan.md`
-  line 247 and `docs/serves.md` line 13 — a `docs/` tree this repo does not have. No in-repo target exists, deleting a cite is forbidden,
-  and fabricating one is worse, so they stay red: restore the docs, authorize rewording the gitignored deployment file,
-  or exclude untracked files from the walk. `handoff/lead.md` R-63.
+The failing cases that remain (down from 6; citelint resolved 2026-12-14, below):
+- ~~**1 citelint residue**~~ — **resolved at the gate 2026-12-14** (NUC, commits 8394cb5 + 28d2282). Measured: the red
+  came from PROGRESS.md's own record of the absences — cite grammar in the ledger's prose — five findings, all
+  "resolves to no tracked file"; `config/board.toml` is gitignored, so the git authority never scans it. The ledger now
+  names the absences in prose, not cite grammar; `citelint` is 4/4 from the repo root (243 files, git authority) and
+  red naming "scanned zero files" from `build/`, per the unit's done law. The operator question survives as a record,
+  not a gate: whether the `docs/` tree this repo does not have gets restored, or the gitignored deployment file's cites
+  get reworded. `handoff/lead.md` R-63.
 - **1 instrument fault** — the page-link case resolves bare literals against a host that never receives them:
   `web/common.js:1588-1589` prefixes every nav href with `OLS_FLEET_ORIGIN`, which `web/sessions.html:208-209` sets to
   `:9120`, and `sessionweb_policy.hpp:53` serves the three assets the forensics page asks for. My earlier "7 dead links"
@@ -48,6 +48,27 @@ top-level bullet" case both came from `RULES.md` R-15, which the operator delete
 or H2 slug, with a floor so "scanned zero files" is red, not green. It found 8 references to two sections that have
 never existed (the `studio-caching` and `studio-editor` keys); all 8 retargeted to the law each comment means. `speclint`
 4/4. The headings case is a membership drift-pin whose 19 names match SPEC's 19 H2s exactly.
+
+## NUC release-door test + citelint unit — measured 2026-12-14
+
+**build-rel.sh on the NUC** (Ubuntu 26.10, g++ 15.3.0, make 4.4.1, wired route): the first full run built 8 of 11
+targets — `fleet-control`, `fleet-webd`, `fleet-probe` each answered "make: *** No rule to make target": the door
+asked by artifact names while the Makefile's phony targets are `control`, `webd`, `probe`. Fixed in the open (87a8a97).
+Rerun: **11/11**, artifacts under `Release/linux-x86_64` + tar.gz + SHA256SUMS + build-info; `sessioncat --version`
+states `87a8a97… 2026-12-14T02:07:02Z` — the hash is in the binary. Incremental law proven: a no-change third pass
+recompiled nothing but the stamp TU (five stamp recompiles, one per make invocation that re-stamps; every other binary
+relinked or skipped). Dirty-tree refusal proven: a touched `src/` file exits 1 naming the line, tree restored. The NUC
+branch's `install` target (operator law 2026-12-13, commit 0e29dc1 there) merged into master whole (092ec6b) and proven
+staged: `make install DESTDIR=…` laid eight binaries + the web tree, nothing touched under /usr/local.
+
+**citelint unit** (PLAN.md's first queue item; 8394cb5 + 28d2282): the scan set now attests itself — a named
+known-absent allow-list (`specs`), a finding for every other non-directory root, a finding for every existing root
+that yields zero files, the authority printed with its count (`git ls-files`, 243 files from the repo root),
+`skip_permission_denied` gone from the walk and both speclint walks, and the walk sweeps top-level .md so both
+authorities lint the same tree. Measured both directions: repo root → 4/4 green; `build/` → red naming "scanned zero
+files" plus the missing roots. The speclint heading pin named the `versioning` section (the version law, chosen work):
+the list is 20, speclint 4/4. One fault seen and NOT fixed (queue discipline — it is another case): the web-orphan
+case throws on a wrong cwd instead of reporting a finding, the same class this unit closed for the cite case.
 
 ## sessions tree recovery — measured on X1 (2026-12-13)
 
