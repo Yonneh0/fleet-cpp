@@ -11489,6 +11489,11 @@ fleet::Result Store::build_run_kill(const std::string& id, const std::string& ru
 
 const std::vector<DoorSpec>& doors() {
   static const std::vector<DoorSpec> kDoors = {
+      // The table answers for itself: GET /api/project/doors returns these rows
+      // as the server holds them. It stands first because it is the mirror the
+      // other rows are seen in.
+      {"/api/project/doors", "GET", false,
+       "the door table itself: every path, method, and purpose this server stands"},
       {"/api/project/list", "GET", false, "the registered projects, each with its state"},
       {"/api/project/status", "GET", false,
        "one project: branch, ahead/behind if known, dirty, in flight"},
@@ -11683,6 +11688,21 @@ void serve_get(Store& store, const std::string& path, const fleet::http::Request
                fleet::http::Response& res) {
   if (path == "/api/project/list") {
     answer_json(res, store.list_json());
+    return;
+  }
+  if (path == "/api/project/doors") {
+    // The table answers for itself: no id, no store read - the census is the
+    // answer, and the rows are exactly what doors() stands.
+    std::vector<Json> rows;
+    for (const DoorSpec& d : doors()) {
+      std::vector<Json::Pair> row;
+      row.push_back({"path", Json::make_string(d.path)});
+      row.push_back({"method", Json::make_string(d.method)});
+      row.push_back({"remote", Json::make_bool(d.remote)});
+      row.push_back({"purpose", Json::make_string(d.purpose)});
+      rows.push_back(Json::make_object(std::move(row)));
+    }
+    answer_json(res, Json::make_array(std::move(rows)));
     return;
   }
   const std::string id = query_value(req, "id");

@@ -546,7 +546,7 @@ const char kUuid[] = "the project registry is operator-side; no door adds projec
 FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   Harness h("doors");
   h.start();
-  FLEET_CHECK_EQ(projsvc::doors().size(), 63u);
+  FLEET_CHECK_EQ(projsvc::doors().size(), 64u);
   std::set<std::string> paths;
   int gets = 0, posts = 0;
   for (const projsvc::DoorSpec& d : projsvc::doors()) {
@@ -565,8 +565,10 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
       FLEET_CHECK(r.status != 405);
     }
   }
-  // 26 GET / 37 POST over 63 rows and 55 paths (the ssh identity doors joined
-  // on 2026-12-12: GET+POST /api/project/keys and GET+POST /api/project/trust-host,
+  // 27 GET / 37 POST over 64 rows and 56 paths (the doors census row joined on
+  // 2026-12-14: GET /api/project/doors, the table answering for itself; the ssh
+  // identity doors joined on 2026-12-12: GET+POST /api/project/keys and
+  // GET+POST /api/project/trust-host,
   // register §A row "keys GET / new / trust-host", SPEC.md#project-studio
   // remotes-credstore-ssh and remotes-known-hosts; the search door joined on
   // 2026-12-12: GET /api/project/search, register §A row "search (paths+issues)",
@@ -581,7 +583,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // 2026-12-09 and the settings rows on phase H before it.
   // COUNTING METHOD: one row per {path, method} pair in doors(); `paths` counts
   // DISTINCT paths, so a path carrying both a GET and a POST is one path and two
-  // rows. That is why gets + posts (63) equals the row count while paths (55)
+  // rows. That is why gets + posts (64) equals the row count while paths (56)
   // does not — the eight paths carrying both verbs are /api/project/pulls,
   // /api/project/issues, /api/project/meta, /api/project/builds, /api/project/settings,
   // /api/project/tags, /api/project/keys and /api/project/trust-host (measured,
@@ -590,7 +592,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // said 7/7; the old 9/5 expectation predated the door-shaping rulings. The hpp's
   // "9 LOCAL + 5 REMOTE" is a GROUPING census (remotes-GET rides with the remote
   // roads), not a verb census — the two numbers must never be conflated again.
-  FLEET_CHECK_EQ(gets, 26);
+  FLEET_CHECK_EQ(gets, 27);
   FLEET_CHECK_EQ(posts, 37);
   // exact-path routing: no sibling answers. The registry-write door landed with phase
   // D1a, honoring the flip this comment promised: POST /api/project/projects/adopt
@@ -605,7 +607,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   FLEET_CHECK(new_probe.status != 405);
   FLEET_CHECK(api_get(h.port, "/api/project/listx").status == 404);
   FLEET_CHECK(api_get(h.port, "/api/project/statusx?id=none").status == 404);
-  FLEET_CHECK_EQ(paths.size(), 55u);
+  FLEET_CHECK_EQ(paths.size(), 56u);
 }
 
 FLEET_CASE(projectsvc, a_wrong_verb_answers_405_carrying_the_verbs_the_door_takes) {
