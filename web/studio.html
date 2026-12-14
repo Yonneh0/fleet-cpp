@@ -1734,6 +1734,13 @@
             } catch (e) {
               /* a highlight that fails leaves plain text — never a broken file */
             }
+          } else if (lang) {
+            /* The absence, named: no highlighter is vendored, so say so in the
+               page rather than render a known-language file plain in silence. */
+            var absent = document.createElement("div");
+            absent.textContent = "no highlighter vendored - this file is shown untokenized";
+            absent.style.cssText = "color:var(--fg-dim,#888);font-size:12px;margin:4px 0";
+            body.appendChild(absent);
           }
           if (location.hash && /^#L\d+$/.test(location.hash)) {
             var h = parseInt(location.hash.slice(2), 10);
