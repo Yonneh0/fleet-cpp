@@ -219,15 +219,10 @@
     <script>
       // This host mounts one page and its assets: the forensics tool binds
       // its own port and stands no board, studio, image or voice door. The
-      // nav therefore carries exactly that one entry — the law nav-existence
-      // read against this host, and the href is RELATIVE: it answers
-      // wherever this page is served, and no tab ever names a host the
-      // browser may not reach. Measured before the rules: a box without
-      // the daemon showed four dead tabs at "127.0.0.1:9120", and every
-      // board page showed this tab as a dead "127.0.0.1:9333" absolute.
-      // The other surfaces are named in words (the "board · studio" line),
-      // and the forensics tool is named in words on every board page.
-      window.FLEET_NAV_ONLY = ["sessions.html"];
+      // nav therefore carries exactly that one entry — the same absolute
+      // href the board pages carry, so the bar is identical wherever the
+      // forensics page is served from.
+      window.FLEET_NAV_ONLY = ["http://10.255.0.9:9333/sessions.html"];
     </script>
     <script src="auth.js"></script>
     <script src="common.js"></script>

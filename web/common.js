@@ -1552,9 +1552,9 @@
       "Speak text with the audio.cpp engines: voices, models, renders.",
     ],
     [
-      "sessions.html",
+      "http://10.255.0.9:9333/sessions.html",
       "sessions",
-      "Browse the session corpus: chats, tool calls, files and trees — served by the sessionweb tool, mounted only by the host that runs it.",
+      "Browse the session corpus: chats, tool calls, files and trees — the sessionweb tool, which runs on the NUC.",
     ],
   ];
   // The header carries only what every page needs about the work: what the
@@ -1584,24 +1584,14 @@
       chips +=
         '  <span class="chip" id="' + chip[0] + '">' + rows + "</span>\n";
     }
-    // The bar carries the pages this host serves and NOTHING else. The
-    // default row is the four pages behind the host's own doors; the
-    // forensics tab is not one of them anywhere it is not declared
-    // (FLEET_NAV_ONLY names the exact mounted set; the forensics host
-    // declares its own page, with a relative href that answers wherever
-    // it is served). There is no annotation either: words in a tab row
-    // read as tabs at a glance, and the forensics tool is already named
-    // in the pages' own bodies where that belongs. Measured before this
-    // rule: the sessions tab was a dead literal 127.0.0.1:9333 on every
-    // board page, and its wordy replacement still stood in the bar.
+    // The sessions tab names the box that runs sessionweb — the NUC — so
+    // it is never a loopback literal; a host that mounts the forensics
+    // page itself (the sessionweb box) declares its own mounted set with
+    // FLEET_NAV_ONLY and the bar carries exactly that entry.
     let nav = NAV;
     if (Array.isArray(window.FLEET_NAV_ONLY))
       nav = NAV.filter(function (link) {
         return window.FLEET_NAV_ONLY.indexOf(link[0]) >= 0;
-      });
-    else
-      nav = NAV.filter(function (link) {
-        return link[0] !== "sessions.html";
       });
     let links = "";
     for (const link of nav) {
