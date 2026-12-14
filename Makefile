@@ -968,7 +968,7 @@ $(SD_ONIG_OBJS): $(BUILD)/obj/engine/%.c.o: %.c $(SD_ONIG_CFG)
 	@mkdir -p $(@D)
 	$(CC) $(SD_ENGINE_C_FLAGS) -fPIC -I$(SD_ONIG_DIR) -I$(BUILD)/generated/oniguruma -MMD -MP -c $< -o $@
 
-$(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS)
+$(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS)
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -fPIC -shared $(SD_ENGINE_OBJS) $(SD_ONIG_OBJS) -o $@ $(LIBS) -lpthread -ldl
 
