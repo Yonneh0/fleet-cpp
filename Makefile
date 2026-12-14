@@ -755,6 +755,15 @@ SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/powerpc/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/loongarch/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/wasm/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/amx/*)
+# ggml-cpu subdirectories upstream does not build on this box (measured
+# 2026-12-14): spacemit/ and kleidiai/ are referenced nowhere in
+# ggml-cpu/CMakeLists.txt - grep finds neither name - and llamafile/ sits
+# behind GGML_LLAMAFILE, whose default is OFF (ggml/CMakeLists.txt:114,197).
+# tiled/ stays in: it is in the base source list (ggml-cpu/CMakeLists.txt:44),
+# and its earlier death was the missing include path, fixed above.
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/spacemit/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/kleidiai/*)
+SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/llamafile/*)
 # Every ggml backend directory except ggml-cpu: the seam library runs on the
 # CPU backend, and the rest want SDK headers this box does not carry (measured
 # 2026-12-14, one fatal error per backend: zdnn.h, the Ascend acl headers,
