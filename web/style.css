@@ -67,9 +67,16 @@ body {
   font-size: 13px;
   min-height: 100vh;
   display: grid;
-  grid-template-rows: 50px 32px 1fr;
+  /* "auth" is the row the gate card stands in: under the nav, above the
+     page's body. An unlocked page carries a hidden card, and a hidden card
+     in an auto row takes no space at all — the rows of an unlocked page
+     stay exactly the three they were. This row exists because the card,
+     unplaced, fell to the page's bottom in the grid's own order: measured
+     on a locked page, the Token entry stood below everything the page
+     holds, far from the gate's words "unlock first". */
+  grid-template-rows: 50px 32px auto 1fr;
   grid-template-columns: 100%;
-  grid-template-areas: "top" "nav" "body";
+  grid-template-areas: "top" "nav" "auth" "body";
 }
 
 #topbar {
@@ -490,16 +497,42 @@ body {
   pointer-events: none;
 }
 
-#nav a[href="imagegen.html"]::before {
+#nav a[href$="imagegen.html"]::before {
   content: "🖌";
 }
 
-#nav a[href="voice.html"]::before {
+#nav a[href$="voice.html"]::before {
   content: "🎙";
 }
 
-#nav a[href="index.html"]::before {
+#nav a[href$="index.html"]::before {
   content: "📊";
+}
+
+/* The mark is read from the page the tab names, whatever origin that name
+   carries: the forensics host mounts this same nav with the control
+   daemon's origin on every relative address, and exact-equality selectors
+   lost every mark on that page — measured. The suffix reads the same fact
+   from the same address. */
+
+/* The studio tab wears the face SPEC declares for its nav entry (SPEC.md
+   shell-nav-entry: a fourth NAV entry, the folder); the forensics tab
+   wears the face its own page chose — the magnifier its favicon carries.
+   Before these two rules both tabs wore none (measured: the studio page's
+   nav had exactly three marks, and two tabs were blank). */
+#nav a[href$="studio.html"]::before {
+  content: "📁";
+}
+
+#nav a[href$="sessions.html"]::before {
+  content: "🔍";
+}
+
+/* The gate card is page chrome, and the sheet that owns the chrome grid
+   owns its place in that grid. auth.js builds, shows, hides and validates
+   the card — nothing here touches any of that. */
+body > #fleet-auth {
+  grid-area: auth;
 }
 
 #nav a.on {
