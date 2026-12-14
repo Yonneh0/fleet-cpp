@@ -1001,6 +1001,8 @@
             if (want) {
               sel.value = want;
               selectProject(want, true);
+              var bootFile = readFileFromUrl();
+              if (bootFile) openFile(bootFile);
             } else {
               state.current = null;
               $("codewrap").hidden = true;
@@ -1015,7 +1017,12 @@
         }
 
         function readIdFromUrl() {
-          var m = /[?&]id=([^&]+)/.exec(location.search);
+          // project= is the SPEC name; id= is kept as the legacy alias.
+          var m = /[?&](?:id|project)=([^&]+)/.exec(location.search);
+          return m ? decodeURIComponent(m[1]) : "";
+        }
+        function readFileFromUrl() {
+          var m = /[?&]file=([^&]+)/.exec(location.search);
           return m ? decodeURIComponent(m[1]) : "";
         }
 
@@ -2450,6 +2457,8 @@
           var parts = [];
           if (cur()) parts.push("id=" + encodeURIComponent(cur()));
           if (state.tab) parts.push("tab=" + state.tab);
+          if (state.file && state.file.rel)
+            parts.push("file=" + encodeURIComponent(state.file.rel));
           return (
             location.pathname + (parts.length ? "?" + parts.join("&") : "")
           );
