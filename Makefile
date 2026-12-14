@@ -816,8 +816,13 @@ SD_ENGINE_OURS_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(filter %.c
 SD_ENGINE_OBJS     := $(SD_ENGINE_TP_CPP_OBJS) $(SD_ENGINE_TP_C_OBJS) \
                       $(SD_ENGINE_OURS_CPP_OBJS) $(SD_ENGINE_OURS_C_OBJS)
 
+# ggml/src/ggml-cpu joins the path because the CPU backend's own TUs include
+# "ggml-cpu-impl.h" from there (measured 2026-12-14: tiled/tiled.cpp:4,
+# amx/amx.h:2 die without it); upstream's ggml-cpu CMake target puts that
+# directory on the path the same way.
 SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty \
                       -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src \
+                      -I$(SD_ROOT)/ggml/src/ggml-cpu \
                       -I$(SD_ONIG_DIR) \
                       -I$(BUILD)/generated
 
