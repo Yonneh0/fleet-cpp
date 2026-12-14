@@ -1,4 +1,17 @@
-
+// src/tests/test_speclint.cpp — the SPEC.md conformance lint. Four cases, all
+// reading SPEC.md from the repo root (the suite runs from there, like citelint):
+//  (1) HEADINGS — every `## `/`### ` line matches the spec's own heading
+//      convention, and the H2 names match the pinned list; a missing, renamed or
+//      extra section is a finding (a drift pin, nothing more).
+//  (2) BULLET KEYS — every top-level bullet is `- **kebab-key** — ` with a real
+//      em dash U+2014, one space each side; keys unique across the file.
+//  (3) SPEC# ANCHORS — every `SPEC#<key>` reference in the tracked tree
+//      resolves to a real anchor of SPEC.md: a `- **key** —` law bullet or an
+//      H2 slug.
+//  (4) ANCHORS — every `SPEC.md#<slug>` reference resolves to a heading slug.
+// A missing SPEC.md is a FAILURE in every case that reads it — never a silent
+// pass. CRLF note: SPEC.md carries CRLF line endings; every line is read with
+// one trailing CR stripped.
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp" // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
 

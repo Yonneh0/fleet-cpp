@@ -1,4 +1,23 @@
 #pragma once
+// fleetcore BM25 — the hand-rolled inverted index the recall law names: zero
+// dependencies beyond the standard library. This header knows nothing about
+// claims, tiers, or the store — it indexes (id, text) pairs and ranks them.
+//
+// Link law: src/core/bm25.cpp falls inside the CORE_SRCS wildcard, so every
+// binary linking the core gets it with no Makefile edit. Honest-return law:
+// nothing here prints, exits, or logs — pure data in, pure data out.
+//
+// Scoring parameters (the pinned choices; any number can be re-ruled without
+// touching the interface):
+//   * k1 = 1.2, b = 0.75 (the canonical Okapi/Robertson-Walker defaults).
+//   * idf form: log(1 + (N - df + 0.5) / (df + 0.5)) — the Lucene
+//     non-negative variant, so an unseen-in-corpus term can never contribute
+//     a negative term.
+//   * Token law: a token is a maximal run of ASCII [0-9A-Za-z] bytes,
+//     lowercased; every other byte is a separator. Multi-script (CJK) recall
+//     is a named limitation, not a silent one.
+//   * Tie-break: score DESC then id ASC — the same corpus and query always
+//     answer byte-identical.
 #include <cstdint>
 #include <map>
 #include <string>

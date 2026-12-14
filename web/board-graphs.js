@@ -1,4 +1,13 @@
-
+// board-graphs.js — the fleet activity trackers for the status page.
+// Design law (SPEC.md#ui, additive-only): the inference and memory graphs and
+// activity monitors live on this page and nothing else on them — no content,
+// no detail, no controls. Everything is drawn from the ONE document the daemon
+// already answers — GET /api/board — and no door is invented: each host's
+// serves[] becomes an inference tracker, the memoryd host's memory slot becomes
+// a memory tracker, painted with the shared chrome common.js exposes
+// (UI.chip -> .machine-chips / .chip / .cr). Loaded after common.js inside
+// fleetAuth.ready (index.html), so the wrapped fetch carries the validated
+// credential and window.ols is defined.
 (function () {
   const UI = window.ols;
   if (!UI || typeof UI.chip !== "function") return; // chrome not up: draw nothing

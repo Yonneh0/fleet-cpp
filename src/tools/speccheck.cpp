@@ -1,4 +1,9 @@
-
+// src/tools/speccheck.cpp — the footprint instrument: it diffs each SPEC's
+// `## files` / `## surface` / `## endpoints` tables against the tree and
+// reports FACTS, never a verdict — MISSING (a declared path absent from the
+// disk) and UNDECLARED (a source or web file the table does not declare).
+// Usage: speccheck [<SPEC.md> ...]   (default: SPEC.md). Wiring it into a
+// gate is a gate change; this tool reports.
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
