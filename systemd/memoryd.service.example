@@ -1,12 +1,18 @@
-# memoryd.service.example — systemd USER unit for fleet-cpp memoryd.
+# memoryd.service.example — systemd SYSTEM unit for fleet-cpp memoryd.
 #
-#   mkdir -p ~/.config/systemd/user ~/.fleet/logs
-#   sed -e 's#/srv/fleet-cpp#'"$HOME"'/fleet-cpp#g' -e 's#/srv/fleet/.fleet#'"$HOME"'/.fleet#g' \
-#       systemd/memoryd.service.example > ~/.config/systemd/user/memoryd.service
-#   systemctl --user daemon-reload && systemctl --user enable --now memoryd
+#   sudo install -d /usr/local/share/fleet /etc/fleet
+#   sudo sed -e 's#/srv/fleet-cpp#'"$HOME"'/fleet-cpp#g' -e 's#/srv/fleet#/usr/local/share/fleet#g' \
+#            -e 's#^User=fleet#User='"$(id -un)"'#' -e 's#^Group=fleet#Group='"$(id -gn)"'#' \
+#       systemd/memoryd.service.example | sudo tee /etc/systemd/system/memoryd.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now memoryd
 #
-# Paths below are placeholders on purpose (/srv/fleet-cpp, /srv/fleet). The unit that is
-# actually running on a given machine is that machine's state and is not tracked here.
+# Paths below are placeholders on purpose (/srv/fleet-cpp, /srv/fleet) and the account is
+# `fleet`. The unit that is actually running on a given machine is that machine's state and is
+# not tracked here. This is a SYSTEM unit (`WantedBy=multi-user.target`, no `--user` on any
+# command): fleet-cpp runs as system services installed under /usr/local, not as userspace apps
+# started from the build tree (SPEC ## deploy). `User=` and `Group=` inside the unit are what
+# drop privilege; placing and enabling it are root steps. The config lives at /etc/fleet/ (the
+# law's config root); memoryd's token is /etc/fleet/memoryd.token, mode 0600.
 #
 # memoryd's only inputs are argv and the TOML at --config. No EnvironmentFile, no
 # Environment= lines: the binary reads no environment at all (zero-getenv law), so adding
@@ -22,20 +28,22 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
+User=fleet
+Group=fleet
 # Loopback by default. Widening --bind prints a banner at startup and every guarded path
 # keeps its token law; do not widen it just because the board is on another box.
-ExecStart=/srv/fleet-cpp/build/memoryd --config /srv/fleet-cpp/config/memoryd.toml --bind 127.0.0.1
-WorkingDirectory=/srv/fleet-cpp
+ExecStart=/srv/fleet-cpp/build/memoryd --config /etc/fleet/memoryd.toml --bind 127.0.0.1
+WorkingDirectory=/srv/fleet
 Restart=on-failure
 RestartSec=5
 # SIGTERM is blocked at startup and awaited via sigwait, then stop() is called — idempotent,
 # worst case about 5 s, exit 0. 30 s is headroom.
 TimeoutStopSec=30
 NoNewPrivileges=true
-# Everything this service writes (queue entries, temp renames) is user-only.
+# Everything this service writes (queue entries, temp renames) stays owner-only.
 UMask=0077
-StandardOutput=append:/srv/fleet/.fleet/logs/memoryd.log
-StandardError=append:/srv/fleet/.fleet/logs/memoryd.log
+StandardOutput=append:/srv/fleet/logs/memoryd.log
+StandardError=append:/srv/fleet/logs/memoryd.log
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

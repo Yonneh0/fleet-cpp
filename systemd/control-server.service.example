@@ -1,9 +1,18 @@
-# control-server.service.example — systemd USER unit for fleet-control (the board).
+# control-server.service.example — systemd SYSTEM unit for fleet-control (the board).
 #
-#   mkdir -p ~/.config/systemd/user ~/.fleet/logs
-#   sed -e 's#/srv/fleet-cpp#'"$HOME"'/fleet-cpp#g' -e 's#/srv/fleet/.fleet#'"$HOME"'/.fleet#g' \
-#       systemd/control-server.service.example > ~/.config/systemd/user/control-server.service
-#   systemctl --user daemon-reload && systemctl --user enable --now control-server
+#   sudo install -d /usr/local/share/fleet /etc/fleet
+#   sudo sed -e 's#/srv/fleet-cpp#'"$HOME"'/fleet-cpp#g' -e 's#/srv/fleet#/usr/local/share/fleet#g' \
+#            -e 's#^User=fleet#User='"$(id -un)"'#' -e 's#^Group=fleet#Group='"$(id -gn)"'#' \
+#       systemd/control-server.service.example | sudo tee /etc/systemd/system/control-server.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now control-server
+#
+# Paths below are placeholders on purpose (/srv/fleet-cpp, /srv/fleet) and the account is
+# `fleet`. The unit actually running on a machine is that machine's state and is not tracked
+# here. This is a SYSTEM unit (`WantedBy=multi-user.target`, no `--user` on any command):
+# fleet-cpp runs as system services installed under /usr/local, not as userspace apps started
+# from the build tree (SPEC ## deploy). `User=` and `Group=` inside the unit are what drop
+# privilege; placing and enabling it are root steps. The config lives at /etc/fleet/ (the
+# law's config root); the token the board reads is /etc/fleet/control.token, mode 0600.
 #
 # Start memoryd first: the board answers without it, with a degraded memoryd card, but
 # /api/memory/* needs it.
@@ -17,21 +26,24 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
+User=fleet
+Group=fleet
 # --port 9120 and --bind 127.0.0.1 are the compiled-in defaults; the loopback bind is the
 # header's law, so pass --bind only when you have decided to expose the board.
-ExecStart=/srv/fleet-cpp/build/fleet-control --config /srv/fleet-cpp/config/board.toml --bind 127.0.0.1
+ExecStart=/srv/fleet-cpp/build/fleet-control --config /etc/fleet/board.toml --bind 127.0.0.1
 # LOAD-BEARING. The board's static page is served from the CWD-relative directory "web"
-# (srv.set_static_dir("web")); there is no chdir in the binary. Without WorkingDirectory the
-# process starts fine and GET / answers 404, which looks like a broken board.
-WorkingDirectory=/srv/fleet-cpp
+# (srv.set_static_dir("web")); there is no chdir in the binary. WorkingDirectory is the web
+# tree root (/usr/local/share/fleet), where web/ stands — without it the process starts fine
+# and GET / answers 404, which looks like a broken board.
+WorkingDirectory=/srv/fleet
 Restart=on-failure
 RestartSec=5
 # SIGTERM blocked at startup, awaited via sigwait, then srv.stop() + coll.stop() and exit 0.
 TimeoutStopSec=30
 NoNewPrivileges=true
 UMask=0077
-StandardOutput=append:/srv/fleet/.fleet/logs/control-server.log
-StandardError=append:/srv/fleet/.fleet/logs/control-server.log
+StandardOutput=append:/srv/fleet/logs/control-server.log
+StandardError=append:/srv/fleet/logs/control-server.log
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target
