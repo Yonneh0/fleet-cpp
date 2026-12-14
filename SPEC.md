@@ -41,7 +41,7 @@ One line per binary. **Target** is the Makefile target.
 |---|---|---|---|
 | `fleet-control` | `src/servers/control_server.cpp` | the board on **:9120**; host state, collector, settings doors, and the single host of every studio's doors; serves `web/` from disk | `control` |
 | `memoryd` | `src/servers/memoryd*.cpp` | memory server on **:9121**; git-backed claim store, recall, trace, lifecycle, sessions side table, MCP `memory` | `memoryd` |
-| `sessionweb` | `src/tools/sessionweb.cpp` | read-only forensics host for `web/sessions.html` over a corpus root given as argv; `sessionweb <corpus-root> [port] [quarantine-dir]`; binds **127.0.0.1:9333** | `sessionweb` |
+| `sessionweb` | `src/tools/sessionweb.cpp` | read-only forensics host for `web/sessions.html` over a corpus root given as argv; `sessionweb <corpus-root> [port] [quarantine-dir] [bind]`; binds **127.0.0.1:9333** unless a bind address is given — the deployed NUC unit passes its LAN address | `sessionweb` |
 | `memoryctl` | `src/servers/memoryctl.cpp` | claim init / lint / fold / commit from the CLI; also runs as the store's `pre-commit` hook | `memoryctl` |
 | `fleet-probe` | `src/probe/` | one self-contained TU, no fleet headers, linkable alone, copied to a host and run by the collector | `probe` |
 | `fleet-push` | `src/servers/session_push.cpp` | the session pusher — ships session files into the store's queue | `fleet-push` |
@@ -249,7 +249,7 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 |---|---|---|
 | **CLOSED** | exact `/mcp`; prefix `/api/`; prefix `/git/`; prefix `/voice/` | Bearer token required. Token files mode `0600` or the server **refuses to boot**. Token bytes never appear in logs, commits, or reports — they travel read into headers only |
 | **PUBLIC** | static pages and assets under `web/` | served without a token, so the token gate itself can render |
-| **LOCAL-ONLY** | `sessionweb` :9333 | bound to `127.0.0.1`; a separate, narrower allowlist (`src/tools/sessionweb_policy.hpp`) — membership-gated, and proven so: `/`, `/favicon.ico`, `/config.js` still 404 |
+| **LOCAL-ONLY by default** | `sessionweb` :9333 | bound to `127.0.0.1` unless the unit passes a bind address (the deployed NUC unit passes its LAN address; the operator owns that exposure); a separate, narrower allowlist (`src/tools/sessionweb_policy.hpp`) — membership-gated, and proven so: `/`, `/favicon.ico`, `/config.js` still 404 |
 | **REFUSED-IN-WORDS** | any door that does not exist, and any hand a service cannot do | answered with `code`, `message`, `hint` — never a silent 404 and never an approximation |
 
 - **auth-order** — a page's own auth order is fixed: `window.FLEET_AUTH_PROBE` runs **before**
