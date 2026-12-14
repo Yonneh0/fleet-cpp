@@ -107,7 +107,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | src/servers/memoryd_svc.hpp | memoryd service-core API | none |
 | src/servers/memoryctl.cpp | claim init / lint / fold / commit from the CLI; runs as the store pre-commit hook | none |
 | src/servers/imagesvc.cpp | image studio doors — census 29 rows: 16 /api/image/* doors + 13 page-name aliases; the table is the surface | none |
-| src/servers/projectsvc.cpp | project studio doors — census 67 rows / 59 unique paths (29 GET / 38 POST); the table is the surface | doors, kDoors, register_doors |
+| src/servers/projectsvc.cpp | project studio doors — census 68 rows / 59 unique paths (29 GET / 39 POST); the table is the surface | doors, kDoors, register_doors |
 | src/servers/voicesvc.cpp | voice studio doors: /voice/api/* + the /voice/audio/ byte door; qwen3-TTS only | none |
 | src/servers/voicesvc.hpp | voice studio doors API | none |
 | src/servers/configsvc.cpp | settings + service doors (5 rows / 3 paths) | none |
@@ -186,7 +186,7 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 | route | /api/config (GET/POST) | src/servers/configsvc.cpp::Store |
 | route | /api/service — GET answers the truth of a shell-started build; POST refuses every hand | src/servers/configsvc.cpp |
 | route | /api/webui/expand | SPEC.md#endpoints |
-| route | /api/project/* — 67 rows / 59 paths; eight dual-verb: pulls, issues, meta, builds, settings, tags, keys, trust-host | src/servers/projectsvc.cpp::kDoors |
+| route | /api/project/* — 68 rows / 59 paths; nine dual-verb: pulls, issues, meta, builds, settings, tags, keys, trust-host, tree | src/servers/projectsvc.cpp::kDoors |
 | route | /api/image/* + page-name aliases — census 29 rows (16 + 13); the table is the surface | src/servers/imagesvc.cpp::k_doors |
 | route | /api/image/model/load | src/servers/imagesvc.cpp |
 | route | /api/generate + studio twin /api/image/generate | src/servers/imagesvc.cpp |
@@ -428,7 +428,7 @@ These are product requirements, not implementation notes; each is pinned by name
 | verifiable | progress |
 |---|---|
 | the board renders machine panel, memory hop, open-models cards, network panel and log from live doors on :9120 | board |
-| the project studio answers /api/project/* — census 67 rows / 59 unique paths — under the door law | project studio doors |
+| the project studio answers /api/project/* — census 68 rows / 59 unique paths — under the door law | project studio doors |
 | every branch of a project stands a persistent writable tree, and several dirty trees are tracked independently and honestly | branch trees |
 | the studio page runs in parallel tabs across projects and branches with no state bleeding between them | parallel studio |
 | /git/<slug>/* smart-HTTP serves clone, fetch and push over the wire behind the same token gate | project studio git wire |
@@ -697,11 +697,12 @@ These are product requirements, not implementation notes; each is pinned by name
   clone/fetch/push over the git wire. Conformance is measured against the key functionality of the
   spec, not against a door count.
 - **census** — the shipped door table is `src/servers/projectsvc.cpp::doors()` (the accessor over
-  its `kDoors` array; `register_doors` is the wiring that consumes it) — **67 rows / 59 unique
-  paths (29 GET / 38 POST)**.
+  its `kDoors` array; `register_doors` is the wiring that consumes it) — **68 rows / 59 unique
+  paths (29 GET / 39 POST)**.
   Counting method: one row per `{path, method}` pair, `paths` counting distinct paths, so the
-  **eight** paths carrying both verbs are `/api/project/pulls`, `issues`, `meta`, `builds`,
-  `settings`, `tags` and — added with the ssh doors — `keys` and `trust-host`. Wiring is exact-match
+  **nine** paths carrying both verbs are `/api/project/pulls`, `issues`, `meta`, `builds`,
+  `settings`, `tags`, — added with the ssh doors — `keys` and `trust-host`, and — added with
+  the branch trees — `tree`. Wiring is exact-match
   with the allow-list built **from the table** (in `register_doors`), and a table row whose verb has no
   body answering it is caught as table-vs-wiring drift (GET in `serve_get`, POST in `serve_post`).
   What a page **names** and what a page **calls** are two different measurements: named is what a

@@ -427,6 +427,8 @@ FLEET_CASE(tags, every_tag_door_row_answers_the_quartet_and_the_table_counts_the
   // paths - /api/project/stats and /api/project/gc, SPEC.md settings-fields.
   // the probe row (2026-12-14) added one GET on one new path -
   // /api/project/remotes/probe, SPEC.md#project-studio remotes-green-checks.
+  // the tree door (2026-12-14) added one POST on one existing path -
+  // /api/project/tree, the branch's persistent tree, SPEC.md#branch-trees.
   int gets = 0, posts = 0, rows = 0;
   std::set<std::string> paths;
   for (const projsvc::DoorSpec& d : projsvc::doors()) {
@@ -437,8 +439,8 @@ FLEET_CASE(tags, every_tag_door_row_answers_the_quartet_and_the_table_counts_the
     else
       ++posts;
   }
-  FLEET_CHECK_EQ(rows, 67);
+  FLEET_CHECK_EQ(rows, 68);
   FLEET_CHECK_EQ(gets, 29);
-  FLEET_CHECK_EQ(posts, 38);
+  FLEET_CHECK_EQ(posts, 39);
   FLEET_CHECK_EQ(paths.size(), 59u);
 }

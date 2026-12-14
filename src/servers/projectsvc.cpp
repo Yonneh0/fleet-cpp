@@ -497,6 +497,10 @@ const char kHintReadDoor[] =
 const char kHintBranchDoor[] =
     "the branch door answers {verb: create|rename|delete, name, from} against the local "
     "branches of the project only";
+const char kHintTreeDoor[] =
+    "the tree door answers {branch, ask: materialize|refresh|remove}, and remove carries "
+    "{discard: true} for a dirty tree; the branches door answers every branch with its "
+    "tree state";
 const char kHintTagsDoor[] =
     "the tag doors: GET /api/project/tags?id= lists {name, oid}; POST /api/project/tags "
     "stands a light tag {name, rev?}; POST /api/project/tags/delete takes one down {name}";
@@ -939,7 +943,7 @@ std::string registry_dump(const std::vector<Project>& rows) {
 struct RepoLayout {
   bool readable = false;
   bool bare = false;
-  // The canonical branch-tree layout (SPEC#branch-trees): the bare repo stands at
+  // The canonical branch-tree layout (SPEC.md#branch-trees): the bare repo stands at
   // <root>/repo and each branch's persistent tree at <root>/<branch>. `root` is the
   // project directory either way; `canonical` says whether the repo lives in a repo/
   // child (canonical) or IS the project directory (the legacy shapes).
@@ -1206,6 +1210,11 @@ bool list_worktree(const fs::path& worktree, const fs::path& gitdir,
       continue;
     if (ridden_prefix(rel))
       continue;
+    // A branch tree's .git is a FILE pointing at the administration
+    // (SPEC.md#branch-trees, tree-shape); the directory skip above never sees
+    // it, so the walk names it out — a tree's dirt is the author's dirt.
+    if (rel == ".git")
+      continue;
     if (into.size() >= kMaxWalkFiles) {
       st.truncated = true;
       continue;
@@ -1301,6 +1310,237 @@ DirtyAnswer dirty_of(const RepoLayout& L, const HeadFacts& H) {
   D.stated = true;
   return D;
 }
+
+// ---------------------------------------------------------------------------
+// Branch trees (SPEC.md#branch-trees). A tree is a branch's persistent working
+// tree: its files stand at <root>/<branch>, its administration at
+// <gitdir>/worktrees/<branch>, and its .git file points there. The state walk
+// is the dirty law's own walk — bounded by kMaxWalkFiles, every skip named,
+// never a silent clean (tree-dirt).
+// ---------------------------------------------------------------------------
+
+// The tree directory a branch's tree stands at, or false when the shape
+// carries no tree for that branch: a bare project's tree stands beside the
+// repo at <root>/<branch>; a legacy non-bare project's root IS its HEAD
+// branch's tree, and another branch's tree stands only after migration
+// (tree-legacy).
+bool tree_dir_of(const RepoLayout& L, const std::string& branch, const std::string& head_branch,
+                 fs::path& out, std::string& why) {
+  if (!L.bare) {
+    if (branch != head_branch) {
+      why = "another branch's tree stands only after the migrate door restructures the project";
+      return false;
+    }
+    out = L.worktree;
+    return true;
+  }
+  out = L.root / branch;
+  return true;
+}
+
+struct TreeAnswer {
+  std::string state; // absent | clean | dirty | partial
+  std::string words; // the honest sentence when the state is not stated
+  std::vector<std::string> stands; // what the tree holds that HEAD does not carry
+};
+
+// The words name what stands, bounded so the words stay words.
+constexpr std::size_t kTreeStandsNamed = 12;
+
+std::string stands_words(const std::vector<std::string>& stands) {
+  std::string w;
+  std::size_t shown = 0;
+  for (const std::string& s : stands) {
+    if (shown >= kTreeStandsNamed)
+      break;
+    w += (w.empty() ? std::string() : std::string(", ")) + s;
+    ++shown;
+  }
+  if (stands.size() > shown)
+    w += ", and " + std::to_string(stands.size() - shown) + " more";
+  return w;
+}
+
+TreeAnswer tree_state_of(const RepoLayout& L, const std::string& branch,
+                         const fs::path& tree_dir) {
+  TreeAnswer A;
+  std::error_code ec;
+  if (!fs::is_directory(tree_dir, ec)) {
+    A.state = "absent";
+    return A;
+  }
+  gc::Repository r(L.gitdir);
+  gc::ObjectId oid;
+  if (r.resolveRef("refs/heads/" + branch, oid) != gc::RefStatus::Ok) {
+    A.state = "partial";
+    A.words = "the branch " + branch + " stands as no ref of this project; the tree's state is "
+              "not stated";
+    return A;
+  }
+  gc::LooseObject commit;
+  std::string why;
+  if (!read_object_any(L.gitdir + "/objects", oid, commit, why) ||
+      commit.kind != gc::ObjectKind::Commit) {
+    A.state = "partial";
+    A.words =
+        "the tree's reading did not finish: the branch's commit object does not read (" + why +
+        "); the state is not stated";
+    return A;
+  }
+  gc::CommitObject c;
+  if (!gc::commitParse(commit.content, c, why)) {
+    A.state = "partial";
+    A.words = "the tree's reading did not finish: the branch's commit does not parse; the state "
+              "is not stated";
+    return A;
+  }
+  std::map<std::string, std::string> head_files;
+  bool trunc = false;
+  if (!flatten_tree(L.gitdir, c.tree, "", head_files, trunc, why)) {
+    A.state = "partial";
+    A.words =
+        "the tree's reading did not finish: the branch's tree does not read; the state is not "
+        "stated";
+    return A;
+  }
+  std::map<std::string, std::string> work;
+  WalkState st;
+  if (!list_worktree(tree_dir, L.gitdir, work, st, why)) {
+    A.state = "partial";
+    A.words = "the tree walk did not finish: " + why + "; the state is not stated";
+    return A;
+  }
+  if (st.truncated) {
+    A.state = "partial";
+    A.words = "the tree walk stopped at the bound of " + std::to_string(kMaxWalkFiles) +
+              " files; the state is not stated as clean from a partial walk";
+    return A;
+  }
+  if (st.too_big) {
+    A.state = "partial";
+    A.words = "the tree walk skipped an unreadable or over-cap file; the state is not stated as "
+              "clean from a partial walk";
+    return A;
+  }
+  bool differs = false;
+  for (const auto& kv : head_files) {
+    const auto it = work.find(kv.first);
+    if (it == work.end() || it->second != kv.second) {
+      differs = true;
+      break;
+    }
+  }
+  if (!differs && work.size() == head_files.size()) {
+    A.state = "clean";
+    return A;
+  }
+  A.state = "dirty";
+  for (const auto& kv : work)
+    if (head_files.find(kv.first) == head_files.end())
+      A.stands.push_back(kv.first);
+  for (const auto& kv : head_files) {
+    const auto it = work.find(kv.first);
+    if (it == work.end() || it->second != kv.second)
+      A.stands.push_back(
+          kv.first + " (HEAD carries it; the tree does not, or carries other bytes)");
+  }
+  return A;
+}
+
+// The branches door's per-branch tree state (tree-many): one word, and the
+// honest sentence when the state is not stated.
+std::string tree_state_word(const RepoLayout& L, const std::string& head_branch,
+                            const std::string& branch, std::string& words) {
+  fs::path tree_dir;
+  std::string why;
+  if (!tree_dir_of(L, branch, head_branch, tree_dir, why)) {
+    words = why;
+    return "absent";
+  }
+  const TreeAnswer A = tree_state_of(L, branch, tree_dir);
+  words = A.words;
+  return A.state;
+}
+
+// Whether the tree standing at `tree_dir` is this branch's tree: its .git file
+// points into this repo's worktrees/<branch>, or (the legacy non-bare shape)
+// its .git directory IS the repo.
+bool tree_is_ours(const RepoLayout& L, const std::string& branch, const fs::path& tree_dir) {
+  std::error_code ec;
+  const fs::path gitf = tree_dir / ".git";
+  if (fs::is_directory(gitf, ec))
+    return fs::equivalent(gitf, fs::path(L.gitdir), ec);
+  std::string content, why;
+  if (!fs::is_regular_file(gitf, ec) || !read_file_bytes(gitf, content, why))
+    return false;
+  if (content.rfind("gitdir:", 0) != 0)
+    return false;
+  const std::string target = trim(content.substr(7));
+  if (target.empty())
+    return false;
+  const fs::path referenced = fs::weakly_canonical(tree_dir / fs::path(target));
+  const fs::path expected = fs::weakly_canonical(fs::path(L.gitdir) / "worktrees" / branch);
+  return fs::equivalent(referenced, expected, ec);
+}
+
+// The administration a tree's worktree stands: <gitdir>/worktrees/<branch>,
+// holding HEAD, commondir, gitdir and a declared-empty index (tree-shape).
+bool write_tree_administration(const std::string& gitdir, const std::string& branch,
+                               const fs::path& tree_dir, std::string& why) {
+  const fs::path admin = fs::path(gitdir) / "worktrees" / fs::path(branch);
+  std::error_code ec;
+  fs::create_directories(admin, ec);
+  if (ec) {
+    why = "the administration directory " + admin.string() + " does not stand: " + ec.message();
+    return false;
+  }
+  if (!atomic_write_bytes(admin / "HEAD", "ref: refs/heads/" + branch + "\n", why))
+    return false;
+  std::error_code ec2;
+  const std::string common = fs::relative(fs::path(gitdir), admin, ec2).generic_string();
+  if (ec2) {
+    why = "the commondir does not compute: " + ec2.message();
+    return false;
+  }
+  if (!atomic_write_bytes(admin / "commondir", common + "\n", why))
+    return false;
+  const std::string gitdir_line = (tree_dir / ".git").string();
+  if (!atomic_write_bytes(admin / "gitdir", gitdir_line + "\n", why))
+    return false;
+  // A declared-empty index: signature, version 2, zero entries. The trailing
+  // checksum git appends is the index-reading door's to add when one stands.
+  static const char kEmptyIndex[] = {'D', 'I', 'R', 'C', 0, 0, 0, 2, 0, 0, 0, 0};
+  if (!atomic_write_bytes(admin / "index", std::string(kEmptyIndex, sizeof(kEmptyIndex)), why))
+    return false;
+  // The tree's .git file points at the administration (tree-shape): a file,
+  // not a directory, carrying the gitdir the worktree stands under.
+  std::error_code ec3;
+  const std::string rel_admin = fs::relative(admin, tree_dir, ec3).generic_string();
+  if (ec3) {
+    why = "the tree's .git file cannot name the administration: " + ec3.message();
+    return false;
+  }
+  if (!atomic_write_bytes(tree_dir / ".git", "gitdir: " + rel_admin + "\n", why))
+    return false;
+  return true;
+}
+
+// Per-tree locks (tree-many): what a tree can take — a commit, a file/set, a
+// build against it — never interleaves on one tree, and two branches' trees
+// never contend. Keyed by project id and branch.
+class TreeLocks {
+public:
+  std::unique_lock<std::mutex> acquire(const std::string& id, const std::string& branch) {
+    std::lock_guard<std::mutex> g(mu_);
+    std::mutex& m = per_[id + "\n" + branch];
+    return std::unique_lock<std::mutex>(m);
+  }
+
+private:
+  std::mutex mu_;
+  std::map<std::string, std::mutex> per_;
+};
+TreeLocks g_tree_locks;
 
 // Bounded ancestor collection for ahead/behind. False when either walk hit the
 // bound — the caller then omits the numbers and says why; a half-count is never
@@ -3361,6 +3601,12 @@ Json Store::branches_json(const std::string& id, std::string& err) const {
   std::string head_target;
   const bool sym = r.isHeadSymref() && r.headTarget(head_target);
 
+  // The non-bare shape's HEAD branch: its root IS that branch's tree
+  // (SPEC.md#branch-trees, tree-legacy).
+  std::string head_branch;
+  if (sym)
+    head_branch = short_branch(head_target);
+
   // Phase F — the branch list is a first-class surface (spec §5.5): ahead and
   // behind against the DEFAULT branch, the status pill, the protected flag.
   // One fact per field, and a fact that could not be read says so in `words`
@@ -3463,6 +3709,13 @@ Json Store::branches_json(const std::string& id, std::string& err) const {
     m.push_back(
         {"open_prs",
          Json::make_int(open_heads.count(short_name) != 0 ? open_heads.at(short_name) : 0)});
+    // The branch's own tree state (tree-many): every branch answers with its
+    // own; no branch's state is derived from another's.
+    std::string tree_words;
+    const std::string tree_state = tree_state_word(L, head_branch, short_name, tree_words);
+    m.push_back({"tree", Json::make_string(tree_state)});
+    if (!tree_words.empty())
+      row_words = row_words.empty() ? tree_words : row_words + "; " + tree_words;
     std::string all_words = top_words;
     if (!row_words.empty())
       all_words += (all_words.empty() ? std::string() : std::string("; ")) + row_words;
@@ -11267,6 +11520,263 @@ void builds_patch_run(const fs::path& home, const std::string& run_id,
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// The tree door (SPEC.md#branch-trees): materialize / refresh / remove a
+// branch's persistent tree. Birth is idempotent; remove refuses a dirty tree
+// in words naming what stands unless the ask names the discard (tree-discard).
+// ---------------------------------------------------------------------------
+
+fleet::Result tree_materialize(const RepoLayout& L, const std::string& branch,
+                               const fs::path& tree_dir) {
+  std::error_code ec;
+  if (fs::exists(tree_dir, ec) && fs::is_directory(tree_dir, ec)) {
+    // Birth is idempotent (tree-birth): a tree that already stands answers
+    // what stands, never a second materialization.
+    if (tree_is_ours(L, branch, tree_dir)) {
+      const TreeAnswer A = tree_state_of(L, branch, tree_dir);
+      fleet::Result ok;
+      ok.message = "the tree of branch " + branch + " already stands at " + tree_dir.string() +
+                   "; its state is " + A.state;
+      if (!A.words.empty())
+        ok.detail = A.words;
+      ok.hint = "a tree that stands answers what stands; refresh re-syncs a clean tree, remove "
+                "takes it down";
+      return ok;
+    }
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the path " + tree_dir.string() +
+            " stands but is not the tree of branch " + branch + "; nothing is written over it",
+        kHintTreeDoor);
+  }
+  // The branch's HEAD, through the same object road the build trees walk.
+  gc::Repository r(L.gitdir);
+  gc::ObjectId oid;
+  if (r.resolveRef("refs/heads/" + branch, oid) != gc::RefStatus::Ok)
+    return fleet::Result::fail(Code::BadArgs,
+                               "the branch " + branch + " stands as no ref of this project",
+                               kHintTreeDoor);
+  gc::LooseObject commit;
+  std::string why;
+  if (!read_object_any(L.gitdir + "/objects", oid, commit, why) ||
+      commit.kind != gc::ObjectKind::Commit)
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the branch's commit object does not read: " + why, kHintTreeDoor);
+  gc::CommitObject c;
+  if (!gc::commitParse(commit.content, c, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the branch's commit does not parse: " + why, kHintTreeDoor);
+  std::int64_t written = 0;
+  bool truncated = false;
+  if (!builds_materialize(L.gitdir + "/objects", c.tree, tree_dir, written, truncated, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree could not be materialized: " + why, kHintTreeDoor);
+  if (truncated) {
+    // A half-materialized tree is no tree: the half comes down, named, not left.
+    std::error_code rec;
+    fs::remove_all(tree_dir, rec);
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the materialization stopped at the bound and the half-tree was taken down; the tree "
+        "stands absent",
+        kHintTreeDoor);
+  }
+  if (!write_tree_administration(L.gitdir, branch, tree_dir, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree's files stand but its administration does not: " + why,
+                               kHintTreeDoor);
+  fleet::Result ok;
+  ok.message = "the tree of branch " + branch + " stands at " + tree_dir.string() + ": " +
+               std::to_string(written) + " file(s) materialized from " + oid.to_hex() +
+               "; its administration stands at " +
+               (fs::path(L.gitdir) / "worktrees" / fs::path(branch)).string();
+  ok.hint = "the tree's .git file points there; refresh re-syncs it, remove takes it down";
+  return ok;
+}
+
+fleet::Result tree_refresh(const RepoLayout& L, const std::string& branch,
+                           const fs::path& tree_dir) {
+  std::error_code ec;
+  if (!fs::exists(tree_dir, ec))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "no tree of branch " + branch + " stands; materialize one first",
+                               kHintTreeDoor);
+  const TreeAnswer A = tree_state_of(L, branch, tree_dir);
+  if (A.state == "partial")
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree's state could not be read: " + A.words, kHintTreeDoor);
+  if (A.state == "dirty")
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree of branch " + branch + " is dirty: " + stands_words(A.stands) +
+                                   " stand; refresh re-syncs a clean tree only — commit the dirt "
+                                   "or take the tree down",
+                               kHintTreeDoor);
+  // Clean: re-sync to the branch's moved HEAD. The moved HEAD must not leave
+  // anything standing — a file the new HEAD does not carry would be stranded —
+  // so the ask refuses in words rather than strand it.
+  gc::Repository r(L.gitdir);
+  gc::ObjectId oid;
+  if (r.resolveRef("refs/heads/" + branch, oid) != gc::RefStatus::Ok)
+    return fleet::Result::fail(Code::BadArgs,
+                               "the branch " + branch + " stands as no ref of this project",
+                               kHintTreeDoor);
+  gc::LooseObject commit;
+  std::string why;
+  if (!read_object_any(L.gitdir + "/objects", oid, commit, why) ||
+      commit.kind != gc::ObjectKind::Commit)
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the branch's commit object does not read: " + why, kHintTreeDoor);
+  gc::CommitObject c;
+  if (!gc::commitParse(commit.content, c, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the branch's commit does not parse: " + why, kHintTreeDoor);
+  std::map<std::string, std::string> head_files;
+  bool trunc = false;
+  if (!flatten_tree(L.gitdir, c.tree, "", head_files, trunc, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the branch's tree does not read: " + why, kHintTreeDoor);
+  std::map<std::string, std::string> work;
+  WalkState st;
+  if (!list_worktree(tree_dir, L.gitdir, work, st, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree walk did not finish: " + why, kHintTreeDoor);
+  std::vector<std::string> stranded;
+  for (const auto& kv : work)
+    if (head_files.find(kv.first) == head_files.end())
+      stranded.push_back(kv.first);
+  if (!stranded.empty())
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the branch's moved HEAD drops " + stands_words(stranded) +
+            "; refresh would strand them — settle them first (commit, or take the tree down)",
+        kHintTreeDoor);
+  std::int64_t written = 0;
+  bool truncated = false;
+  if (!builds_materialize(L.gitdir + "/objects", c.tree, tree_dir, written, truncated, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree could not be re-synced: " + why, kHintTreeDoor);
+  if (truncated)
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the re-sync stopped at the bound; the tree stands as it stood, named here not silently",
+        kHintTreeDoor);
+  fleet::Result ok;
+  ok.message =
+      "the tree of branch " + branch + " is re-synced to " + oid.to_hex() + ": " +
+      std::to_string(written) + " file(s) written";
+  ok.hint = "a clean tree re-syncs to its branch's moved HEAD; a dirty one refuses by name";
+  return ok;
+}
+
+fleet::Result tree_remove(const RepoLayout& L, const std::string& branch,
+                          const fs::path& tree_dir, bool discard) {
+  std::error_code ec;
+  if (!fs::exists(tree_dir, ec))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "no tree of branch " + branch +
+                                   " stands; there is nothing to take down",
+                               kHintTreeDoor);
+  const TreeAnswer A = tree_state_of(L, branch, tree_dir);
+  if ((A.state == "dirty" || A.state == "partial") && !discard)
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the tree of branch " + branch + " is " + A.state +
+            (A.words.empty() ? std::string() : ": " + A.words) +
+            (A.stands.empty() ? std::string() : "; what stands: " + stands_words(A.stands)) +
+            "; a removal that names the discard — {\"discard\": true} — is the only hand that "
+            "takes it down",
+        kHintTreeDoor);
+  fs::remove_all(tree_dir, ec);
+  if (ec)
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the tree did not come down: " + ec.message(), kHintTreeDoor);
+  const fs::path admin = fs::path(L.gitdir) / "worktrees" / fs::path(branch);
+  std::error_code ec2;
+  fs::remove_all(admin, ec2); // a missing administration is not a failure
+  fleet::Result ok;
+  ok.message = "the tree of branch " + branch + " is taken down" +
+               (discard && (A.state == "dirty" || A.state == "partial")
+                    ? "; the discard was named; what stood is gone"
+                    : std::string()) +
+               "; its administration at " + admin.string() + " stands no more";
+  ok.hint = "materialize stands it again from the branch's HEAD";
+  return ok;
+}
+
+fleet::Result Store::tree_op(const std::string& id, const Json& body) {
+  const Json* ja = body.find("ask");
+  if (ja == nullptr || !ja->is_string())
+    return fleet::Result::fail(Code::BadArgs,
+                               "the tree door needs an ask: the body carries none", kHintTreeDoor);
+  const std::string ask = trim(ja->as_string());
+  if (ask != "materialize" && ask != "refresh" && ask != "remove")
+    return fleet::Result::fail(
+        Code::BadArgs,
+        "the tree door answers materialize, refresh and remove; the ask \"" + ask +
+            "\" is not one",
+        kHintTreeDoor);
+  const Json* jb = body.find("branch");
+  if (jb == nullptr || !jb->is_string())
+    return fleet::Result::fail(Code::BadArgs,
+                               "the tree door needs a branch: the body carries none", kHintTreeDoor);
+  const std::string branch = trim(jb->as_string());
+  if (branch.empty())
+    return fleet::Result::fail(Code::BadArgs, "the tree door's branch is empty", kHintTreeDoor);
+  if (!gc::isValidRefName("refs/heads/" + branch))
+    return fleet::Result::fail(Code::BadArgs,
+                               "the branch " + branch + " is not a name git would carry as a ref",
+                               kHintTreeDoor);
+  // Path safety beyond git's own law: the tree stands at <root>/<branch>, so
+  // the name may not climb out and may not carry a backslash; a branch with
+  // slashes nests as directories (tree-shape), which the path law allows.
+  if (branch.find("..") != std::string::npos || branch.find('\\') != std::string::npos ||
+      branch.front() == '/' || branch.back() == '/')
+    return fleet::Result::fail(
+        Code::BadArgs,
+        "the branch " + branch + " would not stand as a directory of the project; the tree door "
+                          "refuses it",
+        kHintTreeDoor);
+  bool discard = false;
+  const Json* jd = body.find("discard");
+  if (jd != nullptr) {
+    if (!jd->is_bool())
+      return fleet::Result::fail(Code::BadArgs, "the discard ask is not a boolean", kHintTreeDoor);
+    discard = jd->as_bool();
+  }
+
+  // The per-tree lock: one tree, one hand at a time (tree-many).
+  const std::unique_lock<std::mutex> lock = g_tree_locks.acquire(id, branch);
+
+  fleet::Result refusal;
+  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
+  if (!p.has_value())
+    return refusal;
+  const RepoLayout L = layout_of(*p);
+  if (!L.readable)
+    return layout_checked(*p);
+  if (ask == "remove" && !L.bare)
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the project stands as a legacy non-bare shape: its root IS the project, not a tree of "
+        "it; the tree door takes no project down",
+        kHintTreeDoor);
+
+  const HeadFacts H = head_facts(L.gitdir);
+  fs::path tree_dir;
+  std::string why;
+  if (!tree_dir_of(L, branch, H.branch, tree_dir, why))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "project " + id + " stands as a legacy non-bare shape: " + why +
+                                   " (SPEC.md#branch-trees, tree-legacy)",
+                               kHintTreeDoor);
+
+  if (ask == "materialize")
+    return tree_materialize(L, branch, tree_dir);
+  if (ask == "refresh")
+    return tree_refresh(L, branch, tree_dir);
+  return tree_remove(L, branch, tree_dir, discard);
+}
+
 struct Store::LiveRun {
   std::atomic<bool> kill_requested{false};
   std::string def; // the definition this run stands for; remove checks it
@@ -11986,6 +12496,8 @@ const std::vector<DoorSpec>& doors() {
        "then /api/project/commit records it"},
       {"/api/project/tree", "GET", false,
        "the lazy directory listing at a rev: names, kinds, oids"},
+      {"/api/project/tree", "POST", false,
+       "the branch's persistent tree: materialize / refresh / remove (SPEC.md#branch-trees)"},
       {"/api/project/file-outline", "GET", false, "server-side symbol index of a file at a rev"},
       {"/api/project/patch", "POST", false, "apply a UNIFIED DIFF, optionally check-only"},
       {"/api/project/remotes", "GET", false, "the remotes of a project (a local table read)"},
@@ -12488,6 +13000,8 @@ void serve_post(Store& store, const std::string& path, const fleet::http::Reques
       "this is drift between the table and the wiring; the machine says so");
   if (path == "/api/project/file/set") {
     r = store.file_set(id, body);
+  } else if (path == "/api/project/tree") {
+    r = store.tree_op(id, body);
   } else if (path == "/api/project/tags") {
     r = store.tag_create(id, body);
   } else if (path == "/api/project/tags/delete") {

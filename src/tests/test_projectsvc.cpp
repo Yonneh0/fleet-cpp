@@ -546,7 +546,7 @@ const char kUuid[] = "the project registry is operator-side; no door adds projec
 FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   Harness h("doors");
   h.start();
-  FLEET_CHECK_EQ(projsvc::doors().size(), 67u);
+  FLEET_CHECK_EQ(projsvc::doors().size(), 68u);
   std::set<std::string> paths;
   int gets = 0, posts = 0;
   for (const projsvc::DoorSpec& d : projsvc::doors()) {
@@ -565,7 +565,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
       FLEET_CHECK(r.status != 405);
     }
   }
-  // 29 GET / 38 POST over 67 rows and 59 paths (the probe row joined on
+  // 29 GET / 39 POST over 68 rows and 59 paths (the probe row joined on
   // 2026-12-14: GET /api/project/remotes/probe, SPEC.md#project-studio
   // remotes-green-checks; the settings-tab rows joined on 2026-12-14: GET
   // /api/project/stats and POST /api/project/gc, SPEC.md settings-fields; the
@@ -582,21 +582,23 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // doors joined on 2026-12-10: GET+POST /api/project/tags and POST
   // /api/project/tags/delete; the file-set door joined on 2026-12-13: POST
   // /api/project/file/set, the editor's save road (SPEC.md#studio-editor
-  // editor-save-door)) — the census moved with the blame door on
+  // editor-save-door); the tree door joined on 2026-12-14: POST
+  // /api/project/tree, the branch's persistent tree (SPEC.md#branch-trees))
+  // — the census moved with the blame door on
   // 2026-12-09 and the settings rows on phase H before it.
   // COUNTING METHOD: one row per {path, method} pair in doors(); `paths` counts
   // DISTINCT paths, so a path carrying both a GET and a POST is one path and two
-  // rows. That is why gets + posts (67) equals the row count while paths (59)
-  // does not — the eight paths carrying both verbs are /api/project/pulls,
+  // rows. That is why gets + posts (68) equals the row count while paths (59)
+  // does not — the nine paths carrying both verbs are /api/project/pulls,
   // /api/project/issues, /api/project/meta, /api/project/builds, /api/project/settings,
-  // /api/project/tags, /api/project/keys and /api/project/trust-host (measured,
-  // not recalled).
+  // /api/project/tags, /api/project/keys, /api/project/trust-host and
+  // /api/project/tree (measured, not recalled).
   // Earlier FIX, lead ruling 2026-12-04: doors() and projectsvc.hpp:82-106 both
   // said 7/7; the old 9/5 expectation predated the door-shaping rulings. The hpp's
   // "9 LOCAL + 5 REMOTE" is a GROUPING census (remotes-GET rides with the remote
   // roads), not a verb census — the two numbers must never be conflated again.
   FLEET_CHECK_EQ(gets, 29);
-  FLEET_CHECK_EQ(posts, 38);
+  FLEET_CHECK_EQ(posts, 39);
   // exact-path routing: no sibling answers. The registry-write door landed with phase
   // D1a, honoring the flip this comment promised: POST /api/project/projects/adopt
   // answers now. `projects/new` landed with D1d: the probe below proves it answers
@@ -4655,4 +4657,55 @@ FLEET_CASE(projectsvc, the_file_set_door_writes_the_worktree_and_the_commit_carr
   FLEET_CHECK_EQ(st.status, 200);
   const fleet::Json* dirty = st.body.find("dirty");
   FLEET_CHECK(dirty != nullptr && dirty->is_bool() && !dirty->as_bool());
+}
+
+// branch trees (SPEC.md#branch-trees): a bare project's branch materializes a
+// persistent tree; two trees stand dirty side by side, each answering its own
+// state; a remove-while-dirty ask refuses by naming what stands.
+FLEET_CASE(projectsvc, branch_trees_materialize_track_and_refuse) {
+  Harness h("btree");
+  // Canonical layout: canon/repo is the bare repo; branch trees stand at
+  // canon/<branch>, their administration at canon/repo/worktrees/<branch>.
+  const fs::path canon = fs::path(h.scratch.base) / "canon";
+  fs::create_directories(canon / "repo");
+  FLEET_CHECK(gc::initBare((canon / "repo").string(), "main"));
+  std::vector<std::pair<std::string, std::string>> files;
+  files.emplace_back("file.txt", "alpha\nbeta\n");
+  std::vector<std::string> no_parents;
+  const std::string oid = make_commit((canon / "repo").string(), files, no_parents, 3000);
+  gc::Repository r((canon / "repo").string());
+  FLEET_CHECK(r.writeLooseRef("refs/heads/main", gc::ObjectId(oid)));
+  FLEET_CHECK(r.writeLooseRef("refs/heads/side", gc::ObjectId(oid)));
+  FLEET_CHECK(h.store.add("Canon", canon).ok());
+  h.start();
+  // Materialize both branches' trees.
+  const Resp mat = api_post(h.port, "/api/project/tree?id=canon",
+                            R"({"branch":"main","ask":"materialize"})");
+  FLEET_CHECK_EQ(mat.status, 200);
+  const Resp mats = api_post(h.port, "/api/project/tree?id=canon",
+                             R"({"branch":"side","ask":"materialize"})");
+  FLEET_CHECK_EQ(mats.status, 200);
+  // The trees stand: the branch's files, the .git file, the administration.
+  const fs::path main_tree = canon / "main";
+  FLEET_CHECK(fs::exists(main_tree / "file.txt"));
+  FLEET_CHECK(fs::exists(main_tree / ".git"));
+  FLEET_CHECK(fs::exists(canon / "repo" / "worktrees" / "main"));
+  // Make both trees dirty, side by side.
+  write_file(main_tree / "dirt.txt", "main dirt\n");
+  write_file(canon / "side" / "dirt.txt", "side dirt\n");
+  // The branches door answers each tree's own state.
+  const Resp list = api_get(h.port, "/api/project/branches?id=canon");
+  FLEET_CHECK_EQ(list.status, 200);
+  const fleet::Json* mrow = branch_row(list.body, "main");
+  const fleet::Json* srow = branch_row(list.body, "side");
+  FLEET_CHECK(mrow != nullptr && srow != nullptr);
+  if (mrow != nullptr)
+    FLEET_CHECK_EQ(str_at(*mrow, "tree"), std::string("dirty"));
+  if (srow != nullptr)
+    FLEET_CHECK_EQ(str_at(*srow, "tree"), std::string("dirty"));
+  // remove-while-dirty refuses, naming what stands.
+  const Resp rem = api_post(h.port, "/api/project/tree?id=canon",
+                            R"({"branch":"main","ask":"remove"})");
+  FLEET_CHECK(rem.status >= 400);
+  FLEET_CHECK(fs::exists(main_tree / "file.txt"));
 }

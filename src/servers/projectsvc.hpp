@@ -224,6 +224,10 @@ public:
   fleet::Result file_set(const std::string& id, const Json& body);
   Json tree_json(const std::string& id, const std::string& rev, const std::string& dir,
                  std::string& err) const;
+  // The tree door (SPEC.md#branch-trees): materialize / refresh / remove a
+  // branch's persistent tree. Birth is idempotent; remove refuses a dirty
+  // tree in words naming what stands unless the ask names the discard.
+  fleet::Result tree_op(const std::string& id, const Json& body);
   Json outline_json(const std::string& id, const std::string& rel, const std::string& rev,
                     std::string& err) const;
   Json history_json(const std::string& id, const std::string& path, const std::string& rev,
