@@ -206,8 +206,7 @@ std::vector<std::string> tracked_text_files(std::vector<std::string>& walk_findi
       std::error_code rec_ec;
       if (!std::filesystem::is_directory(root, rec_ec) || rec_ec)
         continue;
-      std::filesystem::recursive_directory_iterator it(
-          root, std::filesystem::directory_options::skip_permission_denied, rec_ec);
+      std::filesystem::recursive_directory_iterator it(root, rec_ec);
       if (rec_ec) {
         walk_findings.push_back("speclint: cannot walk root \"" + root + "\": " +
                                 rec_ec.message());
@@ -433,8 +432,7 @@ FLEET_CASE(speclint, every_spec_md_anchor_reference_resolves_to_a_heading_slug) 
         std::error_code rec_ec;
         if (!std::filesystem::is_directory(root, rec_ec) || rec_ec)
           continue;
-        std::filesystem::recursive_directory_iterator it(
-            root, std::filesystem::directory_options::skip_permission_denied, rec_ec);
+        std::filesystem::recursive_directory_iterator it(root, rec_ec);
         if (rec_ec) {
           walk_findings.push_back(
               "speclint: cannot walk root \"" + root + "\": " + rec_ec.message());

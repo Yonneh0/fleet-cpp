@@ -773,20 +773,34 @@ FLEET_CASE(citelint, every_file_cite_in_the_tracked_tree_resolves_and_lies_insid
         if (std::filesystem::exists(extra, ec))
           roots.push_back(extra);
       }
+      // The known-absent allow-list, named: `specs` is the one root this tree
+      // has never carried (the lint's scan list kept it from its first shape).
+      // Its absence is expected, not a finding. Every OTHER root that is not a
+      // directory IS a finding: a silent skip is how a lint ends up scanning
+      // nothing and reporting a clean tree.
+      const char* const known_absent_roots[] = {"specs"};
       for (const std::string& root : roots) {
-        // A root that is not there is skipped, not crashed on: the iterator's
-        // constructor throws on a missing root, and `specs` is not in this tree.
-        // The error_code overloads keep an unreadable entry a finding, not a death.
+        // The error_code overloads keep an unreadable entry a finding, not a
+        // death. No skip_permission_denied here: it did nothing but make an
+        // unreadable directory vanish instead of becoming a finding.
         std::error_code rec_ec;
-        if (!std::filesystem::is_directory(root, rec_ec) || rec_ec)
+        if (!std::filesystem::is_directory(root, rec_ec) || rec_ec) {
+          bool known_absent = false;
+          for (const char* named : known_absent_roots)
+            if (root == named)
+              known_absent = true;
+          if (!known_absent)
+            walk_findings.push_back("citelint: root \"" + root +
+                                    "\" is not a directory - the scan set is incomplete");
           continue;
-        std::filesystem::recursive_directory_iterator it(
-            root, std::filesystem::directory_options::skip_permission_denied, rec_ec);
+        }
+        std::filesystem::recursive_directory_iterator it(root, rec_ec);
         if (rec_ec) {
           walk_findings.push_back(
               "citelint: cannot walk root \"" + root + "\": " + rec_ec.message());
           continue;
         }
+        std::size_t root_files = 0;
         const std::filesystem::recursive_directory_iterator end;
         for (; it != end;) {
           const std::filesystem::directory_entry e = *it;
@@ -798,14 +812,45 @@ FLEET_CASE(citelint, every_file_cite_in_the_tracked_tree_resolves_and_lies_insid
           } else if (regular) {
             const std::string rel = e.path().generic_string();
             if (rel.find("third_party") == std::string::npos &&
-                (has_ext(e.path()) || e.path().filename() == "Makefile"))
+                (has_ext(e.path()) || e.path().filename() == "Makefile")) {
               files.push_back(rel);
+              ++root_files;
+            }
           }
           it.increment(rec_ec);
           if (rec_ec) {
             walk_findings.push_back(
                 "citelint: walk of \"" + root + "\" failed: " + rec_ec.message());
             break;
+          }
+        }
+        if (root_files == 0)
+          walk_findings.push_back("citelint: root \"" + root +
+                                  "\" yielded zero scanned files - the root stands, but "
+                                  "nothing in it is a text surface; either restore a text "
+                                  "file to it or record the exemption here with its reason");
+      }
+      // The git authority carries every tracked file, the root docs included -
+      // SPEC.md alone carries 115 file:line cites. The walk must carry the same
+      // tree or the two authorities lint different trees: sweep the top level
+      // for .md files.
+      {
+        std::error_code md_ec;
+        const std::filesystem::directory_iterator md_end;
+        for (std::filesystem::directory_iterator it(".", md_ec); it != md_end;
+             it.increment(md_ec)) {
+          if (md_ec) {
+            walk_findings.push_back(
+                "citelint: cannot sweep the repository root: " + md_ec.message());
+            break;
+          }
+          const std::filesystem::directory_entry e = *it;
+          std::error_code reg_ec;
+          if (std::filesystem::is_regular_file(e.path(), reg_ec) &&
+              e.path().extension() == ".md") {
+            const std::string rel = e.path().generic_string();
+            if (std::find(files.begin(), files.end(), rel) == files.end())
+              files.push_back(rel);
           }
         }
       }
@@ -818,13 +863,22 @@ FLEET_CASE(citelint, every_file_cite_in_the_tracked_tree_resolves_and_lies_insid
           files.push_back(f);
       }
     }
+    // Which authority ran, and how much it yielded: the scan set is part of
+    // what this case attests to, so the run says so out loud.
+    if (tracked.empty())
+      std::fprintf(stderr,
+                   "citelint: authority directory walk (no git), %zu text file(s) scanned\n",
+                   files.size());
+    else
+      std::fprintf(stderr, "citelint: authority `git ls-files`, %zu text file(s) scanned\n",
+                   files.size());
   }
   std::sort(files.begin(), files.end());
   std::vector<std::string> failures;
   failures.insert(failures.end(), walk_findings.begin(), walk_findings.end());
-  // A scan that read nothing is a red case, not a green one. Missing roots are skipped
-  // above without a finding, so an empty `files` means the walk found no roots at all —
-  // a wrong working directory, not a clean tree. Without this floor the case would pass
+  // A scan that read nothing is a red case, not a green one. The walk names every
+  // missing root that is not allow-listed above, so an empty `files` means a wrong
+  // working directory, not a clean tree. Without this floor the case would pass
   // on an empty scan (the vacuous-green fault this suite has already shipped once).
   if (files.empty())
     failures.push_back("citelint: scanned zero files — the walk roots were not found; run "
