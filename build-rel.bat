@@ -300,7 +300,7 @@ set T_FLAGS=%T_FLAGS_BASE% %T_ZSTD%
 call :compile_targets sessionweb
 if errorlevel 1 exit /b 1
 echo   linking sessionweb
-%CXX% %T_FLAGS% build\rel\obj\src_tools_sessionweb.cpp.obj build\rel\obj\src_core_http_server.cpp.obj build\rel\obj\src_core_http.cpp.obj build\rel\obj\src_core_honesty.cpp.obj build\rel\obj\src_core_json.cpp.obj !ZSTD_OBJS! %STAMP_OBJ% -o build\sessionweb.exe
+%CXX% %T_FLAGS% build\rel\obj\src_tools_sessionweb.cpp.obj build\rel\obj\src_core_http_server.cpp.obj build\rel\obj\src_core_http.cpp.obj build\rel\obj\src_core_honesty.cpp.obj build\rel\obj\src_core_json.cpp.obj !ZSTD_OBJS! %STAMP_OBJ% ws2_32.lib -o build\sessionweb.exe
 if errorlevel 1 exit /b 1
 call :mark_built sessionweb
 :done_sessionweb
@@ -315,7 +315,7 @@ set T_FLAGS=%T_FLAGS_BASE% %T_ZSTD%
 call :compile_targets fleet-push
 if errorlevel 1 exit /b 1
 echo   linking fleet-push
-%CXX% %T_FLAGS% build\rel\obj\src_servers_session_push.cpp.obj build\rel\obj\src_servers_session_push_svc.cpp.obj build\rel\obj\src_core_store.cpp.obj build\rel\obj\src_core_json.cpp.obj !ZSTD_OBJS! %STAMP_OBJ% -o build\fleet-push.exe
+%CXX% %T_FLAGS% build\rel\obj\src_servers_session_push.cpp.obj build\rel\obj\src_servers_session_push_svc.cpp.obj build\rel\obj\src_core_store.cpp.obj build\rel\obj\src_core_json.cpp.obj !ZSTD_OBJS! %STAMP_OBJ% ws2_32.lib -o build\fleet-push.exe
 if errorlevel 1 exit /b 1
 call :mark_built fleet-push
 :done_fleetpush
