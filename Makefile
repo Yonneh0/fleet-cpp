@@ -755,8 +755,14 @@ SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/powerpc/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/loongarch/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/arch/wasm/*)
 SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cpu/amx/*)
-SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-cann/*)
-SD_ENGINE_SKIP += $(wildcard $(SD_ROOT)/ggml/src/ggml-blas/*)
+# Every ggml backend directory except ggml-cpu: the seam library runs on the
+# CPU backend, and the rest want SDK headers this box does not carry (measured
+# 2026-12-14, one fatal error per backend: zdnn.h, the Ascend acl headers,
+# ...). Enumerated at parse time, so a backend directory this tree has never
+# heard of joins the skip without another measurement. ggml-cpu stays: it is
+# the backend the library exists for.
+SD_GGML_BACKEND_DIRS := $(filter-out $(SD_ROOT)/ggml/src/ggml-cpu,$(wildcard $(SD_ROOT)/ggml/src/ggml-*/))
+SD_ENGINE_SKIP += $(foreach d,$(SD_GGML_BACKEND_DIRS),$(d)*)
 # sd's vulkan kernels include generated shader headers (rms_modulate.h and
 # kin) that upstream's CMake writes at configure time
 # (src/core/vulkan/CMakeLists.txt:43); the flat tree carries none of them,
