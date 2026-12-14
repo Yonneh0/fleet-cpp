@@ -564,9 +564,18 @@ exit /b 0
 
 rem :compile_targets <name> - compile every stale source in build\rel\<name>.srcs
 rem with %T_FLAGS%, tracking header dependency through the -MMD dep files.
+rem The oracle's output goes through a file and its exit code is checked:
+rem an oracle that fails must not read as "nothing is stale" - a lint that
+rem scans nothing reporting a clean tree is the defect this tree refuses.
 :compile_targets
 set "TLIST=build\rel\%~1.srcs"
-for /f "usebackq tokens=1,2" %%P in (`powershell -NoProfile -File build\rel\stale.ps1 "!TLIST!" build\rel\obj 2^>nul`) do (
+powershell -NoProfile -ExecutionPolicy Bypass -File build\rel\stale.ps1 "!TLIST!" build\rel\obj > build\rel\stale-out.txt 2> build\rel\stale-err.txt
+if errorlevel 1 (
+  echo the staleness oracle failed on %~1 - refusing to guess what is stale:
+  type build\rel\stale-err.txt
+  exit /b 1
+)
+for /f "usebackq tokens=1,2" %%P in ("build\rel\stale-out.txt") do (
   echo   compiling %%P
   %CXX% %T_FLAGS% -MMD -MP -c "%%P" -o "%%Q"
   if errorlevel 1 (
