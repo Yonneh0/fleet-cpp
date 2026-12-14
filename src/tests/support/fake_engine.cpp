@@ -11,10 +11,11 @@
 //
 // It is a TEST FIXTURE, not a product. It is deliberately NOT under the Makefile's
 // src/tests/*.cpp wildcard (this file sits in support/, one level down), so it is
-// never linked into fleet-test; it is compiled separately by each door - the MSVC
-// door by src/tests/support/build_fake_engine.ps1 into build/fake_engine.dll, with
-// a dumpbin export proof that can fail; the Linux door by the Makefile's fake-engine
-// target into build/libfake_engine.so - and dlopen'd by the cases that need it.
+// never linked into fleet-test; it is compiled separately by each door - the Linux
+// door by the Makefile's fake-engine target into build/libfake_engine.so - and
+// dlopen'd by the cases that need it. No MSVC door stands: the tree carries no
+// scripts beyond the two release doors, and the suite lane that dlopens the fake
+// is a Linux-box lane.
 //
 // The recorded file path is taken from the environment variable
 // FLEET_FAKE_ENGINE_RECORD (set by the test before it loads a model); when unset it

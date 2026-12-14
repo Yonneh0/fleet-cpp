@@ -1157,10 +1157,10 @@ FLEET_CASE(imgsvc, residency_carries_no_per_model_holds_string) {
 // UNIT 1b pin (run-inherits-page-switch, SPEC.md): the server reads the three
 // standing switches when it builds the run and hands them to the engine through the
 // load options (iea_load's opts_json, engine_api.h:134-138). The RECORDING FAKE engine
-// (src/tests/support/fake_engine.cpp - built to build/fake_engine.dll by
-// src/tests/support/build_fake_engine.ps1 on the MSVC door, and to
-// build/libfake_engine.so by the Makefile's fake-engine target on the Linux
-// door) records the opts_json it is handed; this case reads
+// (src/tests/support/fake_engine.cpp - built to build/libfake_engine.so by
+// the Makefile's fake-engine target; no MSVC door stands, the tree carries no
+// scripts beyond the two release doors) records the opts_json it is handed; this
+// case reads
 // that record back and asserts it carries the standing switches. It then pins what a
 // standing flip does to a run on a RESIDENT card: a generation-scope flip (`tiling`)
 // queues, because the resident context honours it with nothing reloaded; only a

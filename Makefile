@@ -1041,8 +1041,9 @@ $(BUILD)/fleet-webd: $(VERSION_STAMP_OBJ)
 # and SKIP when it is not built, so on a clean checkout the fake cases skip
 # and imgsvc can never go green by itself. This rule builds it where make
 # runs, and the gate union below (the prerequisite-union pattern this file
-# already uses for the runner) makes the gate build it with the suite. The
-# MSVC door builds the DLL: src/tests/support/build_fake_engine.ps1.
+# already uses for the runner) makes the gate build it with the suite. No MSVC
+# door stands: the tree carries no scripts beyond the two release doors (SPEC
+# stack law), and the suite lane that dlopens the fake is a Linux-box lane.
 .PHONY: fake-engine
 fake-engine: $(BUILD)/libfake_engine.so
 
