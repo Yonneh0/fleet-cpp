@@ -432,13 +432,13 @@ rem says the same words with dashes instead.
   echo     the vendored 1.11.1 source is untracked recipe input and neither
   echo     OpenSSL nor mbedTLS stands here. The Git-for-Windows libssh2-1.dll is
   echo     not a sanctioned dependency.
-  echo   fleet-test      links the whole suite including test_sshx (libssh2) and
+  echo   fleet-test      links the whole suite including test_sshx ^(libssh2^) and
   echo     the ggml archive; the engine lane is a Linux-box lane.
   echo   fleet-probe      Linux-only by its own design - it reads /proc and /sys
   echo     and the collector refuses a windows probe; the Linux door builds it.
   echo   runner          its Makefile link names /home/yonneh/llama.cpp, purged
   echo     2026-12-04; the vendored-engine migration is queued work.
-  echo   safetensors2gguf links the ggml archive (engine lane).
+  echo   safetensors2gguf links the ggml archive ^(engine lane^).
   echo   libfleet-engine / libfleet-tts - opt-in seams under the SPEC
   echo     engine-opt-in law, built by the Linux door.
   echo.
