@@ -41,9 +41,8 @@
 # node names the miss in the build-info, as every unbuilt target is named.
 #
 # not in this door, and why:
-#   runner           its Makefile link names /home/yonneh/llama.cpp, a tree
-#                    purged 2026-12-04; the vendored-engine migration is
-#                    queued work, not this door.
+#   runner           its Makefile link names an external llama.cpp tree; the
+#                    vendored-engine migration is queued work, not this door.
 #   engine/tts       opt-in seams (the SPEC engine-opt-in law); they stand
 #                    beside the servers, built by make engine / make tts when
 #                    an engine is meant to stand.
@@ -295,9 +294,9 @@ fi
     echo ""
   fi
   echo "what is not in this door at all:"
-  echo "  runner             its Makefile link names /home/yonneh/llama.cpp, a tree"
-  echo "                     purged 2026-12-04; the vendored-engine migration is"
-  echo "                     queued work, not this door."
+  echo "  runner             its Makefile link names an external llama.cpp tree;"
+  echo "                     the vendored-engine migration is queued work, not"
+  echo "                     this door."
   echo "  engine/tts         opt-in seams under the SPEC engine-opt-in law; they"
   echo "                     stand beside the servers, built on request."
   echo ""

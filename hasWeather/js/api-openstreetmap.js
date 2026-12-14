@@ -4,7 +4,7 @@
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 
 // Nominatim requires a descriptive User-Agent per usage policy
-const NOMINATIM_USER_AGENT = 'hasWeather/1.0 (https://github.com/Yonneh0/hasWeather)';
+const NOMINATIM_USER_AGENT = 'hasWeather/1.0 (https://github.com/Yonneh0/fleet-cpp)';
 
 // ===== NOMINATIM CONSTANTS =====
 const NOMINATIM_CLOSE_RADIUS = 0.45;

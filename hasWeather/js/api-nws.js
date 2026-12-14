@@ -1,7 +1,7 @@
 // ===== NWS API CLIENT =====
 // Fetches weather data from api.weather.gov (NWS) and maps it to the app's data model.
 
-const NWS_USER_AGENT = 'hasWeather/1.0 (https://github.com/Yonneh0/hasWeather)';
+const NWS_USER_AGENT = 'hasWeather/1.0 (https://github.com/Yonneh0/fleet-cpp)';
 
 // ===== Pending Request Tracker =====
 // Prevents duplicate /points/ requests when multiple parallel calls hit the same cache key simultaneously.

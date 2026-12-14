@@ -41,19 +41,16 @@ rem this door (the build-script exception, RULES R-M7) and its output is placed
 rem at web/weather.html, gitignored, and travels with the pages. A box without
 rem node names the miss in the build-info, as every unbuilt target is named.
 rem
-rem what this box does NOT build, and why - probed, not assumed:
-rem   fleet-control - its collector rides src/core/sshx.cpp over libssh2, and
-rem     this box has no libssh2 runtime and no crypto backend to build one
-rem     with: the vendored 1.11.1 source in third_party/libssh2 is untracked
-rem     recipe input, and no OpenSSL or mbedTLS stands here. The
-rem     Git-for-Windows libssh2-1.dll is not a sanctioned dependency.
+rem what this door does NOT build, and why:
+rem   fleet-control - its collector rides src/core/sshx.cpp over libssh2; the
+rem     door's target set does not carry it - adding it is a ruling.
 rem   fleet-test - it links the whole suite including test_sshx (libssh2) and
 rem     the ggml archive; the engine lane is a Linux-box lane.
 rem   fleet-probe - Linux-only by its own design: it reads /proc and /sys,
 rem     and the collector refuses a windows probe (collector.cpp:453). The
 rem     Linux door builds it - make probe.
-rem   runner - its Makefile link names /home/yonneh/llama.cpp, a tree purged
-rem     2026-12-04; the vendored-engine migration is queued work, not this door.
+rem   runner - its Makefile link names an external llama.cpp tree; the
+rem     vendored-engine migration is queued work, not this door.
 rem   safetensors2gguf - links the ggml archive (engine lane).
 rem   libfleet-engine / libfleet-tts - opt-in seams (SPEC engine-opt-in law),
 rem     built by the Linux door, not here.
@@ -464,18 +461,15 @@ rem says the same words with dashes instead.
   echo   the microsoft c++ runtime dlls the binaries import, read off the
   echo     studio redist, carried beside them
   echo.
-  echo what this box does not build, and why:
-  echo   fleet-control   its collector rides src/core/sshx.cpp over libssh2; this
-  echo     box has no libssh2 runtime and no crypto backend to build one with -
-  echo     the vendored 1.11.1 source is untracked recipe input and neither
-  echo     OpenSSL nor mbedTLS stands here. The Git-for-Windows libssh2-1.dll is
-  echo     not a sanctioned dependency.
+  echo what this door does not build, and why:
+  echo   fleet-control   its collector rides src/core/sshx.cpp over libssh2; the
+  echo     door's target set does not carry it - adding it is a ruling.
   echo   fleet-test      links the whole suite including test_sshx ^(libssh2^) and
   echo     the ggml archive; the engine lane is a Linux-box lane.
   echo   fleet-probe      Linux-only by its own design - it reads /proc and /sys
   echo     and the collector refuses a windows probe; the Linux door builds it.
-  echo   runner          its Makefile link names /home/yonneh/llama.cpp, purged
-  echo     2026-12-04; the vendored-engine migration is queued work.
+  echo   runner          its Makefile link names an external llama.cpp tree; the
+  echo     vendored-engine migration is queued work.
   echo   safetensors2gguf links the ggml archive ^(engine lane^).
   echo   libfleet-engine / libfleet-tts - opt-in seams under the SPEC
   echo     engine-opt-in law, built by the Linux door.
@@ -503,10 +497,10 @@ if "%WEATHER%"=="placed" echo   web\weather.html - the generated weather page - 
 if "%WEATHER%"=="missing" echo   web\weather.html - NOT built this run: no node on this box
 echo.
 echo not built here, and why - the full words are in Release\build-info.txt:
-echo   fleet-control    libssh2 has no runtime and no crypto backend on this box
+echo   fleet-control    its collector rides libssh2; the door's target set does not carry it
 echo   fleet-test       needs libssh2 (test_sshx) and the ggml archive
 echo   fleet-probe      Linux-only by design - the Linux door builds it
-echo   runner           its link names a tree purged 2026-12-04
+echo   runner           its link names an external llama.cpp tree
 echo   safetensors2gguf needs the ggml archive (engine lane)
 echo   engine/tts seams opt-in, built by the Linux door
 exit /b 0
