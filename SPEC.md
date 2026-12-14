@@ -25,7 +25,7 @@ that moves sessions and engines between boxes. One product; every surface answer
 | secrets | files and headers only, mode `0600`; **zero-getenv** under `src/servers/` and `src/core/` — every knob arrives via argv plus one strict TOML that refuses unknown keys | — |
 | wire time | ISO-8601 UTC seconds | `src/servers/voicesvc.cpp::iso_at` |
 | git origin | `github.com/Yonneh0/fleet-cpp.git` | — |
-| no scripts | no `.ps1`/`.py`/`.sh`/`.pl` as functionality anywhere in the tree; build steps, probes, witnesses and gates are C++ | — |
+| no scripts | absolutely zero scripts in this tree and none used in development: no `.sh`/`.bat`/`.ps1`/`.py`/`.pl` artifacts anywhere, and nothing but C++ in the build, gate and probe path. The only exceptions are the two release doors, `build-rel.bat` and `build-rel.sh` | — |
 
 - **style** — flat `if`, no early-return chains for correctness paths, `snake_case` for functions and
   variables, `PascalCase` for types, `FLEET_` prefix for harness macros, error objects carrying
@@ -122,6 +122,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | src/core/store.hpp | store contracts | none |
 | src/core/test.cpp | test-harness implementation behind fleet-test | none |
 | src/core/test.hpp | FLEET_CASE harness API | none |
+| src/core/version.hpp | the version law: the commit a binary stands on and the moment of its build | commit, moment, version_string, stamped |
 | src/gitcore | git object/wire/serve library under the /git/<slug>/* smart-HTTP wire | none |
 | src/engine/engine_api.h | the dlopen seam to the image-engine library — never linked into the server | iea_quant_count, iea_quant_at |
 | src/seam/sd_backend.cpp | image engine seam source; builds libfleet-engine.so (make engine) over vendored stable-diffusion.cpp | none |
@@ -137,6 +138,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | src/tools/sessionweb.cpp | sessionweb: read-only forensics host for web/sessions.html over a corpus-root argv, 127.0.0.1:9333 | none |
 | src/tools/sessionweb_policy.hpp | sessionweb allowlist (membership-gated) | none |
 | src/tools/zstdcat.cpp | zstdcat: decompress session archives | none |
+| src/tools/stalecheck.cpp | the release door's staleness oracle and UTC clock — one TU, stdlib only, compiled by build-rel.bat | none |
 | src/tools/safetensors2gguf.cpp | safetensors-to-GGUF conversion for the engine container | none |
 | web/index.html | board page: machine panel, open-models cards, fleet activity chips, network panel, log | none |
 | web/voice.html | audio studio page: speak, library, saved voices | none |
@@ -158,7 +160,9 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | web/vendor/ | vendored browser assets | none |
 | systemd/control-server.service | tracked unit shape for the board service | none |
 | systemd/memoryd.service | tracked unit shape for the memory service | none |
-| Makefile | the build doors: all (fleet-test), control (daemon), engine, tts, gate tiers | none |
+| Makefile | the build doors: all (fleet-test), control (daemon), engine, tts, gate tiers, the version stamp | none |
+| build-rel.bat | the Windows release door: committed-code check, version stamp, artifacts under Release\ with sha256 sums | none |
+| build-rel.sh | the Linux release door, the same laws | none |
 
 ## surface
 
@@ -375,6 +379,28 @@ These are product requirements, not implementation notes; each is pinned by name
 - **measured-deployment** — the live deployment state (which units are active, installed-binary
   parity, restart counts, restart downtime) is a dated deployment fact; it lives in the run records,
   not here.
+
+## versioning
+
+- **version-law** — there are no version numbers. The version a binary carries is the commit
+  its code stands on, stamped with the moment of the build; the commit hash is embedded in the
+  executable and IS the version. A build that cannot reach git stamps "unknown" and says so;
+  a release refuses an uncommitted tree, because a released binary carrying a commit older
+  than its own code would lie about what it is.
+- **version-stamp** — the stamp is a generated translation unit (`build/version_stamp.cpp`),
+  written by each build door: the Makefile rule (always-fresh edge — a no-change run recompiles
+  the one stamp TU and relinks, never the rest of the tree), `build-rel.bat` and `build-rel.sh`.
+  Every binary links it except `fleet-probe`, whose law (one self-contained TU, no fleet
+  headers) exempts it; the probe's version is the tree it was copied from, stated by the
+  release record.
+- **version-surface** — a binary states its version at startup (the daemons' first diagnostic
+  line); `/api/system` carries `version` and `commit`; `sessioncat --version` prints the stamp.
+- **release-doors** — `build-rel.bat` (Windows) and `build-rel.sh` (Linux) are the release
+  build: committed code first, the version stamp, artifacts under `Release/` with their sha256
+  sums and a build-info note naming what the box did not build and why. What a box cannot
+  build is named with its reason; silence about a missing target is the defect. The repository
+  carries source, not binaries; an archive is committed with `git add -f` only when publishing
+  a release is meant. The scripts never commit.
 
 ## done
 

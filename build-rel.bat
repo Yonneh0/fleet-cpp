@@ -108,16 +108,37 @@ if not defined CODE_VERSION (
   echo commit the code in a git tree first.
   exit /b 1
 )
-rem the moment, ISO-8601 UTC seconds. It goes through a file because the
-rem format string's quotes do not survive the cmd quoting layers intact -
-rem measured: the inline form arrived at powershell with its quotes eaten.
+rem ===================================================== toolchain + oracle ==
+rem The compiler check comes first: the door's own oracle is C++ and must
+rem be compiled before anything else can be measured.
+if "%FRESH%"=="1" (
+  echo --fresh: wiping build\rel
+  rmdir /s /q build\rel 2>nul
+)
+set CXX=clang++
+where %CXX% >nul 2>nul
+if errorlevel 1 (
+  echo clang++ is not on PATH. This door compiles with it and with nothing else.
+  exit /b 1
+)
+rem The staleness oracle and the clock, in C++ - the law is zero scripts in
+rem the tree and none used in development, and the two release doors are the
+rem only exceptions. One TU, stdlib only, compiled in one invocation; the
+rem shape probe has, for the same reason: it answers to the tree it builds.
 if not exist build mkdir build
 if not exist build\rel mkdir build\rel
-powershell -NoProfile -Command "[DateTime]::UtcNow.ToString('s') + 'Z' | Out-File -Encoding ascii build\rel\moment.txt"
+if not exist build\rel\obj mkdir build\rel\obj
+echo   compiling src\tools\stalecheck.cpp
+%CXX% -std=c++23 -O2 -Wall -Wextra src\tools\stalecheck.cpp -o build\rel\stalecheck.exe
+if errorlevel 1 (
+  echo the staleness oracle did not compile. The door refuses to build what
+  echo it cannot measure.
+  exit /b 1
+)
 set MOMENT=
-set /p MOMENT=<build\rel\moment.txt
+for /f "delims=" %%L in ('build\rel\stalecheck.exe --moment') do set MOMENT=%%L
 if not defined MOMENT (
-  echo could not read the build moment - refusing to stamp a version without one.
+  echo the build moment could not be read - refusing to stamp a version without one.
   exit /b 1
 )
 echo the version every artifact here carries: %CODE_VERSION% %MOMENT%
@@ -148,12 +169,6 @@ setlocal disabledelayedexpansion
 endlocal
 
 rem ======================================================== toolchain ========
-set CXX=clang++
-where %CXX% >nul 2>nul
-if errorlevel 1 (
-  echo clang++ is not on PATH. This door compiles with it and with nothing else.
-  exit /b 1
-)
 rem the dumpbin that verifies the runtime carry, found the way the ols script
 rem found its compiler: named by env, else the studio scan, else refusal.
 rem the studio root is named by vswhere where it stands, else the first
@@ -186,10 +201,6 @@ echo compiler:
 echo   dumpbin: %DUMPBIN%
 
 rem ======================================================== build roots =====
-if "%FRESH%"=="1" (
-  echo --fresh: wiping build\rel
-  rmdir /s /q build\rel 2>nul
-)
 if not exist build\rel\obj mkdir build\rel\obj
 if exist build\rel\built.txt del build\rel\built.txt
 if not exist Release mkdir Release
@@ -197,39 +208,6 @@ if not exist Release mkdir Release
 set T_FLAGS_BASE=-std=c++23 -O2 -Wall -Wextra -DNOMINMAX -DWIN32_LEAN_AND_MEAN -Isrc
 set T_ZSTD=-Ithird_party\zstd\lib -DXXH_NAMESPACE=ZSTD_ -DXXH_INLINE_ALL -DZSTD_DISABLE_ASM
 set STAMP_OBJ=build\rel\obj\version_stamp.cpp.obj
-
-rem the staleness oracle: one powershell call per target, reading the -MMD
-rem dep files clang writes beside every object. Written fresh each run.
->build\rel\stale.ps1 echo param([string]$ListFile, [string]$ObjDir)
->>build\rel\stale.ps1 echo $lines = Get-Content $ListFile
->>build\rel\stale.ps1 echo foreach ($line in $lines) {
->>build\rel\stale.ps1 echo   $line = $line.Trim()
->>build\rel\stale.ps1 echo   if ($line -eq '') { continue }
->>build\rel\stale.ps1 echo   $obj = Join-Path $ObjDir (($line -replace '[\\/]', '_') + '.obj')
->>build\rel\stale.ps1 echo   $stale = $false
->>build\rel\stale.ps1 echo   if (-not (Test-Path $obj)) { $stale = $true }
->>build\rel\stale.ps1 echo   else {
->>build\rel\stale.ps1 echo     $ot = (Get-Item $obj).LastWriteTimeUtc
->>build\rel\stale.ps1 echo     if ((Get-Item $line).LastWriteTimeUtc -gt $ot) { $stale = $true }
->>build\rel\stale.ps1 echo     else {
->>build\rel\stale.ps1 echo       $dfile = $obj + '.d'
->>build\rel\stale.ps1 echo       if (Test-Path $dfile) {
->>build\rel\stale.ps1 echo         $raw = Get-Content $dfile -Raw
->>build\rel\stale.ps1 echo         $raw = $raw -replace '\\\r?\n', ' '
->>build\rel\stale.ps1 echo         $ci = $raw.IndexOf(':')
->>build\rel\stale.ps1 echo         if ($ci -ge 0) {
->>build\rel\stale.ps1 echo           $deps = $raw.Substring($ci + 1) -split '\s+'
->>build\rel\stale.ps1 echo           foreach ($dep in $deps) {
->>build\rel\stale.ps1 echo             if ($dep -ne '' -and (Test-Path $dep)) {
->>build\rel\stale.ps1 echo               if ((Get-Item $dep).LastWriteTimeUtc -gt $ot) { $stale = $true; break }
->>build\rel\stale.ps1 echo             }
->>build\rel\stale.ps1 echo           }
->>build\rel\stale.ps1 echo         }
->>build\rel\stale.ps1 echo       }
->>build\rel\stale.ps1 echo     }
->>build\rel\stale.ps1 echo   }
->>build\rel\stale.ps1 echo   if ($stale) { Write-Output ($line + ' ' + $obj) }
->>build\rel\stale.ps1 echo }
 
 rem ================================================= shared object sets =====
 rem the vendored zstd decompressor subset - the Makefile's ZSTD_DEPS list,
@@ -555,12 +533,13 @@ exit /b 0
 
 rem :compile_targets <name> - compile every stale source in build\rel\<name>.srcs
 rem with %T_FLAGS%, tracking header dependency through the -MMD dep files.
-rem The oracle's output goes through a file and its exit code is checked:
-rem an oracle that fails must not read as "nothing is stale" - a lint that
-rem scans nothing reporting a clean tree is the defect this tree refuses.
+rem The oracle is the C++ tool this door compiled at the top; its output
+rem goes through a file and its exit code is checked: an oracle that fails
+rem must not read as "nothing is stale" - a lint that scans nothing
+rem reporting a clean tree is the defect this tree refuses.
 :compile_targets
 set "TLIST=build\rel\%~1.srcs"
-powershell -NoProfile -ExecutionPolicy Bypass -File build\rel\stale.ps1 "!TLIST!" build\rel\obj > build\rel\stale-out.txt 2> build\rel\stale-err.txt
+build\rel\stalecheck.exe "!TLIST!" build\rel\obj > build\rel\stale-out.txt 2> build\rel\stale-err.txt
 if errorlevel 1 (
   echo the staleness oracle failed on %~1 - refusing to guess what is stale:
   type build\rel\stale-err.txt
