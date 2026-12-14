@@ -775,6 +775,13 @@ SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/t
 # is a layout mismatch, not a warning.
 SD_ENGINE_DEFS := -DGGML_MAX_NAME=160
 
+# Measured 2026-12-14: name_conversion.cpp uses std::set without including
+# <set> - upstream's older libstdc++ pulled it transitively; gcc 15's does
+# not, and the TU died on "'set' in namespace 'std' does not name a template
+# type". The vendor tree stays recipe-faithful (VENDORED.md), so the include
+# is forced here, build-side, where the measurement lives.
+SD_ENGINE_FORCED := -include set
+
 # Two headers upstream generates at CMake-configure time, reproduced here so the
 # make door needs no CMake (measured 2026-12-14: the first per-TU build died on
 # the first of them, generation_template.cpp's include of api_templates.h).
@@ -816,11 +823,11 @@ $(BUILD)/obj/engine/third_party/stable-diffusion.cpp/src/core/ggml_extensions.o:
 
 $(SD_ENGINE_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) -MMD -MP -c $< -o $@
+	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
 
 $(SD_ENGINE_C_OBJS): $(BUILD)/obj/engine/%.o: %.c
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) -MMD -MP -c $< -o $@
+	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
 
 $(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS)
 	@mkdir -p $(@D)
