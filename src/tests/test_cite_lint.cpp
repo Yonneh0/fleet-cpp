@@ -150,14 +150,7 @@ struct Whitelist {
            cite.find("qwen3tts_c_api.h") != std::string::npos ||
            cite.find("qwen3tts_c_api.cpp") != std::string::npos;
   }
-  // The dead docs/ tree, quoted by one document and one only: the gap register's §G row keeps the
-  // two dead cites inside its dated N4 sentence, because that sentence is the record of why the
-  // cites were left where they were at the time. The other citer this entry sheltered —
-  // collector.cpp's two refusal strings — carries neither cite any more: both were re-pointed to a
-  // RULES.md heading an operator can open (5425aeb, R-31), so that branch is dropped rather than
-  // left standing on a reason that stopped being true. Anchored to the one known citer: a FRESH
-  // dead cite to these files anywhere else fails, which the bare-substring form would have
-  // green-lit (B4c).
+
   bool dead_docs_law(const std::string& citing_file, const std::string& cite) const {
     if (cite.find("serves.md") == std::string::npos && cite.find("PLAN.md") == std::string::npos)
       return false;

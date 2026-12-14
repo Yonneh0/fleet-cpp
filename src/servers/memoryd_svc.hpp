@@ -72,16 +72,6 @@ namespace fleet::memd {
 inline constexpr const char* kServerName = "memory";
 inline constexpr const char* kServerVersion = "0.1.0";
 
-// ---- config: strict TOML over fleet::Toml, config.hpp loader shape ---------
-// (OQ-02 RULED 2026-12-02 — notes §RULES/P3-OQ-01: argv `--config <path>` only,
-// zero getenv; the unit passes the repo config/memoryd.toml. Flat
-// key=value strict TOML, keys below; the loader is board-shaped per
-// config.hpp:41-47 — "unknown keys, wrong types ... are all refusals — never
-// silently ignored", strong guarantee, human_err names the offending key,
-// Code::BadArgs + actionable hint. OQ-20 RULED 2026-12-02 (P3-OQ-12): mode (a)
-// absolute fail-closed — one unknown key refuses the whole config, the server
-// main exits 1 before bind. token_file is read by fleet::auth in the server TU;
-// this loader validates its SHAPE only, never its contents.)
 struct SvcConfig {
   std::string store_root; // required — the ~/memory repo root
   std::string

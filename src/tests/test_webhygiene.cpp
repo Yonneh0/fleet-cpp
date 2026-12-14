@@ -2246,24 +2246,6 @@ FLEET_CASE(webhygiene, the_voice_page_renames_under_the_names_the_door_reads) {
   FLEET_CHECK_EQ(bad.size(), 0u);
 }
 
-// Addendum 21 (dev-x1-listen-2, 2026-12-12) — the listen surface's absence pin.
-// The voice page carried a fully wired "listen to a recording" section whose only
-// door, POST /voice/api/listen, answers every request with CapabilityUnavailable
-// ("this board carries no speaker you can listen through"): a reachable control
-// for a subsystem ruled out by RULES.md R-12 that could never once answer — no
-// transcription code stands anywhere under src/servers/voicesvc.* or src/tts, and
-// the page's own gate admitted only STT-family task tokens a qwen3-TTS-only board
-// can never present. The unit removes the section, its listen-only wiring, and the
-// two #listen-zone selector entries; the door and its refusal stay exactly as they
-// are (the refusal is correct and pinned in the voicesvc suite — this case never
-// looks at src/). The removal is held from both ends the page can be reached
-// from: (1) web/voice.html declares no id beginning `listen-` — the eight ids the
-// section carried are gone from the markup; (2) no web script carries the
-// `/voice/api/listen` literal — the page's one call site is gone, and a re-wired
-// hand would have to spell the door again to be seen. The scan is the same shape
-// the door-doctrine case uses: every web/*.js plus every inline <script> body of
-// every web/*.html. Red against the pre-removal tree it names each surviving
-// listen- id with its line and the call site with its line; green after.
 FLEET_CASE(webhygiene,
            the_voice_page_carries_no_listen_surface_and_no_script_posts_to_the_listen_door) {
   const std::string door_literal = "/voice/api/listen";

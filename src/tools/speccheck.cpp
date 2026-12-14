@@ -1,12 +1,4 @@
-// src/tools/speccheck.cpp — the footprint instrument of the orchestrator contract.
-//
-// Reports FACTS, never a verdict; wiring it into a gate is a separate ruling (RULES ## gates).
-// R-12: a C++ tool, not a script. Usage:  speccheck [<SPEC.md> ...]   (default: SPEC.md)
-//
-// Diffs each SPEC's `## files` / `## surface` / `## endpoints` tables against the tree:
-//   MISSING    — a path declared in a SPEC `## files` table but absent from disk.
-//   UNDECLARED — a source/web file on disk (under src/ or web/) that no SPEC `## files` declares.
-// Surface/endpoint rows are counted; route-level diffing is a later increment.
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>

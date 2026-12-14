@@ -1,40 +1,3 @@
-// src/tests/test_speclint.cpp — the SPEC.md conformance lint.
-//
-// Four cases, one per check, all reading SPEC.md from the repo root (the suite runs from
-// there, like citelint):
-//
-//  (1) HEADINGS — every `## ` line fully matches `^## [a-z][a-z0-9-]*$` and every `### `
-//      line fully matches `^### [a-z][a-z0-9-]*$`, nothing else on those lines. That is
-//      SPEC's own observable convention. The H2 NAMES are then compared against the
-//      pinned 20-name list of the sections this SPEC has today — a missing section, a
-//      renamed one or an extra one is a finding. That half is a DRIFT PIN and nothing
-//      more; pinned_h2_names() says so plainly and why.
-//  (2) BULLET KEYS — every top-level bullet (a line matching `^- \*\*`) has the form
-//      `- **kebab-key** — ` (a real em dash U+2014, one space each side) then text, and
-//      the key is unique across the whole file. A top-level `- ` line that is not a
-//      `- **` bullet has no place in this format and fails here too. Nested (indented)
-//      bullets elaborate their parent claim: no key form, no label of their own.
-//  (3) SPEC# ANCHORS — every `SPEC#<key>` reference in the tracked tree resolves to a
-//      real anchor of SPEC.md: one of its `- **key** —` law bullets, or one of its `## `
-//      H2 slugs. It replaced (2026-12-13, dev-4) the provenance-label check, whose
-//      authority was RULES.md — see every_spec_key_reference_resolves_to_a_spec_anchor
-//      for the whole exchange, including where that check's useful half is enforced now.
-//  (4) ANCHORS — every `SPEC.md#<slug>` reference anywhere in the tracked tree resolves
-//      to a heading slug of this file. The tracked list is read the way citelint reads
-//      it (git ls-files -z; a directory walk stands in when git is absent; third_party/
-//      is out of scope in both).
-//
-// A missing SPEC.md is a FAILURE in every case that reads it — never a silent pass.
-//
-// CRLF note: SPEC.md carries CRLF line endings; every line is read with one trailing CR
-// stripped, so "nothing else on the line" means nothing beyond the platform's carriage
-// return.
-//
-// Case count: 4. Suite name `speclint` checked against every existing suite name: no
-// existing suite contains it, and no case name below contains another suite's word (the
-// filter is a substring of suite + "." + name). Reference comments in this file are
-// written `SPEC.md#<slug>` and `SPEC#<key>` WITH the angle brackets, so cases (3) and
-// (4) do not read a comment here as a live reference.
 
 #include "core/compat/win_posix.hpp"
 #include "core/test.hpp" // FLEET_CASE / FLEET_CHECK / FLEET_CHECK_EQ
@@ -290,10 +253,6 @@ FLEET_CASE(speclint,
     std::fprintf(stderr, "speclint: %s\n", f.c_str());
   FLEET_CHECK_EQ(failures.size(), 0u);
 }
-
-// (2) The bullet-key law: every top-level bullet is `- **kebab-key** — ` with a real em
-//     dash U+2014, one space each side, then text; keys unique across the file; and a
-//     top-level `- ` line that is not a `- **` bullet has no place in R-15's format.
 FLEET_CASE(speclint, every_top_level_bullet_carries_a_unique_well_formed_key) {
   FLEET_CHECK(std::filesystem::exists("SPEC.md"));
   const std::string text = read_all("SPEC.md");
@@ -332,15 +291,6 @@ FLEET_CASE(speclint, every_top_level_bullet_carries_a_unique_well_formed_key) {
   FLEET_CHECK_EQ(failures.size(), 0u);
 }
 
-// (3) The SPEC# anchor law: every `SPEC#<key>` reference in the tracked tree resolves to a
-//     real anchor of SPEC.md — one of its `- **key** — ` law bullets, or one of its `## `
-//     H2 slugs. This REPLACED the provenance-label check (2026-12-13). That check's
-//     authority was RULES.md R-15, a file the operator deleted and this repo's quarantine
-//     voids (handoff/lead.md), so the suite had no standing to demand one label per
-//     top-level bullet; the useful half of what labels guarded — claims traceable to real
-//     files — is already enforced, with standing, by citelint over SPEC.md's own cites.
-//     What this case enforces instead is authority this repo does have: a reference in code
-//     points at something that exists. It bites on first run, which is the point.
 FLEET_CASE(speclint, every_spec_key_reference_resolves_to_a_spec_anchor) {
   FLEET_CHECK(std::filesystem::exists("SPEC.md"));
   const std::string text = read_all("SPEC.md");
