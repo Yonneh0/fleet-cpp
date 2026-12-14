@@ -3,6 +3,11 @@ build/
 build-x1/
 *.o
 
+# Release artifacts stand under Release\ beside their build-info note and
+# SHA256SUMS. The repository carries source, not binaries: an archive is
+# committed with git add -f only when publishing a release is meant.
+Release/
+
 # Deployment state: real addresses, real usernames, and the path to the bearer token.
 # The .example files next to them are tracked; the live files are not.
 config/board.toml
