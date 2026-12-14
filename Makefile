@@ -815,9 +815,12 @@ SD_ONIG_OBJS     := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(SD_ONIG_SRCS))
 # (CMakeLists.txt:400 "onig sd-utf8proc"). Measured 2026-12-14: the engine
 # .so stood missing five utf8proc symbols - encode_char, errmsg, iterate,
 # map, tolower - and dlopen refused the library over the first of them.
-# The lane compiles the two files the directory carries, as C, like onig.
+# The lane compiles the directory's one real TU as C, like onig - and
+# leaves utf8proc_data.c alone: utf8proc.c:53 #includes it, and compiled
+# alone it dies on unknown types (the same lesson onig's four data files
+# taught, measured the same day).
 SD_UTF8PROC_DIR  := $(SD_ROOT)/thirdparty/utf8proc
-SD_UTF8PROC_OBJS := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(wildcard $(SD_UTF8PROC_DIR)/*.c))
+SD_UTF8PROC_OBJS := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(filter-out $(SD_UTF8PROC_DIR)/utf8proc_data.c,$(wildcard $(SD_UTF8PROC_DIR)/*.c)))
 
 # The vendor tree is a C++17 tree upstream: its CMakeLists.txt:118-119 sets
 # CMAKE_CXX_STANDARD 17, REQUIRED. Measured 2026-12-14: compiling the vendor
