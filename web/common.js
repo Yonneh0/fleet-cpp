@@ -1552,9 +1552,9 @@
       "Speak text with the audio.cpp engines: voices, models, renders.",
     ],
     [
-      "http://127.0.0.1:9333/sessions.html",
+      "sessions.html",
       "sessions",
-      "Browse the session corpus: chats, tool calls, files and trees, served by the sessionweb tool on the fleet box loopback.",
+      "Browse the session corpus: chats, tool calls, files and trees — served by the sessionweb tool, mounted only by the host that runs it.",
     ],
   ];
   // The header carries only what every page needs about the work: what the
@@ -1584,21 +1584,27 @@
       chips +=
         '  <span class="chip" id="' + chip[0] + '">' + rows + "</span>\n";
     }
-    // A host mounts what it answers: a page states its host's mounted set
-    // with FLEET_NAV_ONLY and the nav carries exactly those entries. The
-    // forensics host declares one — its own page — and every host that
-    // carries the doors keeps the full row. Measured before the rule: the
-    // forensics page on a box without the control daemon carried four
-    // links at "127.0.0.1:9120", where nothing answered. The origin guess
-    // that produced them is gone; hrefs ride exactly as NAV declares them
-    // — a relative name means this page's host, an absolute name means
-    // the host whose page it is, and nothing is ever glued between.
+    // A host mounts what it answers, and no link ever names an address the
+    // browser cannot answer. The default row is the four pages this tree
+    // serves behind its own doors; the forensics tab is NOT one of them:
+    // it belongs to the sessionweb tool and lives at that box's loopback
+    // port, so a host declares it mounts the tab (FLEET_NAV_ONLY names the
+    // exact set; the forensics host declares its own page). Every href is
+    // relative: it resolves against the origin the page came from, so no
+    // tab hardcodes a host the browser may not reach. Where the forensics
+    // page is not mounted, the nav states that in words — a span, never a
+    // link. Measured before this rule: the sessions tab was the literal
+    // "http://127.0.0.1:9333/sessions.html" on every board page, dead
+    // wherever sessionweb did not answer at the browser's own loopback.
     let nav = NAV;
-    if (Array.isArray(window.FLEET_NAV_ONLY)) {
+    if (Array.isArray(window.FLEET_NAV_ONLY))
       nav = NAV.filter(function (link) {
         return window.FLEET_NAV_ONLY.indexOf(link[0]) >= 0;
       });
-    }
+    else
+      nav = NAV.filter(function (link) {
+        return link[0] !== "sessions.html";
+      });
     let links = "";
     for (const link of nav) {
       // The current-page mark compares the page name, not the whole href:
@@ -1621,6 +1627,11 @@
         link[1] +
         "</a>\n";
     }
+    let annot = "";
+    if (!nav.some(function (l) { return l[0] === "sessions.html"; })) {
+      annot =
+        '    <span class="nav-annot" title="The session forensics page belongs to the sessionweb tool: it answers at the loopback of the box that runs it, not here.">sessions · sessionweb tool · 127.0.0.1:9333</span>\n';
+    }
     document.body.insertAdjacentHTML(
       "afterbegin",
       '<header id="topbar">\n' +
@@ -1630,6 +1641,7 @@
         "</header>\n" +
         '<nav id="nav">\n' +
         links +
+        annot +
         "</nav>",
     );
   };
