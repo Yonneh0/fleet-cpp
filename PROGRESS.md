@@ -4,7 +4,7 @@
 - project studio doors — ● COMPLETE
 - project studio git wire — ● COMPLETE
 - image studio doors — ● COMPLETE
-- image engine seam — ◑ PARTIAL (FIX PLANNED)
+- image engine seam — ● COMPLETE
 - voice studio doors — ● COMPLETE
 - tts seam — ● COMPLETE
 - sessions forensics — ● COMPLETE
@@ -19,7 +19,7 @@
 - zstdcat — ● COMPLETE
 - safetensors2gguf — ● COMPLETE
 - gitcore library — ● COMPLETE
-- web baseline conformance — ◑ PARTIAL (FIX PLANNED)
+- web baseline conformance — ● COMPLETE
 - boot-units — ● COMPLETE
 - suite gate tier 1 — ◑ PARTIAL (FIX PLANNED)
 - suite gate tier 2 — ◑ PARTIAL (FIX PLANNED)
