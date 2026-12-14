@@ -148,7 +148,6 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | web/style.css | the one shared stylesheet across all five pages | none |
 | web/app.js | image studio script (belongs to the image studio, not the board) | none |
 | web/voice.js | audio studio script | none |
-| web/board.js | board script | none |
 | web/board-graphs.js | board graphs script | none |
 | web/common.js | shared page support | none |
 | web/auth.js | page auth: FLEET_AUTH_PROBE before auth.js; boot only inside fleetAuth.ready() | none |
