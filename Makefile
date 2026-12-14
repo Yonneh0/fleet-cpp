@@ -778,3 +778,36 @@ $(BUILD)/fleet-control: $(VERSION_STAMP_OBJ)
 $(BUILD)/memoryd: $(VERSION_STAMP_OBJ)
 $(BUILD)/memoryctl: $(VERSION_STAMP_OBJ)
 $(BUILD)/fleet-webd: $(VERSION_STAMP_OBJ)
+
+# ============================================================================
+# APPEND-ONLY (same law) — the install target. Carried over whole from the
+# NUC's main branch (commit 0e29dc1, 2026-12-13), where the operator law of
+# that day first wrote it: every service runs from /usr/local as a systemd
+# unit, nothing runs from the build tree or from /home. SPEC's deployment-law
+# row states the same law; this is its Makefile door. The two branches share
+# no history, so the block is transcribed, not merged - same eight binaries,
+# same share-dir law (fleet-control and sessionweb resolve web/ cwd-relative,
+# so the units carry WorkingDirectory=$(PREFIX)/share/fleet), same refusal to
+# touch /etc/fleet (operator state, seeded by hand from config/*.example).
+
+# --- install: system deployment (operator law 2026-12-13: every service runs from
+# /usr/local as a systemd unit whose ExecStart is a real ELF; nothing runs from the
+# build tree or from /home). Depends on the whole deployable set, then installs the
+# eight service/tool binaries into $(DESTDIR)$(PREFIX)/bin and the static asset root
+# into $(DESTDIR)$(PREFIX)/share/fleet. The share dir is load-bearing beyond storage:
+# fleet-control and sessionweb resolve their static root cwd-relative as "web" with no
+# chdir in the binaries, so the units carry WorkingDirectory=$(PREFIX)/share/fleet and
+# the web/ tree must sit under it. Configs are NOT installed: /etc/fleet is operator
+# state (live toml + tokens), seeded once by hand from config/*.example — never
+# overwritten by a build. Use: sudo make install (or DESTDIR= for packaging).
+PREFIX  ?= /usr/local
+BINDIR  := $(DESTDIR)$(PREFIX)/bin
+DATADIR := $(DESTDIR)$(PREFIX)/share/fleet
+.PHONY: install
+install: control memoryd sessionweb memoryctl sessioncat zstdcat probe fleet-push
+	install -d $(BINDIR) $(DATADIR)/web
+	install -m 0755 $(BUILD)/fleet-control $(BUILD)/memoryd $(BUILD)/sessionweb \
+	    $(BUILD)/memoryctl $(BUILD)/sessioncat $(BUILD)/zstdcat \
+	    $(BUILD)/fleet-probe $(BUILD)/fleet-push $(BINDIR)/
+	rm -rf $(DATADIR)/web
+	cp -a web/. $(DATADIR)/web/
