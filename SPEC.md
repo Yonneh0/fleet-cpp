@@ -758,7 +758,11 @@ data/projects/
   `git-receive-pack` with **pkt-line framing and v2 (want/have/depth) negotiation against the
   client's haves**, so a clone of an existing project transfers only missing objects; and
   server-side receive that unpacks to temp, checks integrity and policy, updates refs atomically,
-  **then** fires the studio's own hooks.
+  **then** fires the studio's own hooks. The answered pack is materialized whole: the
+  transport admits no Transfer-Encoding (`http.hpp:14`) and v1 carries no chunked encoding
+  (`http_server.hpp:7`), so an upload-pack answer over the **256 MiB answered-pack cap**
+  (`serve.cpp:49`, enforced `:628`, `:722`) is **refused by name, not streamed** — a response
+  that streams is not available to any door.
 
 ### issues
 
