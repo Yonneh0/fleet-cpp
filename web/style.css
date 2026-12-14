@@ -46,6 +46,13 @@
   display: none !important;
 }
 
+/* The class the markup names for monospace text - the sheet now defines it:
+   sessions.html sets its --store flag and table cells with class="mono", and
+   the rule was never written (measured 2026-12-14, the markup-class case). */
+.mono {
+  font-family: var(--mono);
+}
+
 html {
   margin: 0;
   padding: 0;

@@ -1232,7 +1232,10 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
   // watermark, which rides into the tool's reachable set on the page's link
   // and stays off the tool's allowlist — the sheet now joins it, the favicon
   // has not. The auth.js cite's line moves with the page's new shape
-  // (621 -> 197): the inline style block it used to sit behind is gone.
+  // (621 -> 197): the inline style block it used to sit behind is gone; the
+  // 2026-12-14 measurement found the tags again at 227/228, seventeen lines
+  // below the recorded 210/211 - the page grew above the tags, and the ledger
+  // follows the measurement, not the other way round.
   // The favicon cite's line moves with the global hidden rule of
   // dev-x1-hidden-1 (172 -> 181): that rule landed at the head of the
   // sheet and shifted the watermark down nine lines.
@@ -1246,7 +1249,7 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "operator's decision, not ours",
        "retires when the operator's decision lands: the board refuses the page it cannot "
        "serve, or the board carries the five doors (matrix §D)"},
-      {"link", "web/sessions.html", 210, "/auth.js", "fleet-control",
+      {"link", "web/sessions.html", 227, "/auth.js", "fleet-control",
        "the board serves the gated page but registers none of its five /api/sessions "
        "doors — the same mismatch the served-page entry above records, at link "
        "granularity. The link's target is answerable on the tool host, whose allowlist "
@@ -1267,7 +1270,7 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
         "retires with the served-page entry on the board side: the board "
         "refuses the page it cannot serve, or the board carries the five "
         "doors (operator's decision, matrix §D)"},
-      {"link", "web/sessions.html", 211, "/common.js", "fleet-control",
+      {"link", "web/sessions.html", 228, "/common.js", "fleet-control",
        "the board serves the gated page but registers none of its five /api/sessions "
        "doors — the same mismatch the served-page entry records, at the granularity "
        "of the page's own script tag. The target answers on the tool host, whose "
