@@ -6,9 +6,6 @@ fleet-cpp is a personal fleet control plane: a git-backed memory store (memoryd)
 (fleet-control) serving the project, image, voice and session-forensics studios, and the toolchain
 that moves sessions and engines between boxes. One product; every surface answers the same door law.
 
-**Deploy form:** service deployment. The project depends on no consumer machine. Mechanics live in
-`## deploy`.
-
 ---
 
 ## stack
@@ -16,8 +13,8 @@ that moves sessions and engines between boxes. One product; every surface answer
 | aspect | pinned choice | source |
 |---|---|---|
 | language | **C++23**, no compiler extensions beyond what the Makefile passes | — |
-| build | root `Makefile`; per-TU objects at `build/obj/<path>.o` with `-MMD`; `TEST_SRCS := $(wildcard src/tests/*.cpp)` so a new test TU links with no Makefile edit | `Makefile` |
-| build compiler | clang++ 20.1.8, `-std=c++23 -Wall -Wextra` | `Makefile` |
+| build | the official build route is the release doors: `build-rel.bat` (Windows — direct clang++ compilation, artifacts under `Release\`) and `build-rel.sh` (Linux — drives the root `Makefile`); the Makefile carries per-TU objects at `build/obj/<path>.o` with `-MMD`; `TEST_SRCS := $(wildcard src/tests/*.cpp)` so a new test TU links with no Makefile edit | `build-rel.bat`; `build-rel.sh`; `Makefile` |
+| build compiler | the doors name the compiler: the Windows door (`build-rel.bat`) compiles with **clang++** (20.1.8 on X1) and nothing else; the Linux door (`build-rel.sh` → `Makefile`) pins **g++** (`CXX := g++`) | `build-rel.bat`; `build-rel.sh`; `Makefile` |
 | tests | own harness `src/core/test.hpp` — `FLEET_CASE(suite, name)`, `FLEET_CHECK`, `FLEET_CHECK_EQ`; JSON on stdout; `argv[1]` is a substring filter over `suite.name`; **zero matched cases is a failure** | `src/core/test.hpp`; `src/core/test.cpp` |
 | harness vocabulary | JSON on stdout: `cases[]` with per-case `suite`, `name`, `ok`, `failures[]` (file, line, message); top-level `matched`, `passed`, `failed` | `src/core/test.cpp` |
 | transport | none |
@@ -25,7 +22,7 @@ that moves sessions and engines between boxes. One product; every surface answer
 | secrets | files and headers only, mode `0600`; **zero-getenv** under `src/servers/` and `src/core/` — every knob arrives via argv plus one strict TOML that refuses unknown keys | — |
 | wire time | ISO-8601 UTC seconds | `src/servers/voicesvc.cpp::iso_at` |
 | git origin | `github.com/Yonneh0/fleet-cpp.git` | — |
-| no scripts | absolutely zero scripts in this tree and none used in development: no `.sh`/`.bat`/`.ps1`/`.py`/`.pl` artifacts anywhere, and nothing but C++ in the build, gate and probe path. The only exceptions are the two release doors, `build-rel.bat` and `build-rel.sh` | — |
+| no scripts | absolutely zero scripts in this tree and none used in development: no `.sh`/`.bat`/`.ps1`/`.py`/`.pl` artifacts anywhere, and nothing but C++ in the build, gate and probe path. The only exceptions are the two release doors — the official build route — `build-rel.bat` and `build-rel.sh` | — |
 
 - **style** — flat `if`, no early-return chains for correctness paths, `snake_case` for functions and
   variables, `PascalCase` for types, `FLEET_` prefix for harness macros, error objects carrying
@@ -41,7 +38,7 @@ One line per binary. **Target** is the Makefile target.
 |---|---|---|---|
 | `fleet-control` | `src/servers/control_server.cpp` | the board on **:9120**; host state, collector, settings doors, and the single host of every studio's doors; serves `web/` from disk | `control` |
 | `memoryd` | `src/servers/memoryd*.cpp` | memory server on **:9121**; git-backed claim store, recall, trace, lifecycle, sessions side table, MCP `memory` | `memoryd` |
-| `sessionweb` | `src/tools/sessionweb.cpp` | read-only forensics host for `web/sessions.html` over a corpus root given as argv; `sessionweb <corpus-root> [port] [quarantine-dir] [bind]`; binds **127.0.0.1:9333** unless a bind address is given — the deployed NUC unit passes its LAN address | `sessionweb` |
+| `sessionweb` | `src/tools/sessionweb.cpp` | read-only forensics host for `web/sessions.html` over a corpus root given as argv; `sessionweb <corpus-root> [port] [quarantine-dir] [bind]`; binds **127.0.0.1:9333** unless a bind address is given; widening the bind is an operator decision, and the tracked unit shape passes none | `sessionweb` |
 | `memoryctl` | `src/servers/memoryctl.cpp` | claim init / lint / fold / commit from the CLI; also runs as the store's `pre-commit` hook | `memoryctl` |
 | `fleet-probe` | `src/probe/` | one self-contained TU, no fleet headers, linkable alone, copied to a host and run by the collector | `probe` |
 | `fleet-push` | `src/servers/session_push.cpp` | the session pusher — ships session files into the store's queue | `fleet-push` |
@@ -78,16 +75,17 @@ One line per binary. **Target** is the Makefile target.
 - **supporting-assets** — all five pages are served by `fleet-control` from `web/` on disk, with
   `web/style.css` as the one shared sheet; the supporting assets are `web/common.js`, `web/auth.js`,
   `web/key-shim.js`, `web/status-cache.js`, `web/config.js`, `web/monitor.js`, `web/network.js`,
-  `web/app.js` (image studio), `web/voice.js`, `web/board-graphs.js` — 17 files in `web/`.
+  `web/app.js` (image studio), `web/voice.js`, `web/board-graphs.js`, `web/ps-editor.js` (project
+  studio editor), `web/favicon.ico` — 18 files in `web/`.
 - **app-js-ownership** — `web/app.js` belongs to the image studio, not the board.
 
 ### boot-units
 
-| unit | where | note |
+| unit | tracked shape | note |
 |---|---|---|
-| `systemd/control-server.service` | shape pending under `systemd/` | the board's unit file |
-| `systemd/memoryd.service` | shape pending under `systemd/` | the memory server's unit file |
-| `sessionweb.service` | shape pending under `systemd/` | authored with the deploy shapes |
+| control-server | `systemd/control-server.service.example` | the board's unit shape |
+| memoryd | `systemd/memoryd.service.example` | the memory server's unit shape |
+| sessionweb | `systemd/sessionweb.service.example` | the forensics host's unit shape |
 
 - **deployment-law** — fleet-cpp runs as **proper system services installed under `/usr/local`**, not
   as userspace applications launched from the build directory. `WorkingDirectory=/usr/local/share/fleet`
@@ -96,7 +94,7 @@ One line per binary. **Target** is the Makefile target.
 
 ## files
 
-Planned footprint — the complete public surface this spec owns. speccheck diffs this table against the tree; a tree file the table does not declare is a finding, never an automatic line. What the table intentionally omits, by ruling (2026-12-14): the gate and the plumbing — test TUs (src/tests/**; the gate stands through the Makefile door and the harness rows above), portability shims (src/core/compat/**), and internal files that own no door, page, seam, contract, or build door (src/core internals, tool-internal headers, service cores behind their host rows). Directory rows (src/gitcore, web/vendor/) cover their contents.
+Planned footprint — the complete public surface this spec owns. speccheck diffs this table against the tree; a tree file the table does not declare is a finding, never an automatic line. What the table intentionally omits, by ruling: the gate and the plumbing — test TUs (src/tests/**; the gate stands through the Makefile door and the harness rows above), portability shims (src/core/compat/**), and internal files that own no door, page, seam, contract, or build door (src/core internals, tool-internal headers, service cores behind their host rows). Directory rows (src/gitcore, web/vendor/) cover their contents.
 
 | path | purpose | public symbols |
 |---|---|---|
@@ -147,6 +145,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | web/studio.html | project studio page: code and docs browsing, file-pinned issues, pull approvals, build control, settings | none |
 | web/sessions.html | session forensics page: every session, chat previews, message and tool tables, file table and tree | none |
 | web/style.css | the one shared stylesheet across all five pages | none |
+| web/favicon.ico | the board's favicon | none |
 | web/app.js | image studio script (belongs to the image studio, not the board) | none |
 | web/voice.js | audio studio script | none |
 | web/board-graphs.js | board graphs script | none |
@@ -159,8 +158,9 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | web/network.js | shared page support (network panel) | none |
 | web/ps-editor.js | project studio editor component: mounts the vendored CodeMirror view in #ps-editor; the viewer's edit mode, never touches the wire (SPEC#editor-codemirror-core) | none |
 | web/vendor/ | vendored browser assets | none |
-| systemd/control-server.service | tracked unit shape for the board service | none |
-| systemd/memoryd.service | tracked unit shape for the memory service | none |
+| systemd/control-server.service.example | tracked unit shape for the board service | none |
+| systemd/memoryd.service.example | tracked unit shape for the memory service | none |
+| systemd/sessionweb.service.example | tracked unit shape for the forensics host | none |
 | Makefile | the build doors: all (fleet-test), control (daemon), engine, tts, gate tiers, the version stamp | none |
 | build-rel.bat | the Windows release door: committed-code check, version stamp, artifacts under Release\ with sha256 sums | none |
 | build-rel.sh | the Linux release door, the same laws | none |
@@ -195,7 +195,7 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 | route | /api/image/file?kind=outputs | src/servers/imagesvc.cpp |
 | route | /api/models | src/servers/imagesvc.cpp |
 | route | /api/prefs | src/servers/imagesvc.cpp |
-| route | /api/models/<id>/download — zero code in this tree; refuses | SPEC.md#image-studio |
+| route | /api/models/<id>/download — the named download door: refuses in words; weights arrive by hand | SPEC.md#image-studio |
 | route | /voice/api/status | src/servers/voicesvc.cpp::Store::status_doc |
 | route | /voice/api/model-cards | src/servers/voicesvc.cpp::Store::model_cards_json |
 | route | /voice/api/model-stats | src/servers/voicesvc.cpp::Store::model_stats_json |
@@ -222,6 +222,12 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 | route | /ingest — session intake with queue drain (drain_and_rewrite) | src/servers/memoryd.cpp |
 | route | /api/ingest — the fleet-push envelope target | src/servers/memoryd.cpp |
 | route | /api/lifecycle — POST lifecycle hands | src/servers/memoryd.cpp |
+| route | /api/trace — evidence + lineage for one claim (`claim_id=c-<10hex>`) | src/servers/memoryd.cpp::route_trace |
+| route | /api/sessions/search — query over the side table | src/servers/memoryd.cpp::route_sessions_search |
+| route | /api/sessions/export — the 8 MiB export, truncation flagged | src/servers/memoryd.cpp::route_sessions_export |
+| route | /api/sessions/coverage — corpus coverage of the side table | src/servers/memoryd.cpp::route_sessions_coverage |
+| route | /api/sessions/<id-encoded>/files — one session's files; the id percent-encoded | src/servers/memoryd.cpp (prefix route) |
+| route | /status — store status; the gate checks it under its `/api/status` name | src/servers/memoryd.cpp::route_status |
 | route | board page | web/index.html |
 | route | audio studio page | web/voice.html |
 | route | image studio page | web/imagegen.html |
@@ -251,7 +257,7 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 |---|---|---|
 | **CLOSED** | exact `/mcp`; prefix `/api/`; prefix `/git/`; prefix `/voice/` | Bearer token required. Token files mode `0600` or the server **refuses to boot**. Token bytes never appear in logs, commits, or reports — they travel read into headers only |
 | **PUBLIC** | static pages and assets under `web/` | served without a token, so the token gate itself can render |
-| **LOCAL-ONLY by default** | `sessionweb` :9333 | bound to `127.0.0.1` unless the unit passes a bind address (the deployed NUC unit passes its LAN address; the operator owns that exposure); a separate, narrower allowlist (`src/tools/sessionweb_policy.hpp`) — membership-gated, and proven so: `/`, `/favicon.ico`, `/config.js` still 404 |
+| **LOCAL-ONLY by default** | `sessionweb` :9333 | bound to `127.0.0.1` unless the unit passes a bind address (a deployed unit may pass its LAN address; the operator owns that exposure); a separate, narrower allowlist (`src/tools/sessionweb_policy.hpp`) — membership-gated, and proven so: `/`, `/favicon.ico`, `/config.js` answer 404 |
 | **REFUSED-IN-WORDS** | any door that does not exist, and any hand a service cannot do | answered with `code`, `message`, `hint` — never a silent 404 and never an approximation |
 
 - **auth-order** — a page's own auth order is fixed: `window.FLEET_AUTH_PROBE` runs **before**
@@ -265,14 +271,15 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 
 ### fleet-control-9120
 
-| path | auth | expected |
-|---|---|---|
-| `/api/board` | CLOSED | whole board: hosts with cpu/mem/disk/net/gpus/serves, nulls paths, event tail, meta; `serves[]` carries p50/p95/p99 and a 60-sample history |
-| `/api/system`, `/api/peers`, `/api/monitor`, `/api/events` | CLOSED | poll-based page feeds. **No SSE** — poll only |
-| `/api/memory/claims`, `/api/memory/trace`, `/api/memory/op` | CLOSED | the memory hop, gated and proxied to :9121; decisions are pure functions in `src/core/memory_proxy.cpp`, and a downstream failure is reported **as a downstream failure** |
-| `/api/config` (GET/POST) | CLOSED | four `.env`-style rows (`FLEET_BIND`, `FLEET_PORT`, `FLEET_CONFIG`, `FLEET_TOKEN_FILE`) in `<studio root>/fleet.env` — **paths and addresses only, never token bytes**; each value one line within 4 KiB, and the studio root is single-writer (the door's mutex is per-process — two daemons on one root race) |
-| `/api/service` (GET) / POST | CLOSED | GET answers the truth of a shell-started build; **POST refuses every hand** with `CAPABILITY_UNAVAILABLE`, pinned 403 |
-| `/api/webui/expand` | CLOSED | states that pages are served from `web/` on disk |
+| class | path | auth | expected | handler |
+|---|---|---|---|---|
+| CLOSED | `/api/board` | token | whole board: hosts with cpu/mem/disk/net/gpus/serves, nulls paths, event tail, meta; `serves[]` carries p50/p95/p99 and a 60-sample history | `src/servers/control_server.cpp::route_board` |
+| CLOSED | `/api/system`, `/api/peers`, `/api/monitor` | token | poll-based page feeds. **No SSE** — poll only | `src/servers/control_server.cpp::main`; bodies `src/servers/statussvc.cpp` (`system_json`, `peers_json`, `monitor_json`) |
+| CLOSED | `/api/events` | token | poll-based page feed. **No SSE** — poll only | `src/servers/control_server.cpp::route_events` |
+| CLOSED | `/api/memory/claims`, `/api/memory/trace`, `/api/memory/op` | token | the memory hop, gated and proxied to :9121; decisions are pure functions in `src/core/memory_proxy.cpp`, and a downstream failure is reported **as a downstream failure** | `src/servers/control_server.cpp::route_memory_claims` / `::route_memory_trace` / `::route_memory_op` |
+| CLOSED | `/api/config` (GET/POST) | token | four `.env`-style rows (`FLEET_BIND`, `FLEET_PORT`, `FLEET_CONFIG`, `FLEET_TOKEN_FILE`) in `<studio root>/fleet.env` — **paths and addresses only, never token bytes**; each value one line within 4 KiB, and the studio root is single-writer (the door's mutex is per-process — two daemons on one root race) | `src/servers/configsvc.cpp::Store` |
+| CLOSED | `/api/service` (GET) / POST | token | GET answers the truth of a shell-started build; **POST refuses every hand** with `CAPABILITY_UNAVAILABLE`, pinned 403 | `src/servers/configsvc.cpp` |
+| CLOSED | `/api/webui/expand` | token | states that pages are served from `web/` on disk | `src/servers/configsvc.cpp` |
 
 - **board-door-locations** — the board surface registers in `src/servers/control_server.cpp`'s
   `main`: `/api/board` via `route_board`, `/api/events` via `route_events`, the memory hop via
@@ -287,12 +294,19 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
 
 ### memoryd-9121
 
-| path | auth | expected |
-|---|---|---|
-| `/mcp` | CLOSED | JSON-RPC 2.0 subset over streamable-http; **four MCP tools**; the fleet's only MCP door |
-| `/api/claims` | CLOSED | browse-only claim forensics; **includes disabled claims**, which is deliberate |
-| `/api/sessions*` | CLOSED | the production session side table — the forensics surface |
-| `/ingest` | CLOSED | session intake with queue drain (`drain_and_rewrite`) |
+| class | path | auth | expected | handler |
+|---|---|---|---|---|
+| CLOSED | `/mcp` | token | JSON-RPC 2.0 subset over streamable-http; **four MCP tools**; the fleet's only MCP door | `src/servers/memoryd.cpp::route_mcp` |
+| CLOSED | `/api/claims` | token | browse-only claim forensics; **includes disabled claims**, which is deliberate (the two-index law) | `src/servers/memoryd.cpp::route_claims` |
+| CLOSED | `/api/trace` | token | evidence + lineage for ONE claim (`claim_id=c-<10hex>`); one claim per call | `src/servers/memoryd.cpp::route_trace` |
+| CLOSED | `/api/lifecycle` | token | POST lifecycle hands — the operator path, riding the same event sequence `memory_write` uses | `src/servers/memoryd.cpp::route_lifecycle` |
+| CLOSED | `/api/sessions` | token | the full side-table list, no paging | `src/servers/memoryd.cpp::route_sessions_list` |
+| CLOSED | `/api/sessions/search` | token | query over the side table | `src/servers/memoryd.cpp::route_sessions_search` |
+| CLOSED | `/api/sessions/export` | token | the 8 MiB export; truncation flagged, never silent — `cap_bytes` + `truncated` | `src/servers/memoryd.cpp::route_sessions_export` |
+| CLOSED | `/api/sessions/coverage` | token | corpus coverage of the side table | `src/servers/memoryd.cpp::route_sessions_coverage` |
+| CLOSED | `/api/sessions/<item>` | token | the prefix door: `detail`, `inventory`, `extract` (ARM then CONFIRM), `stitch` (refused on gaps), `<id-encoded>/files` | `src/servers/memoryd.cpp` (route_prefix) |
+| CLOSED | `/status` | token | store status; the gate checks it under its `/api/status` name | `src/servers/memoryd.cpp::route_status` |
+| CLOSED | `/ingest` | token | session intake, one envelope per POST, with queue drain (`drain_and_rewrite`); the gate checks it under its `/api/ingest` name — the fleet-push envelope target | `src/servers/memoryd.cpp::route_ingest` |
 
 - **one-writer** — `memoryd` is never signalled, and `~/memory` is never re-initialised or
   deleted; the drain side of that law is pinned by test.
@@ -315,9 +329,8 @@ Kind | name | locator. The locator is an object anchor — `file::symbol` (funct
   `<link rel="stylesheet" href="style.css">`; pages must therefore use them. The sheet is
   `web/style.css`.
 - **style-single-sheet** — `web/style.css` is the single sheet, carrying the baseline plus the
-  fleet's additive rules, including a global `[hidden] { display: none !important }` (a
-  `.panel { display:flex }` was beating the UA `[hidden]` and rendering a hidden section visible on
-  load), in `web/style.css`.
+  fleet's additive rules, including a global `[hidden] { display: none !important }` (without it
+  a `.panel { display:flex }` beats the UA `[hidden]` and renders a hidden section visible).
 - **no-inline-style** — zero inline `<style>` blocks and zero `style=` attributes tree-wide, across
   all five pages — enforced by the `webhygiene` suite, not by convention.
 - **nav-existence** — every header link names a page that **exists**. A link to a page that never
@@ -340,7 +353,7 @@ These are product requirements, not implementation notes; each is pinned by name
   refusal is a correct answer and is *recorded as a pass of the door*, not as a failure of the
   product.
 - **behaviour-degraded** — the board reporting `status:"degraded"` while exactly one host row is
-  stale is the specified reading (D-4); **do not weaken it to hide a down host.** The pin stands at
+  stale is the specified reading; **do not weaken it to hide a down host.** The pin stands at
   `src/tests/test_collector.cpp`'s `collector/staleness_with_injected_clock`.
 - **behaviour-transport-none** — `transport=none` is legal: a host row with no serve is a valid
   configuration; the collector may mark such a host ready from its memoryd slot, and `scrape_memory`
@@ -431,6 +444,7 @@ These are product requirements, not implementation notes; each is pinned by name
 | tracked unit shapes at systemd/<name>.service.example carry the boot units | boot-units |
 | the suite gates at tier 1: make -j8 gate | suite gate tier 1 |
 | the suite gates at tier 2: make -j8 gate-full, exit code captured | suite gate tier 2 |
+| the release doors build and stamp: `build-rel.bat` and `build-rel.sh`, artifacts under `Release/` with their sha256 sums | release doors |
 
 ## gates
 
@@ -457,7 +471,7 @@ These are product requirements, not implementation notes; each is pinned by name
 - **image-studio-purpose** — the image surface is **wider than making pictures**: it exists to examine
   what image models can do and how they are built, which is why the weights it holds are full-precision
   originals quantized at load — the subject is the architecture, not only the output.
-- **image-named-not-owed** — the two named directions, **LoRA wiring** and **automated image-product pipelines**, are named and not owed: neither is built, no door claims either, and nothing is reserved for them until they are funded. They are recorded so their absence reads as not-yet-built, never as omitted.
+- **image-named-not-owed** — the two named directions, **LoRA wiring** and **automated image-product pipelines**, are named and not owed: outside the funded scope, no door claims either, and nothing is reserved for them until they are funded. They are recorded so their absence reads as a named choice, never as an omission.
 - **data-root-creates-nothing** — building the store reads the persisted prefs and **creates no directory**; directories come into being with the first thing written into them.
 - **run-inherits-page-switch** — the three switches (`tiling`, `sage_attn`, `cpu`) are stored by `POST /api/prefs`, and
   a run that names none of them takes **the switch the page left standing**: the server reads them when it builds the
@@ -497,7 +511,7 @@ These are product requirements, not implementation notes; each is pinned by name
   `Store::load`: the card must be named and the file must stand (a missing file moves the card and
   says so); **the container is refused by name before anything is resident**, the accepted set being
   `container-law` below — safetensors, gguf and ckpt open, anything else is turned away by name; the rung list is
-  the engine's, rebuilt per file, keeping only rungs it says it can run now; **one model stands at a
+  the engine's, rebuilt per file, keeping only rungs it says it can run at open time; **one model stands at a
   time** (a full window releases the least-recently-used **idle** model — never the in-use card,
   never one a job is drawing on — and when nothing idle can leave, the refusal names the window
   rather than dropping a model the page is using; **no heap-fraction eviction law exists here**);
@@ -555,9 +569,9 @@ These are product requirements, not implementation notes; each is pinned by name
   CapabilityUnavailable** — "no event stream stands behind this server; the record door answers the
   job's state" — and the refusal names its own fallback: **ask the record until the state ends**. The
   response type is buffered and dumped once; the page does exactly that, polling every two seconds,
-  bounded, feeding each ending into its own event handling. The SSE frame vocabulary (`progress`,
-  `image`, `video`, `fetch`, `error`, `cancelled`) is predecessor surface; the page still names those
-  endings because it builds them from the record's state words.
+  bounded, feeding each ending into its own event handling. The page names those endings
+  (`progress`, `image`, `video`, `fetch`, `error`, `cancelled`) because it builds them from the
+  record's state words.
 
 ### kept-pictures-prefs-timings-gallery
 
@@ -600,8 +614,7 @@ These are product requirements, not implementation notes; each is pinned by name
 - **name-law** — the name law is the one rule every door that names a file shares (`name_is_plain`):
   empty, a NUL, absolute (`/`-first), a colon (a drive letter), a separator (`/` or `\`), a parent
   step (`..`) — each refused in its **own** words; legal-and-absent is a different fact, answered
-  elsewhere. The name an earlier draft credited here (`safeItemName`) stands nowhere, and the "no
-  leading dot" rule it was given **is not enforced** here.
+  elsewhere. No leading-dot rule stands: a name that begins with a dot is not refused here.
 - **run-leaves** — what a run leaves: only the file the server named, verified to stand before the
   job is called done, its name carried on the record. **Named so no reader comes looking for it:** no
   per-output `.json` record beside an output (and no such field list); no clip part family
@@ -615,11 +628,11 @@ These are product requirements, not implementation notes; each is pinned by name
   the **weights room** (`.hf-tree-<repo>.json` listings, `VerifiedRoom` prove-once-and-never-again,
   safetensors/GGUF header-wholeness readers) and **fetching** (`hf:<repo>/<path>` spellings,
   `-00001-of-` shard expansion, civitai/HF URLs with per-host keys, 20-second resuming rounds, five
-  stalled rounds giving up, `POST /api/models/<id>/download`) have **zero code in this tree** — and
-  **the download door is not in the door table: weights arrive by hand.** Likewise the predecessor's
-  open story — slot tables, a device law, a flash-attention cutoff, a GiB-minus-four VRAM budget,
+  stalled rounds giving up, `POST /api/models/<id>/download`) stand in **no law of this product** — and
+  **the download door is not in the door table: weights arrive by hand.** Likewise the weights story's
+  open questions — slot tables, a device law, a flash-attention cutoff, a GiB-minus-four VRAM budget,
   three-quarters-of-heap eviction, a streaming retry recipe, a device mutex shared with the voice
-  engine — stands nowhere: no device choice, no budget and no retry exist in `Store::load`; the
+  engine — stand nowhere: no device choice, no budget and no retry exist in `Store::load`; the
   engine only enumerates devices and reports them.
 - **files-decision-open** — the `/files/` decision, open. Cards build `/files/outputs/<file>` and
   **no such door stands** — the table carries no `/files/` route and no other host mounts one.
@@ -682,16 +695,12 @@ These are product requirements, not implementation notes; each is pinned by name
   **eight** paths carrying both verbs are `/api/project/pulls`, `issues`, `meta`, `builds`,
   `settings`, `tags` and — added with the ssh doors — `keys` and `trust-host`. Wiring is exact-match
   with the allow-list built **from the table** (in `register_doors`), and a table row whose verb has no
-  body answering it is caught as table-vs-wiring drift (GET in `serve_get`, POST in `serve_post`). The
-  pages **name** 32 of the 54, counted as the full literal path string appearing in `web/*.html` or
-  `web/*.js` (54 paths, 15 web files). Four of the 22 unnamed — `commit`,
-  `fetch`, `push`, `search` — the pages nevertheless **call**, each assembled from the bare
-  `/api/project/` prefix plus a quoted tail, so no literal scan sees it; counting those four gives
-  36 named, 18 not. The distinction is the point: named is what a grep finds, called is what the
-  browser sends. The rest of the unnamed are the git/plumbing family (`patch`, `diff`, `stash`,
-  `bundle/export`, `bundle/import`, `builds/get`, `projects/delete`, `projects/rename`,
-  `issues/reopen`), the seven `pulls/*` mutations, and `keys` and `trust-host` — the last two neither
-  named nor called by any panel, which is a fact about the pages and not a missing door.
+  body answering it is caught as table-vs-wiring drift (GET in `serve_get`, POST in `serve_post`).
+  What a page **names** and what a page **calls** are two different measurements: named is what a
+  literal grep finds in `web/*.html` or `web/*.js`; called is what the browser sends — a call
+  assembled from the bare `/api/project/` prefix plus a quoted tail is real and invisible to a
+  literal scan. The standing split between named and called is an audit measurement, not a law
+  carried here; the table is the surface either way.
   **The census is pinned twice and both pins move with the table**:
   `projectsvc/the_door_table_holds_the_census_and_no_sibling_answers`
   (`src/tests/test_projectsvc.cpp`) and
@@ -699,9 +708,9 @@ These are product requirements, not implementation notes; each is pinned by name
   (`src/tests/test_projectsvc_tags.cpp`). Moving one and not the
   other reds the `tags` suite — measured, not hypothetical: the four numbers independently recounted
   from the table text, agreeing.
-- **prefix-correction** — the design document's door map (§ 11) is written under `/project/api/…`.
+- **prefix-correction** — a design document's door map may spell doors under `/project/api/…`.
   **That prefix is not in the tree** — the prefix the doors carry is **`/api/project/*`**. Anything
-  carried forward from the design's door list must be read against the table that stands, not the
+  carried forward from such a design must be read against the table that stands, not the
   design's spelling. Sample of what stands: `/api/project/{index?, blame, branch, branches, builds,
   builds/get, builds/run, builds/run/get, builds/run/kill, builds/runs, commit, diff, fetch, file,
   history, issues, issues/close, issues/comment, issues/edit, issues/get, …}`.
@@ -875,7 +884,7 @@ data/projects/
   as it is, and are not claims of a working state): D-1 ground-up GitCore with git as oracle only and
   **no libgit2 anywhere**; D-2 TLS in-process rather than a proxy; D-3 OpenSSH for transport only,
   with git's crypto and protocol logic staying ours; **D-4 bare repos plus disposable worktrees**;
-  D-5 rev + content-addressed cache + SSE invalidation; **D-6 issues anchored at (path, line@commit)**;
+  D-5 rev + content-addressed cache + probe invalidation; **D-6 issues anchored at (path, line@commit)**;
   D-7 build definitions are data run through a constrained shell, never committed hooks.
 - **tls-wrapping** — the requirement is TLS in-process (D-2) with modern certificates and automatic
   self-signed generation (R-15 of the requirement list); **the library is not decided here** — the
@@ -901,7 +910,7 @@ data/projects/
 - **forge-requirement-13** — R-13: fill the gaps — more functionality where cheap.
 - **forge-requirement-14** — R-14: careful UI/layout design: every control considered, functional, sensible placement; code view has syntax highlighting and an outline tree; large files get efficient patching.
 - **forge-requirement-15** — R-15: vendor OpenSSH; full TLS on the API with modern certs + automatic self-signed generation.
-- **forge-requirement-16** — R-16: the editor is an IDE: the file editor reaches feature parity with VS Code's *editor itself* (not its plugin ecosystem) — full syntax highlighting, beautification/indent controls, git change markers showing both previous and pending changes; and it works as a fully functional IDE: create files, compile, and run most common languages from inside the studio (detail in §5.9).
+- **forge-requirement-16** — R-16: the editor is an IDE: the file editor reaches feature parity with VS Code's *editor itself* (not its plugin ecosystem) — full syntax highlighting, beautification/indent controls, git change markers showing both previous and pending changes; and it works as a fully functional IDE: create files, compile, and run most common languages from inside the studio (detail in studio-editor).
 
 ### studio-shell-header
 
@@ -909,7 +918,7 @@ data/projects/
 - **shell-studio-bar** — the project selector sits in a second row under the nav (the *studio bar*): project dropdown on the left, [+] button beside it, then per-project quick facts (branch chip, dirty/PR counts).
 - **shell-tab-strip** — then the tab strip: **code · issues · pulls · builds · remotes · settings**; the tab strip is in-page state (not URL routes); selection persists to `ols-project-tab`.
 - **shell-deeplink** — deep-linking via `?project=<slug>&branch=<name>&tab=<name>` so an AI agent or a bookmark lands exactly right; the branch ask reconstructs the view the branch selector would give, and the URL wins over every held key.
-- **shell-swap-on-change** — changing the dropdown swaps all panels from cache instantly, then validates against the server (§9); no full page reload — same page, re-rendered; the URL and every door call carry the slug.
+- **shell-swap-on-change** — changing the dropdown swaps all panels from cache instantly, then validates against the server (studio-caching); no full page reload — same page, re-rendered; the URL and every door call carry the slug.
 - **parallel-use** — the studio runs in parallel: several tabs, several projects, several branches, open at once. No persisted state is shared between two (project, branch) pairs except the oid-keyed blob store, where the same oid is the same bytes for everyone; every tab addresses its own namespaced state, and a mutation in one pair reaches another's cache only through the door that owns the fact. A project or branch switch that would leave an unsaved buffer behind refuses in words naming the buffer, never dropping it.
 
 ### studio-slide-out
@@ -917,7 +926,7 @@ data/projects/
 - **slideout-sheet-component** — a right-side sheet: a new reusable `.sheet` component — fixed right panel, backdrop, ESC closes, focus-trapped.
 - **slideout-new-project** — new project: name → slug preview/validation; default branch; checkbox init README; license picker (MIT/Apache-2.0/GPL-3.0/BSD-3/none) writes the file in-project via one commit door; optional "import from folder on this machine" (path must be inside the server's roots; copy-in, first commit).
 - **slideout-from-link** — from a link: paste any clone URL (github/gitlab/gitea/ssh/https recognized — host + owner/repo parsed and echoed back for confirmation); optional **branch** picker and **PR number** picker — both fetched live from the remote via GitCore ls-remote/fetch once the URL validates (spinner honest about which step).
-- **slideout-source-memory** — the source is remembered in `index.json` (`source:{kind,url,pr,branch}`) and drives §10's "update from source" button forever after; credentials: pick a stored credential (§10.2) or none (public repo).
+- **slideout-source-memory** — the source is remembered in `index.json` (`source:{kind,url,pr,branch}`) and drives the remotes tab's "update from source" button forever after; credentials: pick a stored credential (studio-remotes-identity) or none (public repo).
 - **slideout-real-door-results** — everything in the dialog answers with real door results: validation ticks appear only when the server says so.
 
 ### studio-code-tab
@@ -927,11 +936,11 @@ data/projects/
 - **code-viewer-header** — viewer column header strip = path + commit selector (branch/PR dropdown) + actions row [`blame` `history` `raw` `download` `copy` `find`].
 - **code-syntax-highlighting** — syntax highlighting is deferred: no highlighter is vendored, and the code view names the absence in the page rather than rendering a known-language file plain in silence. Vendoring highlight.js (pinned under `web/vendor/`, no build step; CSP allows self-hosted script) is an open operator decision; until then R-14's highlighting bullet is a named absence, not a silent one.
 - **code-outline-tree** — outline tree (the object-oriented view): a symbol index computed **server-side** per blob (`/project/api/file-outline`) — classes/functions/methods/sections for C/C++/JS/TS/Python/Rust/Go/shell/markdown headings, a deliberately simple scanner not a parser, cached by blob oid forever (content is immutable); shown as a collapsible tree beside the gutter; click jumps + anchors (`#L123`), current line's symbol highlighted while scrolling.
-- **code-line-anchors-and-diff** — line numbers + anchors; clicking a line number copies a `file:line` reference (the issue system eats these, §6); diff mode renders hunks with +/- gutters, word-level emphasis, collapse-context controls.
+- **code-line-anchors-and-diff** — line numbers + anchors; clicking a line number copies a `file:line` reference (the issue system eats these — the issues law); diff mode renders hunks with +/- gutters, word-level emphasis, collapse-context controls.
 - **code-blame-and-history** — blame view: per-line commit chips → click → commit page; history view: file log with mini-graph.
-- **code-long-files** — long files: virtualized render (only visible lines in DOM); the patch protocol (§9.4) keeps re-reads cheap.
+- **code-long-files** — long files: virtualized render (only visible lines in DOM); the patch protocol (cache-patch-protocol) keeps re-reads cheap.
 - **code-facts-panel** — facts panel: what the machine parsed — *never* hand-typed unless edited through the edit door: purpose + description (README first paragraph / `meta.json`), **license** (detected by LICENSE file hash against a small built-in table; editable dropdown writes the file), **languages** with byte-share bars (extension map over tree), **architectures/platforms** (from CI files, CMakeLists, package.json engines, manifest hints — each row cites the file it came from), **dependencies** grouped by ecosystem (package.json / requirements / Cargo.toml / go.mod / CMake `find_package`), **planned features** = a real editable checklist stored in `meta.json` (rows can convert to issues with one press); every row that could not be determined says "the machine says nothing here" rather than guessing.
-- **code-build-chip** — build control (CI/CD-style) lives as its own tab (§7) but the facts panel wears a build-status chip for HEAD and offers the run button — one press, same door as the builds tab.
+- **code-build-chip** — build control (CI/CD-style) lives as its own tab (builds) but the facts panel wears a build-status chip for HEAD and offers the run button — one press, same door as the builds tab.
 
 ### studio-issues-tab
 
@@ -942,78 +951,78 @@ data/projects/
 
 ### studio-pulls-tab
 
-- **pulls-branch-list** — branch list first-class: every ref with ahead/behind vs default branch, last commit age, author, status pill (`merged` `open-pr` `stale` `protected`), hands: [diff vs base] [new PR] [delete (with confirm + lease check)]; protected branches refuse force-push server-side (§8).
+- **pulls-branch-list** — branch list first-class: every ref with ahead/behind vs default branch, last commit age, author, status pill (`merged` `open-pr` `stale` `protected`), hands: [diff vs base] [new PR] [delete (with confirm + lease check)]; protected branches refuse force-push server-side (server-law).
 - **pulls-pr-list** — PR list: open/merged/closed filters; row = #, title, branch → base, approvals dot (`2/1`), CI chip (last build on the head commit), conflict warning icon.
-- **pulls-pr-detail** — PR detail page: description (editable), commits list (clickable), **Files changed** (the diff viewer, per-file expand, comment-on-line → creates a review comment that also becomes an issue tag optionally — one checkbox), conversation thread, and the approval bar: [approve] [request changes] [comment-only]; approvals are records `{who, verdict, at, body}`; merge button lives only when threshold met (§8 rules) else explains itself in its title.
-- **pulls-merge-options** — merge options: ff / merge-commit / squash (all GitCore §3.4); on conflict → resolve-in-UI editor (three panes, pick-a-side + edit, then commit).
+- **pulls-pr-detail** — PR detail page: description (editable), commits list (clickable), **Files changed** (the diff viewer, per-file expand, comment-on-line → creates a review comment that also becomes an issue tag optionally — one checkbox), conversation thread, and the approval bar: [approve] [request changes] [comment-only]; approvals are records `{who, verdict, at, body}`; merge button lives only when threshold met (server-law rules) else explains itself in its title.
+- **pulls-merge-options** — merge options: ff / merge-commit / squash (all gitcore-laws); on conflict → resolve-in-UI editor (three panes, pick-a-side + edit, then commit).
 - **pulls-close-and-create** — closing a PR refuses with words if the branch has unmerged commits not seen elsewhere; branch/PR creation: [new branch] and [new PR from <branch>] dialogs; branch names validated server-side.
 
 ### studio-builds-tab
 
 - **builds-definitions** — definitions per project, stored `builds.json`: name, command line (validated against the refuse-set; run through a constrained shell), env additions (no secrets inline — reference `.env` keys by name), timeout, worktree policy (`fresh` = throwaway worktree at a ref; `reuse` = keep); seeded with detected candidates (cmake present → configure+build suggestion etc.) but nothing runs without a press.
-- **builds-runs** — runs: job records in the house shape (202 + job_id, SSE `/api/jobs/<id>/events` reused — git/build jobs join the existing job system so badges/queue/header all work for free); live log streamed as chunks; exit code, duration, artifact list; history table with [re-run] [kill] [show log]; a build on a PR head commit posts a status chip onto that PR automatically.
+- **builds-runs** — runs: job records in the house shape (202 + job_id); git/build jobs join the existing job system so badges/queue/header all work for free; run state is polled through the record door — no event stream stands (the jobs events door answers 403); exit code, duration, artifact list; history table with [re-run] [kill] [show log]; a build on a PR head commit posts a status chip onto that PR automatically.
 
 ### studio-remotes-tab
 
-- **remotes-endpoints** — endpoints: list of configured remotes per project (`origin` = remembered source); row: name, URL, kind badge (github/gitlab/gitea/custom), transport (ssh/https), last fetch/push stamp, hands: [fetch] [push all branches] [push tags] [update from source] (§10.4).
+- **remotes-endpoints** — endpoints: list of configured remotes per project (`origin` = remembered source); row: name, URL, kind badge (github/gitlab/gitea/custom), transport (ssh/https), last fetch/push stamp, hands: [fetch] [push all branches] [push tags] [update from source] (remotes-update-from-source).
 - **remotes-credentials** — credentials panel: named credentials — ssh key path + passphrase? (no: passphrase-less deploy keys, enforced with an explanation) or username + token/password stored in `.env` (`OLS_GIT_CRED_<NAME>`).
 - **remotes-green-checks** — validation & help (the green checks), each a real door result: *key* — file exists, parses as private key (crypto check in-tree), public half derived → ✅, copy of the public key offered with one-click select; *host trust* — hostname present in studio `known_hosts` → ✅ else ⚠️ with [trust this host] which does a TOFU probe and shows the fingerprint before storing; *auth probe* — `ls-remote` against the URL → ✅ lists refs it can see, ❌ shows the server's own words (publickey refused / auth failed / not found), never a guess; *credential completeness* for https — username+token present and probe passes → ✅; push button disabled with the failing check named in its title until probes pass.
 
 ### studio-settings-tab
 
-- **settings-fields** — per-project: default branch, PR approval threshold (1..n), protected-branch list, merge-style policy, issue-label vocabulary, repo size stats + [gc now] (packfile housekeeping door), bundle export/import (§12).
+- **settings-fields** — per-project: default branch, PR approval threshold (1..n), protected-branch list, merge-style policy, issue-label vocabulary, repo size stats + [gc now] (packfile housekeeping door), bundle export/import (studio-bundles).
 
 ### studio-editor
 
-Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-core bullet stand as built — edit mode in the viewer column, the CodeMirror 6 ESM under `web/vendor/`, the buffer held in the browser until a save, and the two-door save road with its fences pinned. The bullets below them (syntax parity, editing features, beautification, change markers, problems panel, compile-and-run) are deferred scope: the finish line does not carry them, SPEC carries them as product vision, and a half-built IDE surface is a worse defect than a named absence.
+The editor's standing scope: the editor-mode bullet, the save-door bullet and the vendored-core bullet — edit mode in the viewer column, the CodeMirror 6 ESM under `web/vendor/`, the buffer held in the browser until a save, and the two-door save road with its fences pinned. The later bullets (syntax parity, editing features, beautification, change markers, problems panel, compile-and-run) are product vision the finish line does not carry: they are named here so the product knows them, and a half-built IDE surface is a worse defect than a named absence.
 
-- **editor-mode** — the viewer's read mode stays exactly as §5.3 built it; editing is a **mode** of the same column, entered by [edit] on any file (or `e`); one buffer at a time per browser tab (multi-file tabs are a later checkbox); the buffer carries `{path, baseOid, text}` and nothing leaves the browser until a save.
+- **editor-mode** — the viewer's read mode stays exactly as the code tab's viewer stands; editing is a **mode** of the same column, entered by [edit] on any file (or `e`); one buffer at a time per browser tab (multi-file tabs are a later checkbox); the buffer carries `{path, baseOid, text}` and nothing leaves the browser until a save.
 - **editor-save-door** — the save road is two doors, not one, and both take the branch ask: `POST /api/project/file/set` writes the buffer whole into the named branch's tree (atomic, tree-relative, path-validated like every door; a branch with no tree yet materializes one first, so the bare refusal is gone and a tree that cannot be written refuses in its own words), and `POST /api/project/commit` records that tree on its branch. The page sends the branch the viewer stands on. Until a save the buffer never leaves the browser; after one the commit is the truth and the viewer reloads from the doors.
 - **editor-codemirror-core** — the vendored editor is **CodeMirror 6**, pinned under `web/vendor/` as a pre-bundled single ESM build (one file, no build step — same rule as highlight.js); rationale for not hand-rolling: a real editing surface (IME, selection model, multi-cursor, input methods) is the one component whose correctness is measured in user-hours; everything *around* it stays ours; the editor pane gets stable ids (`ps-editor`, `ps-editor-gutter`, `ps-editor-status`) per R-07.
 - **editor-syntax-parity** — syntax highlighting: full language pack for the vendored set — C/C++, JS/TS/JSX, Python, Rust, Go, Java, C#, shell, cmake, make, JSON/YAML/TOML, markdown, html/css; same extension map the outline scanner uses; unknown extension → plain text, said honestly in the status strip.
 - **editor-editing-features** — editing: multi-cursor (`Alt+click`, `Ctrl+D` word-select), rectangular/block select, find & replace with regex + case/word options and replace-all preview, jump to line (`Ctrl+G`), bracket match + auto-close, comment toggle (`Ctrl+/`), line move up/down, line duplicate/delete, undo/redo tree (CM6's own), tab-vs-spaces per language default with an override chip.
 - **editor-beautification** — beautification: a whole-file format button per language — JS/JSON/CSS/HTML through vendored **js-beautify**; C-family, Python, and the rest through a house re-indenter (brace/indent-token scan that preserves strings/comments verbatim); every formatter takes options (indent width, tabs vs spaces, max column where meaningful) from a small per-project `.editorconfig`-style door read; formatting is deterministic and diff-visible; the save preview shows the line-delta before anything commits.
-- **editor-git-change-markers** — git change markers — the gutter wears two kinds at once: *pending* (against the file's `baseOid`, what HEAD holds — added/modified/deleted bands computed client-side with GitCore's §3.3 diff algorithm ported to JS, live on every edit, exactly VS Code's green/blue/red gutter behavior; a click on a band shows the hunk inline) and *previous* (against the file's **last commit** — which lines that commit touched, from the `blame` door, dimmer than pending); so the gutter answers both questions at once, and a status dot per file in the tree column (M/A/D) follows from the same diff.
+- **editor-git-change-markers** — git change markers — the gutter wears two kinds at once: *pending* (against the file's `baseOid`, what HEAD holds — added/modified/deleted bands computed client-side with GitCore's diff algorithm (gitcore-laws) ported to JS, live on every edit, exactly VS Code's green/blue/red gutter behavior; a click on a band shows the hunk inline) and *previous* (against the file's **last commit** — which lines that commit touched, from the `blame` door, dimmer than pending); so the gutter answers both questions at once, and a status dot per file in the tree column (M/A/D) follows from the same diff.
 - **editor-problems-panel** — problems panel: diagnostics land as squiggles + a bottom panel; where no language server runs, the runner's own compiler errors are parsed into `{file,line,col,message}` and attached — for C/C++/Rust/Go/Java/gcc-family output this is reliable in-tree (regex over `path:line:col: message`), and the panel says which compiler spoke; unknown output → raw log tab, never dropped.
-- **editor-compile-run-toolchain** — compile & run (the IDE half): a *toolchain* is a named entry in `builds.json` (§7) with an added `run:` line and a `lang:` tag; §7's constrained runner does the work — the editor only drives it; run/build buttons (`Ctrl+Enter`, `F5`) on the editor strip resolve a toolchain by language (a small built-in table: gcc/g++ → `gcc -o out src && ./out`, clang, cl, python, node, deno, bun, rustc/cargo, go run, javac/java, dotnet run, sh/bash, make/cmake targets); if the project defines one it wins; none found → the button explains which toolchain is missing and offers the definition form; detection at project open (which compilers answer `--version` on this machine) feeds the picker — facts read from the machine, never assumed.
-- **editor-run-buffer** — run buffer: live stdout/stderr streamed over the job SSE (§5.6), capped ring + full transcript to `logs/`, exit code and duration worn in the status strip; [stop] kills the job tree (the non-inheritable handle rule of §7 applies); stdin: a small input box for interactive runs, sent as one chunk.
+- **editor-compile-run-toolchain** — compile & run (the IDE half): a *toolchain* is a named entry in `builds.json` (builds-law) with an added `run:` line and a `lang:` tag; builds-law's constrained runner does the work — the editor only drives it; run/build buttons (`Ctrl+Enter`, `F5`) on the editor strip resolve a toolchain by language (a small built-in table: gcc/g++ → `gcc -o out src && ./out`, clang, cl, python, node, deno, bun, rustc/cargo, go run, javac/java, dotnet run, sh/bash, make/cmake targets); if the project defines one it wins; none found → the button explains which toolchain is missing and offers the definition form; detection at project open (which compilers answer `--version` on this machine) feeds the picker — facts read from the machine, never assumed.
+- **editor-run-buffer** — run buffer: live stdout/stderr answered through the job record (no event stream stands), capped ring + full transcript to `logs/`, exit code and duration worn in the status strip; [stop] kills the job tree (the non-inheritable handle rule of builds-law applies); stdin: a small input box for interactive runs, sent as one chunk.
 - **editor-create** — create: new file / new folder from the tree column — path validation like every door, parent dirs auto-created in the commit; deleting through the UI asks once.
-- **editor-save-is-commit** — save = commit (house rule, unambiguous): [save] opens a one-line commit message field (prefilled with `Update <path>`), then POSTs `/project/api/commit` (§11) with `{branch, files:[{path,content}], message}`; on success the buffer's `baseOid` moves and the pending markers clear; a save that raced a push to the same file refuses with words ("HEAD moved under you — rebase your edit?") and offers reload-with-diff.
-- **editor-safety** — safety: editing is behind the same auth gate as everything; the runner stays inside §7's refuse-set and worktree rules (runs happen in `worktrees/`, never a permanent tree); the editor never holds secrets beyond what the door already saw.
+- **editor-save-is-commit** — save = commit (house rule, unambiguous): [save] opens a one-line commit message field (prefilled with `Update <path>`); the file door writes the tree (`POST /api/project/file/set`) and the commit door records it (`POST /api/project/commit`) — the two-door save road, the branch ask riding both; on success the buffer's `baseOid` moves and the pending markers clear; a save that raced a push to the same file refuses with words ("HEAD moved under you — rebase your edit?") and offers reload-with-diff.
+- **editor-safety** — safety: editing is behind the same auth gate as everything; the runner stays inside builds-law's refuse-set and worktree rules (runs happen in `worktrees/`, never a permanent tree); the editor never holds secrets beyond what the door already saw.
 - **editor-cost-bounds** — cost bounds: buffers ≤ 2 MB to edit (bigger opens read-only with the reason — VS Code draws the same line); diff-markers recompute debounced 150 ms; on huge files markers degrade to "markers off for this file" rather than stuttering, and say so.
 - **editor-checkpoint-additions** — checkpoint additions: CD's gate gains one editor proof — edit a C file in the browser, watch the gutter mark the pending change, press Run, see the compiler output stream into the run buffer, save as a commit, and confirm blame/history show it; CF gains: format a 500 KB JS file → diff shows only formatting; and markers recompute stays under one frame budget on a 10k-line file.
 
 ### studio-caching
 
 - **cache-change-stamps** — change stamps everywhere: every project door answer carries `rev` — a monotonic per-project revision bumped by any mutation (commit, issue write, PR change, build finish) and exposed in `index.json`; the browser sends nothing, it compares its held `rev` against the dropdown read; **if rev matches, zero further fetches for that project** — the cheap global change detector the studio adds on top of per-path max-age.
-- **cache-localstorage-tiers** — localStorage tiers (new: `ols-project-cache-v1`): tier M (metadata) — index, facts, issue list, PR summaries, branch list, localStorage with server TTL like today, keyed by `(path, rev)`, boot = replay from localStorage first paint always; tier B (blobs) — file contents by `oid`, content-addressed → **immutable, stored until LRU-evicted**, never re-fetched while present, size-capped store (~32 MB default, per-entry cap ~2 MB with honest "too big to cache" fallback), eviction = LRU on read-touch, keying by oid means zero invalidation logic; tier D (derived) — outlines, diffs, keyed `oid+kind`, same immutability rules as B; quota discipline per house style: every setItem try/catch, failure degrades to memory-only + one log line. **As-shipped:** M keys carry the base path without the rev parameter and refuse oid-scoped reads outright; B keys on the file door's canonical `rev` field and is stored on the first oid-carrying fetch; D keys `rel|kind|oid` and is stored the same way; history rows pin reads by oid so a pin is a real read and its second arrival is served from B with D answering beside it.
+- **cache-localstorage-tiers** — localStorage tiers (new: `ols-project-cache-v1`): tier M (metadata) — index, facts, issue list, PR summaries, branch list, localStorage with server TTL like today, keyed by `(path, rev)`, boot = replay from localStorage first paint always; tier B (blobs) — file contents by `oid`, content-addressed → **immutable, stored until LRU-evicted**, never re-fetched while present, size-capped store (~32 MB default, per-entry cap ~2 MB with honest "too big to cache" fallback), eviction = LRU on read-touch, keying by oid means zero invalidation logic; tier D (derived) — outlines, diffs, keyed `oid+kind`, same immutability rules as B; quota discipline per house style: every setItem try/catch, failure degrades to memory-only + one log line. The keys stand: M keys carry the base path without the rev parameter and refuse oid-scoped reads outright; B keys on the file door's canonical `rev` field and is stored on the first oid-carrying fetch; D keys `rel|kind|oid` and is stored the same way; history rows pin reads by oid so a pin is a real read and its second arrival is served from B with D answering beside it.
 - **cache-namespacing** — every persisted studio key is namespaced by project, and no tab's writes ride another's container: tier M and tier D live in the project's own container (`ols-project-cache-v1:<slug>`), tier B in the one shared blob store (`ols-project-blobs-v1` — oid-keyed, immutable, the same bytes for every project, so sharing is safe), the rev map keyed by slug holding the project's stamp, and the page's memory — selected tab, last branch — keyed per project (`ols-project-tab:<slug>`, `ols-project-branch:<slug>`). Invalidation deletes the project's own entries by exact key, never by substring: one project's mutation never reaches another's cache, and one branch's movement never retires a sibling's held bytes. The URL wins over every held key.
-- **cache-live-invalidation** — live invalidation without polling: project mutations (UI action, git push from outside, build finish) bump `rev` and publish an SSE event on a per-project stream `GET /project/api/events?project=<slug>` (uses the existing SSE plumbing generalized); the page holds one open stream per visible project; on `changed{what,rev}` it fetches exactly the affected doors; polling remains as fallback (`sleepWindow` idiom) if the stream drops. **As-shipped: the SSE page stream is not built** — the http server is v1 (no chunked, no streaming, its own header's law) and the cursor door `/api/events` ships with no page caller, named so its emptiness reads as ruled. The change model's heartbeat is instead a no-store status probe on tree-load and on return to the tab: a stamp that has moved retires the project's rev-keyed entries in one stroke and the next read fetches again. Mutations from the page retire their own entries at once.
-- **cache-patch-protocol** — the patch protocol for large files (R-14): when the browser holds blob `oid_old`, it POSTs `{path, have: oid_old, want: oid_new, sigs:[rolling-checksum-per-block]}`; the server diffs old-blob-signatures against the new blob's blocks and returns only missing blocks + copy instructions (rsync-style; GitCore §3.3 reuses its delta machinery); the browser reconstructs, verifies sha of `oid_new`, stores under tier B; if signatures don't match anything held (browser cache was LRU'd), plain fetch by oid — still one request, content-addressed; typical case: a 500 KB source file edited in the UI → tens of bytes on the wire. **Not shipped, named not owed:** the content-addressed tiers already make every paid fetch either a hit or one whole-file request; no measured wire-scale need stands, and a delta path over JSON doors would be machinery in search of a measurement. Revisit with a measured case.
-- **cache-freshness-table** — server-side freshness table: new rows in `apiFreshSeconds()` — dropdown/index 2 s (cheap, keeps revs fresh), heavy list doors 5 s default, blob/outline/diff doors effectively immutable client-side via tier B (server still answers max-age=31536000 since oid-keyed paths never change). **Not shipped as written:** the server answers `Cache-Control: no-store` at every door it stands; freshness lives client-side in the tiers above and in the rev stamp, and the http-level table is not built. The intent (cheap doors stay cheap, immutable doors immutable) stands in the client tiers' keying.
+- **cache-live-invalidation** — live invalidation without polling: every project mutation (UI action, git push from outside, build finish) bumps `rev`. No stream stands — the http server is v1 (no chunked encoding, no streaming; its own header's law) and no page stream exists to build — so the change model's heartbeat is a no-store status probe on tree-load and on return to the tab: a stamp that has moved retires the project's rev-keyed entries in one stroke and the next read fetches again. Mutations from the page retire their own entries at once.
+- **cache-patch-protocol** — the patch protocol for large files (R-14): when the browser holds blob `oid_old`, it POSTs `{path, have: oid_old, want: oid_new, sigs:[rolling-checksum-per-block]}`; the server diffs old-blob-signatures against the new blob's blocks and returns only missing blocks + copy instructions (rsync-style; GitCore's delta machinery — gitcore-laws — is reused); the browser reconstructs, verifies sha of `oid_new`, stores under tier B; if signatures don't match anything held (browser cache was LRU'd), plain fetch by oid — still one request, content-addressed; typical case: a 500 KB source file edited in the UI → tens of bytes on the wire. **Named, not owed:** the content-addressed tiers already make every paid fetch either a hit or one whole-file request; no measured wire-scale need stands, and a delta path over JSON doors would be machinery in search of a measurement. Revisit with a measured case.
+- **cache-freshness-law** — the server answers `Cache-Control: no-store` at every door it stands; freshness lives client-side, in the tiers above and in the rev stamp — no http-level freshness table stands in this product. The intent (cheap doors stay cheap, immutable doors immutable) is kept by the client tiers' keying: tier B answers oid-keyed bytes as immutable, the rev stamp answers change.
 
 ### studio-remotes-identity
 
-- **remotes-credstore-ssh** — credential store (ssh): `data/projects/.ssh/id_deploy` (+ any named keys), created by a door (`POST /project/api/keys/new` generates an ed25519 pair in-tree, returns the public half); passphrase-less (enforced; UI explains why — unattended probes).
+- **remotes-credstore-ssh** — credential store (ssh): `data/projects/.ssh/id_deploy` (+ any named keys), created by a door (`POST /api/project/keys` generates an ed25519 pair in-tree, returns the public half); passphrase-less (enforced; UI explains why — unattended probes).
 - **remotes-credstore-https** — credential store (https): `username` + token/password stored as `.env` keys (`OLS_GIT_CRED_<NAME>`, secret rows in the config panel) — house secrets rule respected; basic auth over TLS only.
-- **remotes-known-hosts** — known_hosts: studio-owned file; TOFU probe door shows fingerprint before storing (§5.7).
-- **remotes-tls-api** — TLS for the API (R-15): MBED TLS vendored pinned (`vendor/mbedtls/`), fetched by run.bat/run.sh like other vendors; `OLS_TLS=off|on|auto` — **auto** = if no cert exists, generate a small local CA + leaf on first start: X.25519 key, SANs for localhost, machine hostname, and the LAN addresses it binds, ~825-day validity; leaf signed by studio CA; files under `data/tls/`; cert panel shows fingerprint/expiry/SANs + [regenerate] + download-CA button (so browsers/boxes trust once).
+- **remotes-known-hosts** — known_hosts: studio-owned file; TOFU probe door shows fingerprint before storing (remotes-green-checks).
+- **remotes-tls-api** — TLS for the API (R-15), carried as design-of-record, never as a standing fact: `OLS_TLS=off|on|auto` — **auto** = if no cert exists, generate a small local CA + leaf on first start: a signing key, SANs for localhost, machine hostname, and the LAN addresses it binds, ~825-day validity; leaf signed by the studio CA; files under `data/tls/`; cert panel shows fingerprint/expiry/SANs + [regenerate] + download-CA button (so browsers/boxes trust once). The TLS library is not decided here (tls-wrapping); no vendored TLS tree stands in this product until that ruling funds one.
 - **remotes-tls-modern-config** — modern config: TLS 1.3 with 1.2 floor, AEAD suites only, no RC4/3DES/CBC-SHA1; HSTS header when TLS on; HTTP keeps answering unless `OLS_HTTPS_ONLY=on` (then plain port answers a redirect + the key-gate page); git smart-HTTP rides the same listener — `git clone https://<host>:8765/git/<slug>` works once the CA is trusted (or `-c http.sslCAInfo=data/tls/ca.pem`).
 - **remotes-update-from-source** — "update from source" (R-04): one button per project + a global one in the dropdown row; for each remembered `source`, fetch → fast-forward the matching local ref (branch or PR head), report `{did, words}` with real counts ("took 3 commits into main"); branch changes on the source are seen via ls-remote diff (refs added/removed/moved listed); scheduled auto-fetch is a later checkbox — deliberately not in v1.
-- **remotes-vendored-openssh-pipe** — vendored OpenSSH (R-15): Windows pinned portable OpenSSH build (WinPthreads port, e.g. the portable-openssh tree) fetched by run scripts into `vendor/openssh-win/`; Linux source built from pinned tag; the server uses it for outbound ssh transport via a **pipe protocol** (subprocess of the vendored binary speaking stdio to GitCore's client — acceptable because the *library* logic stays ours; only the crypto transport is outsourced) and, when `OLS_SSH_GIT=on`, runs its sshd on `OLS_SSH_PORT` with a keys-only subsystem; the validation panel (§5.7) probes through this exact path — what it checks is what will run.
+- **remotes-vendored-openssh-pipe** — vendored OpenSSH (R-15), carried as design-of-record: a pinned portable OpenSSH build on Windows, Linux source built from a pinned tag, vendored into the tree the way every other vendor is; the server would use it for outbound ssh transport via a **pipe protocol** (subprocess of the vendored binary speaking stdio to GitCore's client — acceptable because the *library* logic stays ours; only the crypto transport is outsourced) and, when `OLS_SSH_GIT=on`, run its sshd on `OLS_SSH_PORT` with a keys-only subsystem; the validation panel (remotes-green-checks) would probe through this exact path — what it checks is what will run. No OpenSSH vendor stands in the tree until R-15 is funded.
 
 ### studio-bundles
 
-- **bundles-folder-copy** — portability: folder copy = migration (bare repos + sidecars are self-contained); `POST /project/api/adopt` registers.
-- **bundles-export** — bundle export: GitCore writes a real git bundle (`*.bundle`, packfile v3-style index); the door ships it as `bundle_b64`, and with `format=zip` ships the bundle and the `ols/` sidecar as one zip — store-method members `bundle.bundle`, the sidecar under `ols/`, and a root `manifest.json` — which moves a project with issues/PRs to any other OLS box; import reverses, accepting `bundle_b64` or `zip_b64`; cheap because the machinery is §3 already.
+- **bundles-folder-copy** — portability: folder copy = migration (bare repos + sidecars are self-contained); `POST /api/project/projects/adopt` registers.
+- **bundles-export** — bundle export: GitCore writes a real git bundle (`*.bundle`, packfile v3-style index); the door ships it as `bundle_b64`, and with `format=zip` ships the bundle and the `ols/` sidecar as one zip — store-method members `bundle.bundle`, the sidecar under `ols/`, and a root `manifest.json` — which moves a project with issues/PRs to any other OLS box; import reverses, accepting `bundle_b64` or `zip_b64`; cheap because the gitcore machinery already stands.
 
 ### studio-navigability
 
 - **nav-stable-ids** — stable ids: every interactive element gets a semantic kebab id (`proj-dropdown`, `pr-merge-btn`, `issue-new-open`); the house idiom is `ui.E(id)` — enforced by checklist, not convention.
 - **nav-url-state** — URL state: `project.html?project=<slug>&tab=code&file=<path>#L123` fully reconstructs a view, so any state is nameable by its exact address.
 - **nav-tooltips** — tooltips everywhere (house style) describe what a press does and what answer to expect — the DOM is self-documenting to `snapshot -i`.
-- **nav-machine-views** — machine views: `?compact=1` JSON variants for issues/search; every door's response documented in this file; a `GET /project/api/doors` answers the live route table (path, method, params) so an agent can discover without reading source.
-- **nav-status-lines** — status lines are sentences (`{did,words}`), never codes-only; failures name the failing check (§5.7).
+- **nav-machine-views** — machine views: `?compact=1` JSON variants for issues/search; every door's response documented in this file; a `GET /api/project/doors` answers the live route table (path, method, params) so an agent can discover without reading source.
+- **nav-status-lines** — status lines are sentences (`{did,words}`), never codes-only; failures name the failing check (remotes-green-checks).
 
 ### studio-decisions
 
@@ -1100,12 +1109,12 @@ Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-cor
   (they change the transport contract, and the surface is file-over-byte-door today) and
   `synthesize_with_voice_samples` (no page flow uploads raw PCM).
 - **owed-order** — the owed order: ICL cloning, then embedding extract/cache, then
-  the frozen params. The first rank has landed through the door: `speak` resolves a voice reference —
+  the frozen params. The first rank stands through the door: `speak` resolves a voice reference —
   audio standing at `<stem>.wav` in the presets directory, a transcript beside it at `<stem>.txt`
   (`voicesvc.hpp::VoiceReference`, `voicesvc.cpp::resolve_voice_reference`) — and dispatches through
   `speak_with_reference`, which answers the absence of the symbol in words rather than calling
-  through it. What remains owed: the live witness — a real reference speaking through the engine on a
-  box that holds one — and the embedding rank, whose doors no page flow asks for yet.
+  through it. The order's owed ranks: the live witness — a real reference speaking through the engine on a
+  box that holds one — then the embedding rank, whose doors no page flow asks for.
 - **data-root** — the data root: three directories under the studio's `data_root`, the same Option A
   derivation control_server applies to `images/` and `projects/`; no getenv, no second knob — paths
   arrive ready-made from the caller (`voicesvc.hpp::Store::Paths`) and the status door reports the
@@ -1123,10 +1132,10 @@ Shipped scope: the editor-mode bullet, the save-door bullet and the vendored-cor
   end-to-end**: a done render lands in the library under its job name and the speak door answers with
   its byte-door path immediately (`voicesvc.cpp::serve_post`'s speak branch). A job-poll door would be the smallest
   honest extension if renders ever outlive a request — **named, not owed**: consumers depend on the synchronous answer.
-- **closed-seam-history** — the closed-seam and broken-pin history: the seam resolves its symbols
+- **closed-seam-law** — the seam resolves its symbols
   optional (`seam.hpp::Seam::open`), and a library-less box keeps the seam closed: a wrong
   library path is a reported absence, never a boot failure (`voicesvc.cpp::Store::Store`). The
-  current code carries the lesson at three points: `speak_params_from` never calls through a null
+  law stands at three points: `speak_params_from` never calls through a null
   `defaults` (`voicesvc.cpp::speak_params_from`); the params law runs before the machine is
   consulted but the engine-stood guard answers the absence (`voicesvc.cpp::Store::speak`); and the
   pin `a_well_formed_speak_against_a_closed_seam_answers_the_absence_sentence`
@@ -1242,7 +1251,7 @@ The claim ladder:
   `assert` (T1 propose) and queues `demote`/`retire`/`disable`/`flag`; `disable` and `flag` are
   **queued, not applied** — a model may PROPOSE them, applying them is the operator path
   (`POST /api/lifecycle`); `amend`/`link`/`note` refuse with the sentence *"the model-submittable op
-  matrix is plan-OPEN (OQ-21) … Ask the operator to rule OQ-21."*
+  matrix is plan-OPEN (OQ-21) … Ask the operator to rule OQ-21."* The refusal's question is carried here: whether `amend`/`link`/`note` join the model-submittable matrix is an operator ruling; until it lands, the refusal is the law.
 - **claim-provenance-tags** — provenance tags mint **box + build** with every machinery-produced
   claim, so a CUDA-made judgment is never silently mixed with a Vulkan-certified gold.
 
@@ -1301,8 +1310,8 @@ session deltas and unjudged claims are processed in bulk, in four stages:
   (`add_generation_prompt = true`, jinja templates, thinking disabled on the extraction route).
 - **dream-stage-judging** — judging: the **judge window** — a bounded run in which judging (and,
   once `ck-3d` passes, heavy extraction) is bulked — when toggled, "enabled during the
-  judge window, to handle bulk judging and dream cycles" (doctrine above). For most of the fleet's
-  testing **MiniCPM5 served as the ingest and judging agent**.
+  judge window, to handle bulk judging and dream cycles". The ingest and judging agent is whatever
+  model the runner names: model identity is an input, never a fact of this document.
 - **dream-stage-consolidation** — consolidation: judged claims land through the same `memory_write`
   sequence (above), flags/demotions queue honestly (the model-submittable op matrix — above), and the next fold carries the fleet's new beliefs with their provenance.
 
@@ -1337,7 +1346,7 @@ The `ck-` certs:
 | `ck-3a` | runner input discipline — fuel/prompt bytes never in the stop path | `src/runner/route.cpp`'s file-header G16 law |
 | `ck-3b` | templated-prompt shape certified via `--print-prompt-hex` + suite smoke | `src/runner/main.cpp`'s `--print-prompt-hex` hook; `src/tests/test_runner_route.cpp`'s file-header suite law |
 | `ck-3c` | extraction/judge output discipline on the host (Vulkan, MiniCPM era) | `src/tests/test_runner_window.cpp`'s file-header law |
-| `ck-3d` | **cross-build parity**: gold records rerun through the alternate runner build — or a documented tolerance. **Until it passes, heavy extraction stays on the certified path** | no `ck-3d` artifact exists anywhere in `src/` — the cert has not run |
+| `ck-3d` | **cross-build parity**: gold records rerun through the alternate runner build — or a documented tolerance. **Until it passes, heavy extraction stays on the certified path** | the rerun's own records: the gold set replayed through the alternate build, standing where the cert's witness stands |
 | zero-migration golden gate | lifecycle never rewrites history; drop is gated on liveness | `src/servers/memoryd_svc.cpp::Service::lifecycle_op`; `memdlc/drop_is_terminal_counted_t4` in `src/tests/test_memoryd_lifecycle.cpp` |
 
 ## sessions
@@ -1372,8 +1381,8 @@ The `ck-` certs:
   event-time timeline, sorted by (time, seq, provenance); `write`/`edit` tool calls count as INTENT
   (arguments decoded) plus numbered reads as DISK TRUTH; a write replaces, an edit patches (an
   ambiguous `old_string` is a REPORTED miss, never a picked winner); a later read overwrites its
-  lines; every path matching the needle joins one lineage — recovered files' project renamed
-  (api-server → imagegen → open-local-services, measured), and renames are evolution; gaps
+  lines; every path matching the needle joins one lineage — a recovered file's project may have been
+  renamed along the way, and renames are evolution; gaps
   materialize with line numbers PRESERVED (empty line, never a silent shift) and the CLI refuses them
   unless `--allow-gaps`.
 - **sessioncat-recover-pin** — the recover law is pinned by the suite.
@@ -1445,16 +1454,16 @@ The `ck-` certs:
 
 ## board
 
-- **board-serveless-pin** — the serveless-memoryd-slot pin behind behaviour rule 4:
+- **board-serveless-pin** — the serveless-memoryd-slot pin behind behaviour-transport-none:
   `collector.serveless_transport_none_host_fresh_from_its_memoryd_slot`
   (`src/tests/test_collector.cpp`); the slot check is `memoryd_slot_observed_up`
   (declared in `src/servers/collector.hpp`, defined and used in `src/servers/collector.cpp`).
 - **board-no-sse** — no SSE anywhere: every page is poll-based.
 - **board-lifecycle-doors** — the lifecycle doors remain server-side (memoryd `POST /api/lifecycle`,
-  routed to `Service::lifecycle_op` in `src/servers/memoryd_svc.cpp`); the lifecycle UI card had no host — its only host was
-  `web/board.js`, an orphan no page ever loaded.
-- **board-destructive-retired** — the destructive visual class is retired: `style.css` never defined
-  `.opbtn.destructive` or its sibling tokens.
+  routed to `Service::lifecycle_op` in `src/servers/memoryd_svc.cpp`); no page hosts them — the nav
+  carries no lifecycle entry because no page stands (nav-existence).
+- **board-destructive-class** — no destructive visual class stands: `style.css` defines no
+  `.opbtn.destructive` or sibling tokens.
 
 ## toolchain
 
