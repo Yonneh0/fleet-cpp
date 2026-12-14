@@ -766,13 +766,21 @@ SD_ENGINE_OBJS     := $(SD_ENGINE_CPP_OBJS) $(SD_ENGINE_C_OBJS)
 SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty \
                       -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src
 
+# The vendored ggml defaults GGML_MAX_NAME to 64 under #ifndef (ggml.h:55-56);
+# sd's core asserts at least 160 (core/ggml_extend.h:30) - measured 2026-12-14,
+# the first build died on that static assertion. Upstream builds define it
+# larger, so the engine TUs do too. Every engine TU must see the SAME value:
+# the name is a struct member (ggml.h:542), and a TU at 64 against one at 160
+# is a layout mismatch, not a warning.
+SD_ENGINE_DEFS := -DGGML_MAX_NAME=160
+
 $(SD_ENGINE_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) -MMD -MP -c $< -o $@
+	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) -MMD -MP -c $< -o $@
 
 $(SD_ENGINE_C_OBJS): $(BUILD)/obj/engine/%.o: %.c
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) -MMD -MP -c $< -o $@
+	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) -MMD -MP -c $< -o $@
 
 $(BUILD)/libfleet-engine.so: $(SD_ENGINE_OBJS)
 	@mkdir -p $(@D)
