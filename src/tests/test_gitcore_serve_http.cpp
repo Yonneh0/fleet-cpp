@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -556,6 +557,36 @@ FLEET_CASE(gwire, v2_ask_over_the_line_cap_is_refused) {
 }
 
 // 5. A want the store does not carry: the ERR line, and no pack.
+// The answered-pack cap (serve.cpp:49, enforced at :628) guards the RAM
+// hazard its own comment at :696-700 names: no answer stands over 256 MiB.
+// The pin drives a gather past the cap - one incompressible blob over the
+// width, wanted by name - and the refusal must name the cap. Incompressible
+// on purpose: a compressible body would pack down under the cap and test
+// nothing. Cost, stated: ~257 MiB of random bytes, hashed and deflated
+// twice (loose, then in the answer). This is the milestone pin the cap had
+// never carried, and the price of naming it.
+FLEET_CASE(gwire, an_answered_pack_over_the_cap_is_refused_naming_the_cap) {
+  Scratch scratch("answercap");
+  const Repo repo = make_repo_under(scratch, "demo");
+  std::mt19937 rng(20261214u);
+  std::string fat(257u * 1024u * 1024u, '\0');
+  for (std::size_t i = 0; i + 4 <= fat.size(); i += 4) {
+    const std::uint32_t w = rng();
+    fat[i] = static_cast<char>(w & 0xff);
+    fat[i + 1] = static_cast<char>((w >> 8) & 0xff);
+    fat[i + 2] = static_cast<char>((w >> 16) & 0xff);
+    fat[i + 3] = static_cast<char>((w >> 24) & 0xff);
+  }
+  gc::ObjectId blobId;
+  std::string why;
+  FLEET_CHECK(gc::looseObjectWrite(repo.gitdir + "/objects", gc::ObjectKind::Blob, fat, blobId, why));
+  const std::string body = build_request("fetch", {"want " + blobId.to_hex() + "\n", "done\n"});
+  gc::Doors doors(repo.registry);
+  gc::GitReply reply;
+  const fleet::Result r = doors.handle("POST", "/git/demo/git-upload-pack", body, reply);
+  FLEET_CHECK(!r.ok());
+  FLEET_CHECK(contains(r.message, "answered-pack cap"));
+}
 FLEET_CASE(gwire, fetch_missing_want_answers_err) {
   Scratch scratch("fetchmiss");
   const Repo repo = make_repo_under(scratch, "demo");
