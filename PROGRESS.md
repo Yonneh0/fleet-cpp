@@ -16,7 +16,8 @@ fleet-push ingest                       ● COMPLETE
 memoryctl cli                           ● COMPLETE
 fleet-probe                             ● COMPLETE
 runner                                  ◑ PARTIAL (FIX PLANNED)
-zstdcat + safetensors2gguf              ● COMPLETE
+zstdcat                                ● COMPLETE
+safetensors2gguf                       ● COMPLETE
 gitcore library                         ● COMPLETE
 web baseline conformance                ◑ PARTIAL (FIX PLANNED)
 boot-units                              ● COMPLETE
