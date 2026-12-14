@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "core/test.hpp"
@@ -28,9 +29,23 @@ using ols::gitcore::treeEntryCompare;
 using ols::gitcore::TreeObject;
 using ols::gitcore::treeSerialize;
 
-const char* kRepo = "t_blame_repo";
+// The blame repo stands in the system temp dir, never the working tree: a bare
+// relative path landed it in the project root, and nothing removed it after the
+// last case, so every run left t_blame_repo behind in the tree. The exit guard
+// takes it down so a run leaves nothing (the scratch law the wire fixtures keep,
+// test_gitcore_interop.cpp:85 / test_gitcore_serve_http.cpp:46).
+const std::string kRepoPath = fleet::tmp_dir() + "/t_blame_repo";
+const char* kRepo = kRepoPath.c_str();
 
 void freshRepo() { std::filesystem::remove_all(kRepo); }
+
+struct RepoExitCleanup {
+  ~RepoExitCleanup() {
+    std::error_code ec;
+    std::filesystem::remove_all(kRepo, ec);
+  }
+};
+[[maybe_unused]] const RepoExitCleanup kRepoExitCleanup{};
 
 std::string putBlob(const std::string& text) {
   ObjectId id;
