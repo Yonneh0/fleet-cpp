@@ -779,15 +779,29 @@ SD_ENGINE_SRCS   := $(filter-out $(SD_ENGINE_SKIP),$(SD_SRCS) $(SD_GGML_SRCS)) s
 # on the include path.
 SD_ONIG_DIR      := $(SD_ROOT)/thirdparty/oniguruma
 SD_ENGINE_SRCS   += $(wildcard $(SD_ONIG_DIR)/*.c)
-SD_ENGINE_CPP_OBJS := $(patsubst %.cpp,$(BUILD)/obj/engine/%.o,$(filter %.cpp,$(SD_ENGINE_SRCS)))
+
+# The vendor tree is a C++17 tree upstream: its CMakeLists.txt:118-119 sets
+# CMAKE_CXX_STANDARD 17, REQUIRED. Measured 2026-12-14: compiling the vendor
+# TUs at this door's C++23 drifts - dgl/context.cpp indexes a json map with
+# path::u8string(), which is std::u8string (char8_t) from C++20 on and
+# plain std::string before; the vendored nlohmann json answers neither the
+# C++20 type. The third-party TUs compile at 17, the way upstream compiles
+# them; this door's own TU (src/seam/sd_backend.cpp) stays at C++23, the
+# standard the rest of the tree is written and measured in.
+SD_ENGINE_TP_SRCS := $(filter $(SD_ROOT)/%,$(SD_ENGINE_SRCS))
+SD_ENGINE_OURS_SRCS := $(filter-out $(SD_ROOT)/%,$(SD_ENGINE_SRCS))
+SD_ENGINE_TP_CPP_OBJS := $(patsubst %.cpp,$(BUILD)/obj/engine/%.o,$(filter %.cpp,$(SD_ENGINE_TP_SRCS)))
+SD_ENGINE_TP_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(filter %.c,$(SD_ENGINE_TP_SRCS)))
+SD_ENGINE_OURS_CPP_OBJS := $(patsubst %.cpp,$(BUILD)/obj/engine/%.o,$(filter %.cpp,$(SD_ENGINE_OURS_SRCS)))
+SD_ENGINE_OURS_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(filter %.c,$(SD_ENGINE_OURS_SRCS)))
 # The .c objects keep their extension in the name: the tree carries a
 # same-basename .c/.cpp pair (ggml/src/ggml-cpu/ggml-cpu.c AND .cpp -
 # measured 2026-12-14), and the extension-less model collapses both onto
 # one object name, which make answers with "overriding recipe" and one
 # TU silently losing its slot. CMake keeps the language in the object
 # name; so does this.
-SD_ENGINE_C_OBJS   := $(patsubst %.c,$(BUILD)/obj/engine/%.c.o,$(filter %.c,$(SD_ENGINE_SRCS)))
-SD_ENGINE_OBJS     := $(SD_ENGINE_CPP_OBJS) $(SD_ENGINE_C_OBJS)
+SD_ENGINE_OBJS     := $(SD_ENGINE_TP_CPP_OBJS) $(SD_ENGINE_TP_C_OBJS) \
+                      $(SD_ENGINE_OURS_CPP_OBJS) $(SD_ENGINE_OURS_C_OBJS)
 
 SD_ENGINE_INCLUDES := -Isrc -I$(SD_ROOT)/src -I$(SD_ROOT)/include -I$(SD_ROOT)/thirdparty \
                       -I$(SD_ROOT)/thirdparty/utf8proc -I$(SD_ROOT)/ggml/include -I$(SD_ROOT)/ggml/src \
@@ -848,11 +862,19 @@ $(SD_BACKEND_EXT_HDR): $(SD_ROOT)/cmake/backend_extensions.h.in
 $(BUILD)/obj/engine/third_party/stable-diffusion.cpp/src/api/generation_template.o: $(SD_API_HEADER)
 $(BUILD)/obj/engine/third_party/stable-diffusion.cpp/src/core/ggml_extensions.o: $(SD_BACKEND_EXT_HDR)
 
-$(SD_ENGINE_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
+$(SD_ENGINE_TP_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
+
+$(SD_ENGINE_TP_C_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
+
+$(SD_ENGINE_OURS_CPP_OBJS): $(BUILD)/obj/engine/%.o: %.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
 
-$(SD_ENGINE_C_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
+$(SD_ENGINE_OURS_C_OBJS): $(BUILD)/obj/engine/%.c.o: %.c
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -fPIC $(SD_ENGINE_INCLUDES) $(SD_ENGINE_DEFS) $(SD_ENGINE_FORCED) -MMD -MP -c $< -o $@
 
