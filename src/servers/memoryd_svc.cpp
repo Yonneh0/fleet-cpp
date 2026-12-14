@@ -1079,8 +1079,8 @@ Json Service::tool_list() {
       {{"op", obj({{"type", str("string")},
                    {"description", str("assert | demote | retire | disable | flag "
                                        "(the last four are queued for rules, never "
-                                       "applied here; amend/link/note pending "
-                                       "OQ-21)")}})},
+                                       "applied here; amend/link/note pending the ruling "
+                                       "SPEC#claim-op-matrix carries)")}})},
        {"claim_id", obj({{"type", str("string")},
                          {"description", str("target claim "
                                              "(demote/retire/disable/flag "
@@ -1470,15 +1470,16 @@ void Service::tool_write(const Json& args, Json& out) {
     return;
   }
   const std::string op = jop->as_string();
-  // OQ-21 OPEN (model op matrix for amend/link/note). ASSUMPTION = fail-safe
+  // Op matrix OPEN (the question rides SPEC#claim-op-matrix). ASSUMPTION = fail-safe
   // toward refusal (§7 L191-192): only the ops §4 L105/L108 name literally
   // are accepted; the rest refuse with an actionable next step.
   if (op == "amend" || op == "link" || op == "note") {
     out = refusal_result(
         Result::fail(Code::BadArgs, "op=\"" + op + "\" is not open to the model yet",
-                     "the model-submittable op matrix is plan-OPEN (OQ-21); memory_write "
-                     "currently accepts assert (T1 propose) and demote/retire (queued for "
-                     "rules). Ask the operator to rule OQ-21."));
+                     "the model-submittable op matrix is plan-OPEN (SPEC#claim-op-matrix); "
+                     "memory_write currently accepts assert (T1 propose) and demote/retire "
+                     "(queued for rules). Ask the operator to rule it — the question is "
+                     "carried as law at SPEC#claim-op-matrix."));
     return;
   }
   // P14-2 §2c [LEAD-RULED 2026-12-02 — §8-1/§8-2]: disable and flag join the
@@ -1490,7 +1491,8 @@ void Service::tool_write(const Json& args, Json& out) {
     out = refusal_result(
         Result::fail(Code::BadArgs, "invalid op \"" + op + "\"",
                      "op ∈ assert | demote | retire | disable | flag | amend | link | note "
-                     "(§3 L76); amend/link/note refused pending OQ-21"));
+                     "(§3 L76); amend/link/note refused pending the ruling "
+                     "SPEC#claim-op-matrix carries"));
     return;
   }
   for (const Json::Pair& m : args.members()) {
