@@ -171,9 +171,10 @@ FLEET_CASE(engineq, absent_engine_seam_fails_open_with_words) {
 }
 
 // The load options are read, not carried: the parse stands before anything is
-// resident, so these refusals need no weights and no device. SPEC#run-inherits-
-// page-switch makes the standing switches ride iea_load's opts_json; a switch
-// this seam does not carry must fail loudly by name, not drop silently.
+// resident, so these refusals need no weights and no device.
+// SPEC#run-inherits-page-switch makes the standing switches ride iea_load's
+// opts_json; a switch this seam does not carry must fail loudly by name, not
+// drop silently.
 FLEET_CASE(engineq, load_options_unknown_switches_are_refused_by_name) {
   engine_lib e;
   std::string why;

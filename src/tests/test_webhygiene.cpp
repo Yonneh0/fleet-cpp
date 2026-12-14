@@ -1240,7 +1240,10 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
   // dev-x1-hidden-1 (172 -> 181): that rule landed at the head of the
   // sheet and shifted the watermark down nine lines. And again with the
   // .mono rule of 2026-12-14 (181 -> 188): that rule landed above it and
-  // shifted the watermark down seven more. The ledger follows the
+  // shifted the watermark down seven more. And again at 79e88bb
+  // (188 -> 195): the auth row's grid comment landed above the brand mark
+  // and moved it seven more - the measurement of 2026-12-14 found it
+  // there, and the ledger followed. The ledger follows the
   // measurement, every time.
   constexpr std::size_t kPageLinkExceptionCount = 5;
   static const PageLinkException kPageLinkExceptions[kPageLinkExceptionCount] = {
@@ -1281,12 +1284,12 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
        "the per-host check by construction",
        "retires with the served-page entry: the board refuses the page it cannot "
        "serve, or the board carries the five doors (operator's decision, matrix §D)"},
-      {"link", "web/style.css", 188, "/favicon.ico", "sessionweb",
+      {"link", "web/style.css", 195, "/favicon.ico", "sessionweb",
        "style.css enters the tool's reachable set only through the "
        "sessions page's stylesheet link; the sheet's own brand watermark "
-       "(style.css:181, url(/favicon.ico)) is then a reference the tool "
-       "host cannot answer — /favicon.ico is not on its three-entry "
-       "allowlist (sessionweb_policy.hpp:50). The board answers it: the "
+       "(style.css:195, url(/favicon.ico)) is then a reference the tool "
+       "host cannot answer — /favicon.ico is not on its four-entry "
+       "allowlist (sessionweb_policy.hpp:53). The board answers it: the "
        "board serves all of web/",
        "retires when the tool's allowlist carries /favicon.ico, or "
        "sessions.html stops linking the sheet"},

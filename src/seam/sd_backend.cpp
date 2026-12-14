@@ -177,10 +177,10 @@ struct sd_handle {
   // two fields are written before sd_generate_image and read during it.
   iea_progress_fn fn = nullptr;
   void* user = nullptr;
-  // The generation-scope switch carried from the load (SPEC#run-inherits-page-
-  // switch): tiling rides the run, not the context - options.cpp:470-472 binds
-  // it to the image generation options - so the handle keeps it and iea_generate
-  // sets it per call.
+  // The generation-scope switch carried from the load
+  // (SPEC#run-inherits-page-switch): tiling rides the run, not the context -
+  // options.cpp:470-472 binds it to the image generation options - so the
+  // handle keeps it and iea_generate sets it per call.
   bool tiling = false;
 };
 
