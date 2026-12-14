@@ -762,7 +762,7 @@ int main(int argc, char** argv) {
   if (argc < 2) {
     std::fprintf(stderr, "sessionweb — SF-3 extraction/management host\n"
                          "usage: sessionweb <corpus-root> [port] [quarantine-dir] "
-                         "[--store <memoryd store root>]\n");
+                         "[bind] [--store <memoryd store root>]\n");
     return 2;
   }
   // Flags come out of argv first, so every existing positional invocation keeps its
@@ -798,6 +798,13 @@ int main(int argc, char** argv) {
   } else {
     g_cfg.quarantine_dir = fs::temp_directory_path() / "sessioncat-quarantine";
   }
+  // Bind address, fourth positional, default loopback: the LOCAL-ONLY law is the
+  // default, not a wall. A deployment that must answer off-box passes its own
+  // address here and owns that exposure; the default stays 127.0.0.1.
+  std::string bind = "127.0.0.1";
+  if (pos.size() >= 4) {
+    bind = pos[3];
+  }
   std::error_code ec;
   if (!fs::is_directory(g_cfg.corpus_root, ec)) {
     std::fprintf(stderr, "sessionweb: corpus root \"%s\" is not a directory\n",
@@ -829,7 +836,7 @@ int main(int argc, char** argv) {
   // gate behind this one — added, never a replacement.
   sessionweb_policy::install_sessionweb_static_policy(srv);
   srv.set_static_dir("web");
-  const fleet::Result started = srv.start(port, "127.0.0.1");
+  const fleet::Result started = srv.start(port, bind.c_str());
   if (!started.ok()) {
     std::fprintf(stderr, "sessionweb: cannot start on port %d: %s\n", port,
                  started.message.c_str());
@@ -840,7 +847,7 @@ int main(int argc, char** argv) {
   if (!g_cfg.store_root.empty())
     std::printf("sessionweb: store  %s\n", g_cfg.store_root.string().c_str());
   std::printf("sessionweb: version %s\n", fleet::version::version_string().c_str());
-  std::printf("sessionweb: page  http://127.0.0.1:%d/sessions.html\n", srv.chosen_port());
+  std::printf("sessionweb: page  http://%s:%d/sessions.html\n", bind.c_str(), srv.chosen_port());
   std::fflush(stdout);
   for (;;)
     std::this_thread::sleep_for(std::chrono::hours(1)); // block until interrupted
