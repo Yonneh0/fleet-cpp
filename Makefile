@@ -780,6 +780,23 @@ $(BUILD)/memoryctl: $(VERSION_STAMP_OBJ)
 $(BUILD)/fleet-webd: $(VERSION_STAMP_OBJ)
 
 # ============================================================================
+# APPEND-ONLY (same law) — the recording fake. The imgsvc pin cases dlopen it
+# and SKIP when it is not built, so on a clean checkout the fake cases skip
+# and imgsvc can never go green by itself. This rule builds it where make
+# runs, and the gate union below (the prerequisite-union pattern this file
+# already uses for the runner) makes the gate build it with the suite. The
+# MSVC door builds the DLL: src/tests/support/build_fake_engine.ps1.
+.PHONY: fake-engine
+fake-engine: $(BUILD)/libfake_engine.so
+
+$(BUILD)/libfake_engine.so: src/tests/support/fake_engine.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -fPIC -shared src/tests/support/fake_engine.cpp -o $@
+
+gate: fake-engine
+gate-full: fake-engine
+
+# ============================================================================
 # APPEND-ONLY (same law) — the install target. Carried over whole from the
 # NUC's main branch (commit 0e29dc1, 2026-12-13), where the operator law of
 # that day first wrote it: every service runs from /usr/local as a systemd

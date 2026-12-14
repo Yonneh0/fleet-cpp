@@ -67,6 +67,18 @@ namespace {
 using namespace fleet::imgsvc;
 using fleet::Json; // the doors hand back fleet::Json; test_collector.cpp:36 precedent
 
+// The recording fake's library name is platform-shaped: the MSVC door builds a
+// DLL, the Makefile door a shared object. One place names it, so the cases and
+// the doors cannot drift apart.
+const std::string& fake_engine_path() {
+#ifdef _WIN32
+  static const std::string p = "build/fake_engine.dll";
+#else
+  static const std::string p = "build/libfake_engine.so";
+#endif
+  return p;
+}
+
 struct Scratch {
   Scratch() {
     std::error_code ec;
@@ -1145,8 +1157,10 @@ FLEET_CASE(imgsvc, residency_carries_no_per_model_holds_string) {
 // UNIT 1b pin (run-inherits-page-switch, SPEC.md): the server reads the three
 // standing switches when it builds the run and hands them to the engine through the
 // load options (iea_load's opts_json, engine_api.h:134-138). The RECORDING FAKE engine
-// (src/tests/support/fake_engine.cpp, built to build/fake_engine.dll by
-// build/msvc/build_fake_engine.ps1) records the opts_json it is handed; this case reads
+// (src/tests/support/fake_engine.cpp - built to build/fake_engine.dll by
+// src/tests/support/build_fake_engine.ps1 on the MSVC door, and to
+// build/libfake_engine.so by the Makefile's fake-engine target on the Linux
+// door) records the opts_json it is handed; this case reads
 // that record back and asserts it carries the standing switches. It then pins what a
 // standing flip does to a run on a RESIDENT card: a generation-scope flip (`tiling`)
 // queues, because the resident context honours it with nothing reloaded; only a
@@ -1154,10 +1168,10 @@ FLEET_CASE(imgsvc, residency_carries_no_per_model_holds_string) {
 // a_context_switch_flip_names_the_switch_it_refuses beside this one. Skips —
 // honestly, a skip is not a pass — when the fake is not built.
 FLEET_CASE(imgsvc, standing_switches_reach_the_engine_as_load_options) {
-  const std::string dll = "build/fake_engine.dll";
+  const std::string dll = fake_engine_path();
   std::error_code dll_ec;
   if (!std::filesystem::exists(dll, dll_ec) || dll_ec)
-    throw fleet::CaseSkip("the recording fake is not built (build/fake_engine.dll absent)");
+    throw fleet::CaseSkip("the recording fake is not built (" + dll + " absent)");
   Engine engine;
   std::string why;
   const fleet::Result opened = engine.open(dll, why);
@@ -1252,10 +1266,10 @@ FLEET_CASE(imgsvc, standing_switches_reach_the_engine_as_load_options) {
 // vendored line behind that is src/servers/imagesvc.cpp:572-597, and refusing them is
 // pinned by the case below it, not duplicated here.
 FLEET_CASE(imgsvc, tiling_flip_alone_queues_a_run_on_a_resident_card) {
-  const std::string dll = "build/fake_engine.dll";
+  const std::string dll = fake_engine_path();
   std::error_code dll_ec;
   if (!std::filesystem::exists(dll, dll_ec) || dll_ec)
-    throw fleet::CaseSkip("the recording fake is not built (build/fake_engine.dll absent)");
+    throw fleet::CaseSkip("the recording fake is not built (" + dll + " absent)");
   Engine engine;
   std::string why;
   const fleet::Result opened = engine.open(dll, why);
@@ -1314,10 +1328,10 @@ FLEET_CASE(imgsvc, tiling_flip_alone_queues_a_run_on_a_resident_card) {
 // and the words name the switch that cannot move — "different switches" that does not say
 // which one leaves the caller guessing which reload (if any) was needed.
 FLEET_CASE(imgsvc, a_context_switch_flip_names_the_switch_it_refuses) {
-  const std::string dll = "build/fake_engine.dll";
+  const std::string dll = fake_engine_path();
   std::error_code dll_ec;
   if (!std::filesystem::exists(dll, dll_ec) || dll_ec)
-    throw fleet::CaseSkip("the recording fake is not built (build/fake_engine.dll absent)");
+    throw fleet::CaseSkip("the recording fake is not built (" + dll + " absent)");
   Engine engine;
   std::string why;
   const fleet::Result opened = engine.open(dll, why);
@@ -1370,10 +1384,10 @@ FLEET_CASE(imgsvc, a_context_switch_flip_names_the_switch_it_refuses) {
 // the job in the same words rather than silently honouring the stale set. This is the TOCTOU
 // the enqueue-time gate alone cannot see: the flip lands in the window between queue and draw.
 FLEET_CASE(imgsvc, a_context_switch_flip_between_enqueue_and_pickup_fails_the_job) {
-  const std::string dll = "build/fake_engine.dll";
+  const std::string dll = fake_engine_path();
   std::error_code dll_ec;
   if (!std::filesystem::exists(dll, dll_ec) || dll_ec)
-    throw fleet::CaseSkip("the recording fake is not built (build/fake_engine.dll absent)");
+    throw fleet::CaseSkip("the recording fake is not built (" + dll + " absent)");
   Engine engine;
   std::string why;
   const fleet::Result opened = engine.open(dll, why);
@@ -1444,10 +1458,10 @@ FLEET_CASE(imgsvc, a_context_switch_flip_between_enqueue_and_pickup_fails_the_jo
 // walks every one of them with all three switches up, so a drift shows as a red case and
 // not as a switch the page left standing that nobody kept.
 FLEET_CASE(imgsvc, every_page_switch_survives_the_prefs_write_persist_and_restore) {
-  const std::string dll = "build/fake_engine.dll";
+  const std::string dll = fake_engine_path();
   std::error_code dll_ec;
   if (!std::filesystem::exists(dll, dll_ec) || dll_ec)
-    throw fleet::CaseSkip("the recording fake is not built (build/fake_engine.dll absent)");
+    throw fleet::CaseSkip("the recording fake is not built (" + dll + " absent)");
   Engine engine;
   std::string why;
   const fleet::Result opened = engine.open(dll, why);

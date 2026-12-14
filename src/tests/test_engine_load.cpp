@@ -90,7 +90,14 @@ FLEET_CASE(engineq, load_converts_whole_weights_to_the_declared_rung) {
     // A box with no image device must refuse, naming why, not fake residency.
     char err[IMAGE_ENGINE_ERR_BYTES] = {0};
     FLEET_CHECK(e.load("t_engine_absent.gguf", "q2", nullptr, err, sizeof(err)) == nullptr);
-    return;
+    // The refusal is checked; the conversion law could not run on this box.
+    // That is a SKIP, not a pass: a case that returned here reported green
+    // while the whole law - gguf fixture, can_open, the rung table, q2
+    // conversion, native residency, the rung refusal - never executed. The
+    // harness law (test.hpp): a run carrying any skip is not ok; a skip is
+    // not a pass. An in-case return dodged even the skip accounting.
+    throw fleet::CaseSkip("no image device on this box - the refusal is checked, "
+                          "the conversion law did not run");
   }
 
   fleet::st2gg::tensor_out t;
