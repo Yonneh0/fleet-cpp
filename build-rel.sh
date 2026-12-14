@@ -154,12 +154,19 @@ FAILED=""
 for T in $REQUESTED; do
   echo ""
   echo "== $T =="
-  # fleet-test is the Makefile's `all`; every other target is named.
-  if [ "$T" = "fleet-test" ]; then
-    MAKE_TARGET="all"
-  else
-    MAKE_TARGET="$T"
-  fi
+  # The door's names are the artifact names; the Makefile's phony targets are
+  # not always the same words. Measured on the NUC, 2026-12-14: `make
+  # fleet-control` answers "No rule to make target" because the Makefile's
+  # target is `control` (and `webd`, and `probe`, and `all` for the suite).
+  # The mapping lives here, in the open, so the door never asks for a name
+  # the Makefile does not know.
+  case "$T" in
+    fleet-test)    MAKE_TARGET="all" ;;
+    fleet-control) MAKE_TARGET="control" ;;
+    fleet-webd)    MAKE_TARGET="webd" ;;
+    fleet-probe)   MAKE_TARGET="probe" ;;
+    *)             MAKE_TARGET="$T" ;;
+  esac
   if make -j"$JN" "$MAKE_TARGET"; then
     BUILT="$BUILT $T"
   else
