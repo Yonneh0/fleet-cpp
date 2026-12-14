@@ -2,6 +2,12 @@
 // `## files` / `## surface` / `## endpoints` tables against the tree and
 // reports FACTS, never a verdict — MISSING (a declared path absent from the
 // disk) and UNDECLARED (a source or web file the table does not declare).
+// Scope follows the ruling: the SPEC `## files` preamble names what the
+// table intentionally omits — portability shims (src/core/compat/**) and
+// internal files that own no door, page, seam, contract, or build door
+// (src/core internals, tool-internal headers, service cores behind their
+// host rows). Those files are reported RULED-OUT, never UNDECLARED; a file
+// outside the ruled trees is judged by the table alone.
 // Usage: speccheck [<SPEC.md> ...]   (default: SPEC.md). Wiring it into a
 // gate is a gate change; this tool reports.
 #include <algorithm>
@@ -45,6 +51,26 @@ static bool is_separator(const std::vector<std::string>& c) {
 static bool has_ext(const fs::path& p, const std::vector<std::string>& exts) {
   std::string e = p.extension().string();
   for (const auto& x : exts) if (e == x) return true;
+  return false;
+}
+
+// The SPEC `## files` preamble's ruled omissions, mechanical:
+//   - portability shims: everything under src/core/compat/
+//   - src/core internals: undeclared files under src/core/
+//   - tool-internal headers: headers under src/tools/
+//   - service cores behind their host rows: undeclared files under src/servers/
+// A file in none of these trees is judged by the table alone.
+static bool ruled_out(const std::string& rel) {
+  if (rel.rfind("src/core/compat/", 0) == 0) return true;
+  if (rel.rfind("src/core/", 0) == 0) return true;
+  if (rel.rfind("src/servers/", 0) == 0) return true;
+  if (rel.rfind("src/tools/", 0) == 0) {
+    static const std::vector<std::string> hdrs{".hpp", ".h", ".hh", ".hxx"};
+    for (const auto& h : hdrs)
+      if (rel.size() >= h.size() &&
+          rel.compare(rel.size() - h.size(), h.size(), h) == 0)
+        return true;
+  }
   return false;
 }
 
@@ -134,9 +160,15 @@ int main(int argc, char** argv) {
       }
     }
     std::sort(undeclared.begin(), undeclared.end());
-    for (const auto& u : undeclared) std::cout << "  UNDECLARED: " << u << "\n";
+    std::vector<std::string> ruled;
+    std::vector<std::string> findings;
+    for (const auto& u : undeclared)
+      (ruled_out(u) ? ruled : findings).push_back(u);
+    for (const auto& u : ruled) std::cout << "  RULED-OUT: " << u << "\n";
+    for (const auto& u : findings) std::cout << "  UNDECLARED: " << u << "\n";
 
-    std::cout << "  facts: missing=" << missing << " undeclared=" << undeclared.size() << "\n";
+    std::cout << "  facts: missing=" << missing << " undeclared=" << findings.size()
+              << " ruled-out=" << ruled.size() << "\n";
   }
   std::cout << "speccheck reports facts, never a verdict.\n";
   return 0;
