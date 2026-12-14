@@ -1116,11 +1116,11 @@ FLEET_CASE(webhygiene, every_page_link_points_at_a_destination_its_serving_hosts
         add(text, text, 0, url_re);
       } else if (rf.size() >= 3 && rf.compare(rf.size() - 3, 3, ".js") == 0) {
         add(text, text, 0, root_re);
-        // The nav links common.js renders are built as (window.OLS_FLEET_ORIGIN || "")
-        // + page, and sessions.html points that origin at :9120, so on every host that
-        // loads common.js they navigate to fleet-control — never to the loading host.
-        // They are evaluated against fleet-control only; charging them to sessionweb
-        // resolved bare literals against a host that never receives them.
+        // The nav entries common.js renders are relative hrefs: they resolve against
+        // the host that served the page, so on the board they are fleet-control's own
+        // pages. The forensics page is not among them (it is reached by its own
+        // absolute entry / FLEET_NAV_ONLY), so charging these literals to sessionweb
+        // would resolve bare names against a host that never serves them.
         if (include_nav && rf == "/common.js")
           for (auto& s : nav_sites(text))
             out.push_back(s);
