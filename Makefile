@@ -1176,3 +1176,16 @@ endif
 
 # Recipe-less prereq union so the engine .so waits on the lane's objects.
 $(BUILD)/libfleet-engine.so: $(SD_VK_OBJS)
+
+# ============================================================================
+# APPEND-ONLY (same law) — the footprint instrument's door. R-12: speccheck is
+# a C++ tool, not a script; it reports facts, never a verdict. This target
+# builds it and runs it over SPEC.md and stops — wiring it into a gate remains
+# a separate ruling, and is not taken here.
+.PHONY: speccheck
+speccheck: $(BUILD)/speccheck
+	$(BUILD)/speccheck SPEC.md
+
+$(BUILD)/speccheck: src/tools/speccheck.cpp
+	@mkdir -p $(@D)
+	$(CXX) -std=c++23 -O2 -Wall -Wextra $< -o $@
