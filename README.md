@@ -139,9 +139,15 @@ control-mcp server outside this repo (operator ruling 2026-12-11).
   message+hint refusals, forward-only git.
 - **Work state:** [PROGRESS.md](PROGRESS.md) (rows + gate figures measured on X1),
   [PLAN.md](PLAN.md) (the queue), [BLOCKED.md](BLOCKED.md) (blockers).
-- **Build:** `make` / `make test` where make stands (Linux is primary). On X1 there is no
-  make: translation units compile through direct compiler invocations — the sessioncat
-  recipe above is the working example. `build/` outputs are not committed.
+- **Build:** the release doors are `build-rel.bat` (Windows/X1) and `build-rel.sh`
+  (Linux/NUC) — committed code first, the version stamp written into every binary
+  (the version is the commit its code stands on, stamped with the moment of the
+  build; there are no version numbers), artifacts under `Release/` with their sha256
+  sums and a build-info note naming what the box did not build and why. Iteration on
+  Linux is `make` / `make test` (Linux is primary); on X1 there is no make, so
+  translation units compile through direct compiler invocations — the sessioncat
+  recipe above is the working example — and `build-rel.bat` is the door.
+  `build/` and `Release/` outputs are not committed.
 - **Setup:** `config/board.example.toml` + `config/memoryd.example.toml` — the strict loader
   refuses unknown keys, so read the comment blocks; live TOMLs carry real addresses and are
   untracked. Run `fleet-control` **from the repo root**: `web/` is served cwd-relative and
