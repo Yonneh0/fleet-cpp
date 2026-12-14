@@ -78,6 +78,7 @@
 // src/gitcore/objects.h (sha256 fc1310af…28201). The project_studio_spec.md
 // acceptance (sha256 C41D3AB9…5470) still needs the NUC corpus — BLOCKED, NUC off.
 #include "tools/sessioncat.hpp"
+#include "core/version.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1309,7 +1310,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (cmd == "--version" || cmd == "-V" || cmd == "version") {
-    std::printf("sessioncat (fleet-cpp session forensics) build 2026-12-13\n");
+    std::printf("sessioncat %s\n", fleet::version::version_string().c_str());
     return 0;
   }
   const Args a = parse_args(argc, argv, 2);

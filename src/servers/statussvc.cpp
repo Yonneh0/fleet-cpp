@@ -2,6 +2,7 @@
 // small and fixed, read by web/monitor.js and web/common.js, and a hand
 // serializer keeps exactly the field set the pages read and nothing invented.
 #include "servers/statussvc.hpp"
+#include "core/version.hpp"
 
 #include <algorithm>
 #include <array>
@@ -147,6 +148,8 @@ std::string system_json(const std::string& webdir) {
   std::string out = "{";
   out += "\"compiled_at\":" + std::to_string(compile_epoch()) + ",";
   out += "\"compiled\":" + escape(std::string(__DATE__) + " " + __TIME__) + ",";
+  out += "\"version\":" + escape(fleet::version::version_string()) + ",";
+  out += "\"commit\":" + escape(fleet::version::commit()) + ",";
   out += "\"webui_at\":" + std::to_string(webui_at) + ",";
   out += "\"webui_file\":" + escape(webui_file) + ",";
   out += "\"hostname\":" + escape(host_name()) + ",";

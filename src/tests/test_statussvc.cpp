@@ -49,6 +49,26 @@ FLEET_CASE(statussvc, system_door_states_its_own_stamps) {
   const Json* backend = j.find("backend");
   FLEET_CHECK(backend != nullptr);
   FLEET_CHECK_EQ(backend->as_string(), std::string("ggml-vulkan"));
+  // The version law's door half: /api/system states the build's version —
+  // the commit it stands on plus the moment of the build — and the commit is
+  // either the 40 hex characters of a real hash or the honest "unknown" a
+  // build without git stamps. Anything else is a lie about what was built.
+  const Json* version = j.find("version");
+  const Json* commit = j.find("commit");
+  FLEET_CHECK(version != nullptr && version->is_string());
+  FLEET_CHECK(!version->as_string().empty());
+  FLEET_CHECK(commit != nullptr && commit->is_string());
+  const std::string cv = commit->as_string();
+  FLEET_CHECK(cv == "unknown" || cv.size() == 40);
+  if (cv != "unknown") {
+    bool hex = true;
+    for (const char c : cv)
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+        hex = false;
+    FLEET_CHECK(hex);
+  }
+  // version_string is "<commit> <moment>" — the version law in one line.
+  FLEET_CHECK(version->as_string().rfind(cv, 0) == 0);
   std::filesystem::remove_all(dir);
 }
 

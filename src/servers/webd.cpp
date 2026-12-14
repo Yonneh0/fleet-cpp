@@ -113,6 +113,7 @@
 #include "core/http.hpp"          // fleet::http::{Request, Response}
 #include "core/http_server.hpp"   // fleet::httpsrv::Server
 #include "core/toml.hpp"          // fleet::Toml — the strict config subset (toml.hpp:12-18)
+#include "core/version.hpp"       // fleet::version — the version law (src/core/version.hpp)
 #include "servers/projectsvc.hpp" // fleet::projsvc::{Store, register_doors, doors}
 
 namespace {
@@ -383,6 +384,10 @@ int main(int argc, char** argv) {
     }
     setvbuf(stderr, nullptr, _IONBF, 0);
   }
+
+  // The version law (src/core/version.hpp): the host states the commit it
+  // stands on and the moment of its build, after the log is opened.
+  std::fprintf(stderr, "webd: version %s\n", fleet::version::version_string().c_str());
 
   // 1. Config, read and parsed before anything exists that could need unwinding.
   std::string err;

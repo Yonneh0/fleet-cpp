@@ -88,6 +88,7 @@
 #include "core/http_server.hpp" // fleet::httpsrv::Server                    (w3 :37-92)
 #include "core/json.hpp"        // fleet::Json                                 (p0 :14-70)
 #include "core/memory_proxy.hpp" // fleet::memproxy — P14-3 proxy law; decisions live THERE (tested offline)
+#include "core/version.hpp"      // fleet::version — the version law (src/core/version.hpp)
 #include "gitcore/serve.h" // studio mount (phase G slice 1): smart-HTTP read doors
 #include "servers/collector.hpp"
 #include "servers/configsvc.hpp"  // settings doors the restored chrome's config panel asks
@@ -530,6 +531,11 @@ int main(int argc, char** argv) {
     }
     setvbuf(stderr, nullptr, _IONBF, 0);
   }
+
+  // The version law (src/core/version.hpp): the daemon states the commit it
+  // stands on and the moment of its build. First diagnostic, after the log is
+  // opened, so a run refused later still says which build it was.
+  std::fprintf(stderr, "fleet-control: version %s\n", fleet::version::version_string().c_str());
 
   // 1. Config: read the text, hand it to the strict loader. A refusal names the offending
   // host key and prints the loader's hint verbatim, then exit 1 (brief; honesty.hpp:26-27).

@@ -34,6 +34,7 @@
 //
 // The page is served from the static web root at /sessions.html.
 #include "core/http_server.hpp"
+#include "core/version.hpp"
 #include "tools/sessioncat.hpp"
 #include "tools/store_sessions.hpp"
 #include "tools/sessionweb_policy.hpp"
@@ -838,6 +839,7 @@ int main(int argc, char** argv) {
   std::printf("sessionweb: quarantine %s\n", g_cfg.quarantine_dir.string().c_str());
   if (!g_cfg.store_root.empty())
     std::printf("sessionweb: store  %s\n", g_cfg.store_root.string().c_str());
+  std::printf("sessionweb: version %s\n", fleet::version::version_string().c_str());
   std::printf("sessionweb: page  http://127.0.0.1:%d/sessions.html\n", srv.chosen_port());
   std::fflush(stdout);
   for (;;)

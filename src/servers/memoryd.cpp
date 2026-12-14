@@ -90,6 +90,7 @@
 #include "core/http_server.hpp"    // fleet::httpsrv::Server
 #include "core/json.hpp"           // fleet::Json (status_json dump)
 #include "core/private_fs.hpp"     // fleet::private_fs — D-10 pack 2 umask belt
+#include "core/version.hpp"        // fleet::version — the version law (src/core/version.hpp)
 #include "servers/memoryd_svc.hpp" // fleet::memd::Service — all the logic
 
 namespace {
@@ -567,6 +568,11 @@ int main(int argc, char** argv) {
     }
     setvbuf(stderr, nullptr, _IONBF, 0);
   }
+
+  // The version law (src/core/version.hpp): the daemon states the commit it
+  // stands on and the moment of its build. First diagnostic, after the log is
+  // opened, so a run refused later still says which build it was.
+  std::fprintf(stderr, "memoryd: version %s\n", fleet::version::version_string().c_str());
 
   // 1. Config: read the text, hand it to the strict loader ([LEAD-RULED
   // 2026-12-02 — P3-OQ-01/P3-OQ-12]: argv --config only, zero getenv; mode (a)

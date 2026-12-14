@@ -4,6 +4,15 @@ INCLUDES := -Isrc -Ithird_party/llama.cpp/ggml/src -Ithird_party/llama.cpp/ggml/
 BUILD    := build
 LIBS     := -lssh2 -lssl -lcrypto
 
+# --- the version stamp (the version law lives in src/core/version.hpp) -------
+# The version a binary carries is the commit its code stands on, stamped with
+# the moment of the build. The stamp is a generated TU every binary links; the
+# edge below is always fresh, so a no-change run recompiles the one stamp TU
+# and relinks, and never the rest of the tree. Defined here because the rules
+# that name it parse their prerequisites when the rule is read.
+VERSION_STAMP     := $(BUILD)/version_stamp.cpp
+VERSION_STAMP_OBJ := $(BUILD)/obj/version_stamp.o
+
 # Object model (operator order, 2026-12-09): every TU compiles once to
 # build/obj/<path>.o and every target links objects. A changed source
 # recompiles its own object only; a changed header recompiles just the
@@ -234,9 +243,9 @@ probe: $(PROBE)
 # --- fleet-push: the X1 session-push successor — native (test) + .exe (handover) ---
 # main() law restated: MAIN owns main(); SVC + vendored zstd link into BOTH; no $(LIBS)
 # (self-contained std + vendored zstd — probe-style, must run on X1 with nothing installed).
-$(BUILD)/fleet-push: $(SESSIONPUSH_MAIN) $(SESSIONPUSH_SVC) $(SESSIONPUSH_HDR) $(ZSTD_DEPS) src/core/store.cpp src/core/json.cpp
+$(BUILD)/fleet-push: $(SESSIONPUSH_MAIN) $(SESSIONPUSH_SVC) $(SESSIONPUSH_HDR) $(ZSTD_DEPS) src/core/store.cpp src/core/json.cpp $(VERSION_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(SESSIONPUSH_MAIN) $(SESSIONPUSH_SVC) src/core/store.cpp src/core/json.cpp $(ZSTD_DEPS) -o $@
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(SESSIONPUSH_MAIN) $(SESSIONPUSH_SVC) src/core/store.cpp src/core/json.cpp $(VERSION_STAMP) $(ZSTD_DEPS) -o $@
 
 # X1 handover build (cross from NUC; -static law: X1 has no mingw DLLs — repo binaries
 # are dynamic NUC natives, this exe runs standalone on X1 under the re-pointed schtasks).
@@ -319,9 +328,9 @@ runner: $(BUILD)/runner
 # (:80) — `make` and `make test` keep their exact input sets and behaviour.
 ZSTD_CAT_SRC := src/tools/zstdcat.cpp
 
-$(BUILD)/zstdcat: $(ZSTD_CAT_SRC) $(ZSTD_DEPS) $(ZSTD_DIR)/zstd.h
+$(BUILD)/zstdcat: $(ZSTD_CAT_SRC) $(ZSTD_DEPS) $(ZSTD_DIR)/zstd.h $(VERSION_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(ZSTD_CAT_SRC) $(ZSTD_DEPS) -o $@
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(ZSTD_CAT_SRC) $(VERSION_STAMP) $(ZSTD_DEPS) -o $@
 
 .PHONY: zstdcat
 zstdcat: $(BUILD)/zstdcat
@@ -592,9 +601,9 @@ ggml-vulkan: $(BUILD)/libggml-vulkan.a
 SESSIONCAT_SRC := src/tools/sessioncat.cpp
 JSON_SRC       := src/core/json.cpp
 
-$(BUILD)/sessioncat: $(SESSIONCAT_SRC) src/tools/sessioncat.hpp $(JSON_SRC) $(ZSTD_DEPS) $(ZSTD_DIR)/zstd.h
+$(BUILD)/sessioncat: $(SESSIONCAT_SRC) src/tools/sessioncat.hpp $(JSON_SRC) $(ZSTD_DEPS) $(ZSTD_DIR)/zstd.h $(VERSION_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(SESSIONCAT_SRC) $(JSON_SRC) $(ZSTD_DEPS) -o $@
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(SESSIONCAT_SRC) $(JSON_SRC) $(VERSION_STAMP) $(ZSTD_DEPS) -o $@
 
 .PHONY: sessioncat
 sessioncat: $(BUILD)/sessioncat
@@ -611,9 +620,9 @@ HTTP_SERVER_SRC := src/core/http_server.cpp
 HTTP_SRC        := src/core/http.cpp
 HONESTY_SRC     := src/core/honesty.cpp
 
-$(BUILD)/sessionweb: $(SESSIONWEB_SRC) src/tools/sessioncat.hpp src/tools/sessionweb_policy.hpp $(HTTP_SERVER_SRC) $(HTTP_SRC) $(HONESTY_SRC) $(JSON_SRC) $(ZSTD_DEPS) $(ZSTD_DIR)/zstd.h
+$(BUILD)/sessionweb: $(SESSIONWEB_SRC) src/tools/sessioncat.hpp src/tools/sessionweb_policy.hpp $(HTTP_SERVER_SRC) $(HTTP_SRC) $(HONESTY_SRC) $(JSON_SRC) $(ZSTD_DEPS) $(ZSTD_DIR)/zstd.h $(VERSION_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(SESSIONWEB_SRC) $(HTTP_SERVER_SRC) $(HTTP_SRC) $(HONESTY_SRC) $(JSON_SRC) $(ZSTD_DEPS) -o $@
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(ZSTD_DEFS) $(ZSTD_INC) $(SESSIONWEB_SRC) $(HTTP_SERVER_SRC) $(HTTP_SRC) $(HONESTY_SRC) $(JSON_SRC) $(VERSION_STAMP) $(ZSTD_DEPS) -o $@
 
 .PHONY: sessionweb
 sessionweb: $(BUILD)/sessionweb
@@ -730,3 +739,42 @@ build/libfleet-engine.so: src/seam/sd_backend.cpp $(SD_SRCS) $(SD_GGML_SRCS)
 # rule carries the recipe), so the gap closes without touching the frozen line.
 $(BUILD)/runner: src/runner/engine.hpp src/core/honesty.hpp src/core/store.hpp \
         src/core/json.hpp src/core/compat/win_posix.hpp
+
+# ============================================================================
+# APPEND-ONLY (same law) — the version stamp. The law itself lives in
+# src/core/version.hpp: the version is the commit the code stands on, stamped
+# with the moment of the build; there are no version numbers. This block is
+# the Makefile door's half of that law; build-rel.bat and build-rel.sh write
+# the same file the same way, so every door stamps the same shape.
+#
+# The edge is deliberately always fresh (the force prerequisite): the moment
+# moves on every build, so a no-change run recompiles the one stamp TU and
+# relinks the binaries — never the rest of the tree. A build door that cannot
+# reach git stamps "unknown" and the binary says so out loud.
+#
+# probe is the one binary this law does not reach: one self-contained TU with
+# no fleet headers by its own design (SPEC entry-points), so it carries no
+# stamp; its version is the tree it was copied from, stated by the release
+# record instead.
+.PHONY: version-stamp-force
+version-stamp-force:
+
+$(VERSION_STAMP): version-stamp-force
+	@mkdir -p $(@D)
+	@commit=$$(git rev-parse HEAD 2>/dev/null); [ -n "$$commit" ] || commit=unknown; \
+	 moment=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
+	 printf '// generated by the build door - do not edit, do not commit\n// the version law: the version a binary carries is the commit its code stands\n// on, stamped with the moment of the build. fleet-cpp carries no version\n// numbers. see src/core/version.hpp.\n#include "core/version.hpp"\n\nnamespace fleet::version {\nnamespace {\nconstexpr const char* kCommit = "%s";\nconstexpr const char* kMoment = "%s";\n} // namespace\n\nstd::string commit() { return kCommit; }\nstd::string moment() { return kMoment; }\nstd::string version_string() { return std::string(kCommit) + " " + kMoment; }\nbool stamped() { return std::string(kCommit) != "unknown"; }\n\n} // namespace fleet::version\n' "$$commit" "$$moment" > $@
+
+$(VERSION_STAMP_OBJ): $(VERSION_STAMP)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+
+# The object-based links take the stamp through the prereq union above: each
+# recipe filters %.o out of $^, so naming the object here joins it to the link
+# without touching the frozen lines. The single-invocation links (fleet-push,
+# zstdcat, sessioncat, sessionweb) name $(VERSION_STAMP) in their own rules.
+$(BUILD)/fleet-test: $(VERSION_STAMP_OBJ)
+$(BUILD)/fleet-control: $(VERSION_STAMP_OBJ)
+$(BUILD)/memoryd: $(VERSION_STAMP_OBJ)
+$(BUILD)/memoryctl: $(VERSION_STAMP_OBJ)
+$(BUILD)/fleet-webd: $(VERSION_STAMP_OBJ)
