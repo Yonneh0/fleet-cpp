@@ -96,7 +96,7 @@ One line per binary. **Target** is the Makefile target.
 
 ## files
 
-Planned footprint — the complete public surface this spec owns. speccheck diffs this table against the tree; a tree file the table does not declare is a finding, never an automatic line.
+Planned footprint — the complete public surface this spec owns. speccheck diffs this table against the tree; a tree file the table does not declare is a finding, never an automatic line. What the table intentionally omits, by ruling (2026-12-14): the gate and the plumbing — test TUs (src/tests/**; the gate stands through the Makefile door and the harness rows above), portability shims (src/core/compat/**), and internal files that own no door, page, seam, contract, or build door (src/core internals, tool-internal headers, service cores behind their host rows). Directory rows (src/gitcore, web/vendor/) cover their contents.
 
 | path | purpose | public symbols |
 |---|---|---|
@@ -139,6 +139,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | src/tools/sessionweb_policy.hpp | sessionweb allowlist (membership-gated) | none |
 | src/tools/zstdcat.cpp | zstdcat: decompress session archives | none |
 | src/tools/stalecheck.cpp | the release door's staleness oracle and UTC clock — one TU, stdlib only, compiled by build-rel.bat | none |
+| src/tools/speccheck.cpp | the footprint instrument: diffs this table and the surface/endpoint tables against the tree; one TU, stdlib only, the make speccheck door | none |
 | src/tools/safetensors2gguf.cpp | safetensors-to-GGUF conversion for the engine container | none |
 | web/index.html | board page: machine panel, open-models cards, fleet activity chips, network panel, log | none |
 | web/voice.html | audio studio page: speak, library, saved voices | none |
@@ -156,6 +157,7 @@ Planned footprint — the complete public surface this spec owns. speccheck diff
 | web/config.js | shared page support (config) | none |
 | web/monitor.js | shared page support (monitor panel) | none |
 | web/network.js | shared page support (network panel) | none |
+| web/ps-editor.js | project studio editor component: mounts the vendored CodeMirror view in #ps-editor; the viewer's edit mode, never touches the wire (SPEC#editor-codemirror-core) | none |
 | web/vendor/ | vendored browser assets | none |
 | systemd/control-server.service | tracked unit shape for the board service | none |
 | systemd/memoryd.service | tracked unit shape for the memory service | none |

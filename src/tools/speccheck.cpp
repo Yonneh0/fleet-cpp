@@ -119,7 +119,17 @@ int main(int argc, char** argv) {
         if (!it->is_regular_file() || !has_ext(p, *exts)) continue;
         std::string rel = fs::relative(p, root).generic_string();
         bool found = false;
-        for (const auto& d : declared) if (d == rel) { found = true; break; }
+        // A declared entry that names a directory covers everything under it:
+        // the table declares libraries and vendor bundles as units ("src/gitcore",
+        // "web/vendor/"), and their files are the unit's internals, not separate
+        // surface. Exact match first, then every ancestor directory of the file.
+        for (const auto& d : declared) {
+          if (d == rel) { found = true; break; }
+          std::string dir = d;
+          while (!dir.empty() && dir.back() == '/') dir.pop_back();
+          if (rel.size() > dir.size() && rel.compare(0, dir.size(), dir) == 0 &&
+              rel[dir.size()] == '/') { found = true; break; }
+        }
         if (!found) undeclared.push_back(rel);
       }
     }
