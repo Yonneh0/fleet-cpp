@@ -669,6 +669,29 @@ const char* board_state(sshx::State s) {
   return "error";
 }
 
+bool exec_forbidden(const config::HostCfg& h, std::string& why) {
+  // POLICY TABLE — hard law, no configuration switch: a host matching one of the rows
+  // below is never exec'd, whatever the config asks for. The law itself is stated at the
+  // declaration in collector.hpp; the sentences below are what a refusal carries.
+  if (h.id == "r9") {
+    why = "host \"r9\" is the fleet's walled garden: read-only by default, no exec without "
+          "an explicit operator instruction for that task";
+    return true;
+  }
+  if (h.os == "windows") {
+    why = "no windows fleet-probe exists yet, so an exec on \"" + h.id +
+          "\" (os=windows) has nothing to run — its state still comes from the ssh ladder";
+    return true;
+  }
+  if (h.transport == "none") {
+    why = "host \"" + h.id +
+          "\" has transport = \"none\": no ssh coords exist, so exec is "
+          "impossible by construction (core/config.hpp:19-26)";
+    return true;
+  }
+  return false;
+}
+
 bool merge_probe_json(HostEntry& h, std::string_view stdout_text, std::string& why) {
   why.clear();
   Json::ParseErr perr;

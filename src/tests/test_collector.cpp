@@ -733,10 +733,19 @@ FLEET_CASE(collector, exec_policy_table) {
   r9.os = "linux";
   r9.transport = "ssh";
   std::string why;
+  FLEET_CHECK(col::exec_forbidden(r9, why));
+  FLEET_CHECK_EQ(why,
+                 "host \"r9\" is the fleet's walled garden: read-only by default, no exec without "
+                 "an explicit operator instruction for that task");
 
   fleet::config::HostCfg msi = r9;
   msi.id = "msi";
   msi.os = "windows";
+  FLEET_CHECK(col::exec_forbidden(msi, why));
+  FLEET_CHECK_EQ(
+      why,
+      "no windows fleet-probe exists yet, so an exec on \"msi\" (os=windows) has nothing to "
+      "run — its state still comes from the ssh ladder");
 
   fleet::config::HostCfg x1 = r9;
   x1.id = "x1";
