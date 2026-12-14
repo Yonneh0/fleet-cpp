@@ -394,6 +394,11 @@ public:
   // lands the branch's tree and moves that branch's ref; HEAD never moves.
   fleet::Result commit_branch(const std::string& id, const std::string& message,
                               const std::string& branch);
+  // The migrate door (SPEC.md#branch-trees): a legacy shape restructures into
+  // the canonical one — objects and refs copied into repo/, every branch's tree
+  // materialized and verified against its HEAD, and only then the old shape
+  // renamed aside (never deleted). Idempotent: canonical stands canonical.
+  fleet::Result migrate(const std::string& id);
   fleet::Result branch_op(const std::string& id, const Json& body);
   // The tag roads: a tag is a ref under refs/tags/, light or annotated. The
   // create door writes a tag object when the body carries a message and a

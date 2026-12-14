@@ -546,7 +546,7 @@ const char kUuid[] = "the project registry is operator-side; no door adds projec
 FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   Harness h("doors");
   h.start();
-  FLEET_CHECK_EQ(projsvc::doors().size(), 68u);
+  FLEET_CHECK_EQ(projsvc::doors().size(), 69u);
   std::set<std::string> paths;
   int gets = 0, posts = 0;
   for (const projsvc::DoorSpec& d : projsvc::doors()) {
@@ -565,7 +565,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
       FLEET_CHECK(r.status != 405);
     }
   }
-  // 29 GET / 39 POST over 68 rows and 59 paths (the probe row joined on
+  // 29 GET / 40 POST over 69 rows and 60 paths (the probe row joined on
   // 2026-12-14: GET /api/project/remotes/probe, SPEC.md#project-studio
   // remotes-green-checks; the settings-tab rows joined on 2026-12-14: GET
   // /api/project/stats and POST /api/project/gc, SPEC.md settings-fields; the
@@ -584,11 +584,13 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // /api/project/file/set, the editor's save road (SPEC.md#studio-editor
   // editor-save-door); the tree door joined on 2026-12-14: POST
   // /api/project/tree, the branch's persistent tree (SPEC.md#branch-trees))
+  // the migrate door joined on 2026-12-14: POST /api/project/migrate, the
+  // legacy-shape restructurer (SPEC.md#branch-trees))
   // — the census moved with the blame door on
   // 2026-12-09 and the settings rows on phase H before it.
   // COUNTING METHOD: one row per {path, method} pair in doors(); `paths` counts
   // DISTINCT paths, so a path carrying both a GET and a POST is one path and two
-  // rows. That is why gets + posts (68) equals the row count while paths (59)
+  // rows. That is why gets + posts (69) equals the row count while paths (60)
   // does not — the nine paths carrying both verbs are /api/project/pulls,
   // /api/project/issues, /api/project/meta, /api/project/builds, /api/project/settings,
   // /api/project/tags, /api/project/keys, /api/project/trust-host and
@@ -598,7 +600,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   // "9 LOCAL + 5 REMOTE" is a GROUPING census (remotes-GET rides with the remote
   // roads), not a verb census — the two numbers must never be conflated again.
   FLEET_CHECK_EQ(gets, 29);
-  FLEET_CHECK_EQ(posts, 39);
+  FLEET_CHECK_EQ(posts, 40);
   // exact-path routing: no sibling answers. The registry-write door landed with phase
   // D1a, honoring the flip this comment promised: POST /api/project/projects/adopt
   // answers now. `projects/new` landed with D1d: the probe below proves it answers
@@ -612,7 +614,7 @@ FLEET_CASE(projectsvc, the_door_table_holds_the_census_and_no_sibling_answers) {
   FLEET_CHECK(new_probe.status != 405);
   FLEET_CHECK(api_get(h.port, "/api/project/listx").status == 404);
   FLEET_CHECK(api_get(h.port, "/api/project/statusx?id=none").status == 404);
-  FLEET_CHECK_EQ(paths.size(), 59u);
+  FLEET_CHECK_EQ(paths.size(), 60u);
 }
 
 // The settings tab's vocabulary and its housekeeping (SPEC.md#project-studio,
@@ -4755,4 +4757,75 @@ FLEET_CASE(projectsvc, file_set_and_commit_target_the_branch_tree) {
                                R"({"rel":"x.txt","content":"x\n","branch":"ghost"})");
   FLEET_CHECK(nosuch.status >= 400);
   FLEET_CHECK(str_at(nosuch.body, "message").find("ghost") != std::string::npos);
+}
+
+// the migrate door restructures legacy shapes into the canonical one
+// (SPEC.md#branch-trees): a legacy non-bare project migrates with every
+// branch's tree verified byte-against-HEAD; the old shape stands renamed,
+// never gone; a bare project's migration materializes every branch; a fixture
+// migrated twice stands canonical the second time and refuses nothing.
+FLEET_CASE(projectsvc, migrate_restructures_without_losing_a_byte) {
+  Harness h("migr");
+  // A legacy non-bare project: .git/ holds the repo, the working files stand at root.
+  const fs::path root = fs::path(h.scratch.base) / "legacy";
+  fs::create_directories(root);
+  FLEET_CHECK(gc::initBare((root / ".git").string(), "main"));
+  std::vector<std::pair<std::string, std::string>> files;
+  files.emplace_back("file.txt", "alpha\nbeta\n");
+  std::vector<std::string> no_parents;
+  const std::string oid = make_commit((root / ".git").string(), files, no_parents, 3000);
+  gc::Repository r((root / ".git").string());
+  FLEET_CHECK(r.writeLooseRef("refs/heads/main", gc::ObjectId(oid)));
+  FLEET_CHECK(r.writeLooseRef("refs/heads/side", gc::ObjectId(oid)));
+  write_file(root / "file.txt", "alpha\nbeta\n"); // the working tree, clean at HEAD
+  FLEET_CHECK(h.store.add("Legacy", root).ok());
+  // A legacy BARE project: HEAD + objects stand as the project dir itself.
+  const fs::path bare = fs::path(h.scratch.base) / "legacybare";
+  fs::create_directories(bare);
+  FLEET_CHECK(gc::initBare(bare.string(), "main"));
+  const std::string boid = make_commit(bare.string(), files, no_parents, 4000);
+  gc::Repository br(bare.string());
+  FLEET_CHECK(br.writeLooseRef("refs/heads/main", gc::ObjectId(boid)));
+  FLEET_CHECK(br.writeLooseRef("refs/heads/side", gc::ObjectId(boid)));
+  FLEET_CHECK(h.store.add("LegacyBare", bare).ok());
+  h.start();
+
+  // The non-bare legacy shape migrates into the canonical one.
+  const Resp mig = api_post(h.port, "/api/project/migrate?id=legacy", "{}");
+  FLEET_CHECK_EQ(mig.status, 200);
+  // repo/ stands as the bare source of truth.
+  FLEET_CHECK(fs::is_directory(root / "repo"));
+  FLEET_CHECK(fs::is_regular_file(root / "repo" / "HEAD"));
+  FLEET_CHECK(fs::is_directory(root / "repo" / "objects"));
+  // Every branch's tree materialized, and verified byte-against-HEAD: the
+  // branches door answers each tree clean, and the tree's file carries HEAD's bytes.
+  FLEET_CHECK(fs::is_regular_file(root / "main" / "file.txt"));
+  FLEET_CHECK(fs::is_regular_file(root / "side" / "file.txt"));
+  FLEET_CHECK(file_equals(root / "main" / "file.txt", "alpha\nbeta\n"));
+  FLEET_CHECK(file_equals(root / "side" / "file.txt", "alpha\nbeta\n"));
+  const Resp list = api_get(h.port, "/api/project/branches?id=legacy");
+  FLEET_CHECK_EQ(list.status, 200);
+  const fleet::Json* mrow = branch_row(list.body, "main");
+  const fleet::Json* srow = branch_row(list.body, "side");
+  FLEET_CHECK(mrow != nullptr && srow != nullptr);
+  if (mrow != nullptr)
+    FLEET_CHECK_EQ(str_at(*mrow, "tree"), std::string("clean"));
+  if (srow != nullptr)
+    FLEET_CHECK_EQ(str_at(*srow, "tree"), std::string("clean"));
+  // The old shape stands renamed, never gone.
+  FLEET_CHECK(!fs::exists(root / ".git"));
+  FLEET_CHECK(fs::exists(root / ".git.pre-migrate"));
+
+  // The bare legacy shape migrates: every branch's tree materializes.
+  const Resp bmig = api_post(h.port, "/api/project/migrate?id=legacybare", "{}");
+  FLEET_CHECK_EQ(bmig.status, 200);
+  FLEET_CHECK(fs::is_directory(bare / "repo"));
+  FLEET_CHECK(fs::is_regular_file(bare / "main" / "file.txt"));
+  FLEET_CHECK(fs::is_regular_file(bare / "side" / "file.txt"));
+
+  // Migrated twice: canonical the second time, refuses nothing.
+  const Resp again = api_post(h.port, "/api/project/migrate?id=legacy", "{}");
+  FLEET_CHECK_EQ(again.status, 200);
+  const Resp bare_again = api_post(h.port, "/api/project/migrate?id=legacybare", "{}");
+  FLEET_CHECK_EQ(bare_again.status, 200);
 }

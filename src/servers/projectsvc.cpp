@@ -501,6 +501,10 @@ const char kHintTreeDoor[] =
     "the tree door answers {branch, ask: materialize|refresh|remove}, and remove carries "
     "{discard: true} for a dirty tree; the branches door answers every branch with its "
     "tree state";
+const char kHintMigrateDoor[] =
+    "the migrate door restructures a legacy shape into the canonical one: objects and refs "
+    "copied into repo/, every branch's tree materialized and verified, the old shape renamed "
+    "aside — never deleted";
 const char kHintTagsDoor[] =
     "the tag doors: GET /api/project/tags?id= lists {name, oid}; POST /api/project/tags "
     "stands a light tag {name, rev?}; POST /api/project/tags/delete takes one down {name}";
@@ -12064,6 +12068,182 @@ fleet::Result Store::tree_op(const std::string& id, const Json& body) {
   return tree_remove(L, branch, tree_dir, discard);
 }
 
+// One git internal's travel (SPEC.md#branch-trees, the migrate door): a
+// directory rides whole, a file copies as bytes. Absent stands as absent — a
+// repo need not carry every internal, and a missing one is not a failure.
+bool copy_git_entry(const fs::path& from, const fs::path& to, std::string& why) {
+  std::error_code ec;
+  if (fs::is_directory(from, ec)) {
+    fs::create_directories(to, ec);
+    if (ec) {
+      why = "making " + to.string() + ": " + ec.message();
+      return false;
+    }
+    fs::recursive_directory_iterator it(from, fs::directory_options::skip_permission_denied, ec);
+    if (ec) {
+      why = "opening " + from.string() + ": " + ec.message();
+      return false;
+    }
+    const fs::recursive_directory_iterator end;
+    for (; it != end; it.increment(ec)) {
+      if (ec) {
+        why = "walking " + from.string() + ": " + ec.message();
+        return false;
+      }
+      if (!it->is_regular_file())
+        continue;
+      const fs::path rel = fs::relative(it->path(), from, ec);
+      if (ec) {
+        why = "relativizing " + it->path().string() + ": " + ec.message();
+        return false;
+      }
+      const fs::path dest = to / rel;
+      fs::create_directories(dest.parent_path(), ec);
+      if (ec) {
+        why = "making " + dest.parent_path().string() + ": " + ec.message();
+        return false;
+      }
+      fs::copy_file(it->path(), dest, fs::copy_options::overwrite_existing, ec);
+      if (ec) {
+        why = "copying " + it->path().string() + ": " + ec.message();
+        return false;
+      }
+    }
+    return true;
+  }
+  if (fs::is_regular_file(from, ec)) {
+    fs::create_directories(to.parent_path(), ec);
+    if (ec) {
+      why = "making " + to.parent_path().string() + ": " + ec.message();
+      return false;
+    }
+    fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+      why = "copying " + from.string() + ": " + ec.message();
+      return false;
+    }
+    return true;
+  }
+  return true; // absent: nothing to copy
+}
+
+fleet::Result Store::migrate(const std::string& id) {
+  fleet::Result refusal;
+  const std::optional<Project> p = find_fresh(paths_.registry, id, refusal);
+  if (!p.has_value())
+    return refusal;
+  const RepoLayout L = layout_of(*p);
+  if (!L.readable)
+    return layout_checked(*p);
+
+  // Already canonical: the migration is idempotent — it answers what stands and
+  // refuses nothing (the fixture migrated twice stands canonical).
+  if (L.canonical) {
+    fleet::Result ok;
+    ok.message = "project " + id +
+                 " already stands canonical: repo/ is the source of truth and the branch trees stand beside it";
+    ok.hint = "the migration is idempotent; nothing moved";
+    return ok;
+  }
+
+  const fs::path repo = L.root / "repo";
+  std::error_code ec;
+  if (fs::exists(repo, ec))
+    return fleet::Result::fail(
+        Code::StoreRejected,
+        "the path " + repo.string() + " stands but is not a canonical repo/ — the migration will not write over it",
+        kHintMigrateDoor);
+
+  // The git internals travel from the legacy shape into repo/: a non-bare
+  // project's live in .git/, a legacy bare project's stand as the root itself.
+  const fs::path src = L.bare ? L.root : (L.root / ".git");
+  static const char* const kInternals[] = {"objects", "refs",   "HEAD",  "config",
+                                           "hooks",   "info",   "logs",  "packed-refs",
+                                           "index",   "COMMIT_EDITMSG", "description",
+                                           "branches", "rr-cache"};
+  fs::create_directories(repo, ec);
+  if (ec)
+    return fleet::Result::fail(Code::StoreRejected,
+                               "repo/ would not make: " + ec.message(), kHintMigrateDoor);
+  for (const char* name : kInternals) {
+    std::string why;
+    if (!copy_git_entry(src / fs::path(name), repo / fs::path(name), why))
+      return fleet::Result::fail(Code::StoreRejected,
+                                 "the migration stopped copying " + std::string(name) + ": " + why,
+                                 kHintMigrateDoor);
+  }
+
+  // Every branch's tree materializes from the new repo, and verifies against
+  // its HEAD — a tree that does not read clean stops the migration with the
+  // old shape untouched.
+  RepoLayout C;
+  C.readable = true;
+  C.bare = true;
+  C.canonical = true;
+  C.root = L.root;
+  C.gitdir = repo.string();
+  gc::Repository r(repo.string());
+  std::vector<gc::RefInfo> refs;
+  if (!r.allRefs(refs))
+    return fleet::Result::fail(Code::StoreRejected,
+                               "the migrated repo's refs do not read", kHintMigrateDoor);
+  std::vector<std::string> stood;
+  for (const gc::RefInfo& ri : refs) {
+    if (ri.name.rfind("refs/heads/", 0) != 0)
+      continue;
+    const std::string branch = short_branch(ri.name);
+    const fs::path tree_dir = L.root / branch;
+    fleet::Result m = tree_materialize(C, branch, tree_dir);
+    if (!m.ok())
+      return fleet::Result::fail(
+          Code::StoreRejected,
+          "the tree of branch " + branch + " could not stand: " + m.message, kHintMigrateDoor);
+    const TreeAnswer A = tree_state_of(C, branch, tree_dir);
+    if (A.state != "clean")
+      return fleet::Result::fail(
+          Code::StoreRejected,
+          "the tree of branch " + branch + " does not verify against its HEAD (" + A.state +
+              (A.words.empty() ? std::string() : ": " + A.words) +
+              "); the migration stops with the old shape untouched",
+          kHintMigrateDoor);
+    stood.push_back(branch);
+  }
+
+  // The old shape is renamed aside — never deleted.
+  if (!L.bare) {
+    fs::rename(L.root / ".git", L.root / ".git.pre-migrate", ec);
+    if (ec)
+      return fleet::Result::fail(
+          Code::StoreRejected,
+          "the old .git could not be renamed aside: " + ec.message(), kHintMigrateDoor);
+  } else {
+    const fs::path hold = L.root / ".pre-migrate";
+    fs::create_directories(hold, ec);
+    if (ec)
+      return fleet::Result::fail(
+          Code::StoreRejected,
+          "the holding directory would not make: " + ec.message(), kHintMigrateDoor);
+    for (const char* name : kInternals) {
+      const fs::path from = L.root / fs::path(name);
+      std::error_code ec2;
+      if (fs::exists(from, ec2)) {
+        fs::rename(from, hold / fs::path(name), ec2);
+        if (ec2)
+          return fleet::Result::fail(
+              Code::StoreRejected,
+              "the old " + std::string(name) + " could not be renamed aside: " + ec2.message(),
+              kHintMigrateDoor);
+      }
+    }
+  }
+
+  fleet::Result ok;
+  ok.message = "project " + id + " migrated into the canonical shape: repo/ carries the objects and refs, " +
+               std::to_string(stood.size()) + " branch tree(s) stand verified against their HEADs, and the old shape stands renamed aside";
+  ok.hint = "the branch trees stand at <project>/<branch>; the old shape stands renamed, never deleted";
+  return ok;
+}
+
 struct Store::LiveRun {
   std::atomic<bool> kill_requested{false};
   std::string def; // the definition this run stands for; remove checks it
@@ -12785,6 +12965,8 @@ const std::vector<DoorSpec>& doors() {
        "the lazy directory listing at a rev: names, kinds, oids"},
       {"/api/project/tree", "POST", false,
        "the branch's persistent tree: materialize / refresh / remove (SPEC.md#branch-trees)"},
+      {"/api/project/migrate", "POST", false,
+       "restructure a legacy shape into the canonical one (SPEC.md#branch-trees)"},
       {"/api/project/file-outline", "GET", false, "server-side symbol index of a file at a rev"},
       {"/api/project/patch", "POST", false, "apply a UNIFIED DIFF, optionally check-only"},
       {"/api/project/remotes", "GET", false, "the remotes of a project (a local table read)"},
@@ -13289,6 +13471,8 @@ void serve_post(Store& store, const std::string& path, const fleet::http::Reques
     r = store.file_set(id, body);
   } else if (path == "/api/project/tree") {
     r = store.tree_op(id, body);
+  } else if (path == "/api/project/migrate") {
+    r = store.migrate(id);
   } else if (path == "/api/project/tags") {
     r = store.tag_create(id, body);
   } else if (path == "/api/project/tags/delete") {
