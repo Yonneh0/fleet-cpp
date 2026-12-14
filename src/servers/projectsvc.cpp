@@ -939,6 +939,12 @@ std::string registry_dump(const std::vector<Project>& rows) {
 struct RepoLayout {
   bool readable = false;
   bool bare = false;
+  // The canonical branch-tree layout (SPEC#branch-trees): the bare repo stands at
+  // <root>/repo and each branch's persistent tree at <root>/<branch>. `root` is the
+  // project directory either way; `canonical` says whether the repo lives in a repo/
+  // child (canonical) or IS the project directory (the legacy shapes).
+  bool canonical = false;
+  fs::path root;
   std::string gitdir; // where HEAD/objects/refs stand, as a git path
   fs::path worktree;  // non-bare only; empty when bare or unreadable
   std::string why;    // when not readable
@@ -947,6 +953,20 @@ struct RepoLayout {
 RepoLayout layout_of(const Project& p) {
   RepoLayout L;
   std::error_code ec;
+  L.root = p.dir;
+  // The canonical shape first: a bare repo at <root>/repo (HEAD + objects/ beside it).
+  {
+    const fs::path repo = p.dir / "repo";
+    if (fs::is_regular_file(repo / "HEAD", ec) && fs::is_directory(repo / "objects", ec)) {
+      L.readable = true;
+      L.bare = true;
+      L.canonical = true;
+      L.gitdir = repo.string();
+      return L;
+    }
+  }
+  // Then the two legacy shapes, unchanged: a .git/ inside the project dir (non-bare),
+  // or HEAD + objects/ standing as the project dir itself (bare).
   const fs::path git_sub = p.dir / ".git" / "HEAD";
   const fs::path head_top = p.dir / "HEAD";
   if (fs::is_regular_file(git_sub, ec)) {
@@ -963,7 +983,8 @@ RepoLayout layout_of(const Project& p) {
     return L;
   }
   L.why = "the directory " + p.dir.string() +
-          " carries no git repository: neither .git/HEAD nor HEAD with objects/ stand there";
+          " carries no git repository: neither repo/HEAD nor .git/HEAD nor HEAD with objects/ "
+          "stand there";
   return L;
 }
 
