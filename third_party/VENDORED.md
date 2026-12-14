@@ -97,3 +97,15 @@ generator would not have.
   real ceiling for an image model — which is why quant is chosen at load rather than baked into a
   pre-converted file.
 - **X1** (this box): RTX 3090, 24 GiB — the test bench for the same binary.
+
+## Mbed TLS + TF-PSA-Crypto — `third_party/mbedtls/` + `third_party/tf-psa-crypto/`
+
+| | |
+|---|---|
+| Upstream | `https://github.com/Mbed-TLS/mbedtls` (TLS/X.509 stack) + `https://github.com/Mbed-TLS/TF-PSA-Crypto` (PSA cryptography: bignum, RSA, EC, hashes, ciphers). The 4.x line splits the crypto out: mbedtls carries TF-PSA-Crypto as the `tf-psa-crypto` submodule; both are vendored here flat, side by side — the same form the stable-diffusion.cpp ggml pin uses |
+| Revision | mbedtls: `eafb4a72592addfd5ba1326caad2f3e9adef49ad`, tag `mbedtls-4.3.0`. tf-psa-crypto: `1161f3fc92b07e4d9f88a80ea735891de20308a7` — the exact commit mbedtls-4.3.0 pins as its submodule (measured via `git ls-tree`). Both recorded in their `.pin` files |
+| Why this revision | The current stable major at vendoring time; the 3.6 LTS window is closing and this tree carries no legacy API constraint. Re-pinning is a `.pin` edit |
+| How obtained | `git clone --depth 1 --branch mbedtls-4.3.0 --single-branch` for mbedtls; `git init` + `git remote add origin` + `git fetch --depth 1 origin <sha>` + `git checkout FETCH_HEAD` for tf-psa-crypto (the ggml recipe). The standing trees carry no `.git` |
+| What is vendored | mbedtls: `library/`, `include/`, `LICENSE`. tf-psa-crypto: `core/`, `drivers/`, `platform/`, `include/`, `LICENSE`. NOT vendored: `tests/`, `docs/`, `programs/`, `scripts/`, CI, CMake/MSVC trees, `framework/` (the test-framework submodule), `utilities/`, `extras/`, `dispatch/` — the tree's no-scripts law keeps the vendored surface to the C sources the build compiles |
+| Why vendored | R-15 (forge-requirement-15) demands full in-process TLS on the API with modern certs and automatic self-signed generation; the spec leaves the library open (tls-wrapping: "the wrapping choice stays open"). Mbed TLS is the choice: TLS 1.3 with a 1.2 floor and AEAD-only config, X.509 generation for the local-CA+leaf law (remotes-tls-api), pure C, and it builds with the X1 door's clang++ |
+| License | Both repos are dual Apache-2.0 OR GPL-2.0-or-later; the tree takes the **Apache-2.0** branch. Both LICENSE files carried verbatim |
