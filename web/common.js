@@ -1584,18 +1584,16 @@
       chips +=
         '  <span class="chip" id="' + chip[0] + '">' + rows + "</span>\n";
     }
-    // A host mounts what it answers, and no link ever names an address the
-    // browser cannot answer. The default row is the four pages this tree
-    // serves behind its own doors; the forensics tab is NOT one of them:
-    // it belongs to the sessionweb tool and lives at that box's loopback
-    // port, so a host declares it mounts the tab (FLEET_NAV_ONLY names the
-    // exact set; the forensics host declares its own page). Every href is
-    // relative: it resolves against the origin the page came from, so no
-    // tab hardcodes a host the browser may not reach. Where the forensics
-    // page is not mounted, the nav states that in words — a span, never a
-    // link. Measured before this rule: the sessions tab was the literal
-    // "http://127.0.0.1:9333/sessions.html" on every board page, dead
-    // wherever sessionweb did not answer at the browser's own loopback.
+    // The bar carries the pages this host serves and NOTHING else. The
+    // default row is the four pages behind the host's own doors; the
+    // forensics tab is not one of them anywhere it is not declared
+    // (FLEET_NAV_ONLY names the exact mounted set; the forensics host
+    // declares its own page, with a relative href that answers wherever
+    // it is served). There is no annotation either: words in a tab row
+    // read as tabs at a glance, and the forensics tool is already named
+    // in the pages' own bodies where that belongs. Measured before this
+    // rule: the sessions tab was a dead literal 127.0.0.1:9333 on every
+    // board page, and its wordy replacement still stood in the bar.
     let nav = NAV;
     if (Array.isArray(window.FLEET_NAV_ONLY))
       nav = NAV.filter(function (link) {
@@ -1627,11 +1625,6 @@
         link[1] +
         "</a>\n";
     }
-    let annot = "";
-    if (!nav.some(function (l) { return l[0] === "sessions.html"; })) {
-      annot =
-        '    <span class="nav-annot" title="The session forensics page belongs to the sessionweb tool: it answers at the loopback of the box that runs it, not here.">sessions · sessionweb tool · 127.0.0.1:9333</span>\n';
-    }
     document.body.insertAdjacentHTML(
       "afterbegin",
       '<header id="topbar">\n' +
@@ -1641,7 +1634,6 @@
         "</header>\n" +
         '<nav id="nav">\n' +
         links +
-        annot +
         "</nav>",
     );
   };

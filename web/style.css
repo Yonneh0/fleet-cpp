@@ -541,18 +541,6 @@ body > #fleet-auth {
   border: 1px solid var(--line);
 }
 
-/* The sessions annotation names the forensics tool without pretending to
-   be a door: dimmed words set apart from the tabs it follows, sized under
-   them so they read as a sentence, not a tab. A host mounts what it
-   answers; where it does not mount the forensics page, it says so in
-   text — a span, never a link. */
-#nav .nav-annot {
-  color: var(--fg-dim);
-  font-size: 11px;
-  padding: 6px 10px;
-  opacity: 0.65;
-}
-
 #nav a:hover {
   color: var(--fg);
 }
