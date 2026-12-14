@@ -1734,16 +1734,10 @@
           if (state.blame && state.blame.on) renderBlamePane(body);
           // highlight: the outline door names the language; fall back to the extension map
           var lang = (state.outline && state.outline.lang) || extLang(rel);
-          if (lang && window.hljs) {
-            try {
-              var grammar = hljs.getLanguage(lang) ? lang : null;
-              if (grammar) hljs.highlightElement(code);
-            } catch (e) {
-              /* a highlight that fails leaves plain text — never a broken file */
-            }
-          } else if (lang) {
-            /* The absence, named: no highlighter is vendored, so say so in the
-               page rather than render a known-language file plain in silence. */
+          /* No highlighter is vendored (open operator decision), so a
+             known-language file says so in the page rather than render plain
+             in silence. The dead hljs branch is gone with the absence named. */
+          if (lang) {
             var absent = document.createElement("div");
             absent.textContent = "no highlighter vendored - this file is shown untokenized";
             absent.style.cssText = "color:var(--fg-dim,#888);font-size:12px;margin:4px 0";
